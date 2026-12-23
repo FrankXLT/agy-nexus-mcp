@@ -9,6 +9,7 @@ import re
 from typing import Any
 
 from agy_nexus import gemini_budget
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.model_pricing import classify_model_key, get_model_specs_map, is_model_sunset, resolve_rate_epoch, split_estimated_tokens
 from agy_nexus.pool_cost_series import _aggregate_ms_if_needed, _resolve_cadence_and_dates
 from agy_nexus.telemetry_scanner import DISPLAY_TZ
@@ -37,12 +38,12 @@ def _project_slug(proj: dict[str, Any]) -> str:
     if raw := str(proj.get("slug") or "").strip(): return _slugify(raw)
     ws = [str(w) for w in (proj.get("workspaces") or ()) if w] or ([str(proj["workspace_path"])] if proj.get("workspace_path") else [])
     if ws:
-        w0 = re.sub(r"^file://", "", ws[0]).rstrip("/")
-        if rs := (Path(w0).parent.name if "/worktrees/" in w0 else Path(w0).name): return _slugify(rs)
+        w0 = _strip_ws_uri(ws[0])
+        if w0 and (rs := (Path(w0).parent.name if "/worktrees/" in w0 else Path(w0).name)): return _slugify(rs)
     return _slugify(str(proj.get("project_id") or proj.get("project_name") or "").lower())
 
 def _ws_candidates(raw_ws: Any) -> tuple[str, ...]:
-    w = re.sub(r"^file://", "", str(raw_ws or "").strip()).rstrip("/")
+    w = _strip_ws_uri(str(raw_ws or ""))
     if not w: return ()
     cands = [w, w.lower(), Path(w).name, Path(w).name.lower()]
     parts = [p for p in w.split("/") if p and p != ".git"]

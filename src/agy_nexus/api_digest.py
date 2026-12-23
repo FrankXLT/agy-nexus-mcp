@@ -6,7 +6,7 @@ and full-ledger 0-call enabled MCPs on a user-set cadence (0=Off, 2/4/6/8/12/16/
 """
 from __future__ import annotations
 
-import contextlib, errno, fcntl, hashlib, json, os, re, sys, tempfile, threading, time, urllib.parse
+import contextlib, errno, hashlib, json, os, re, sys, tempfile, threading, time, urllib.parse
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
@@ -15,6 +15,7 @@ from agy_nexus import cloud_http, config as cfg, gemini_budget, gemini_key, gemi
 from agy_nexus.budget_web_api import _read_body, _respond
 from agy_nexus.digest_evidence import _attribute_mcp_call, _index_sessions, _parse_ledger_ts, collect_low_cache_outliers, collect_unused_mcp_servers, collect_window_hotspots, summarize_probe_vs_active, trim_insight_copy
 from agy_nexus.digest_llm import DIGEST_MODEL_ID, DIGEST_MODEL_KEY, DIGEST_MODEL_LABEL, MAX_PROJECT_INSIGHTS, build_gemini_generate_payload, extract_gemini_text_and_usage, normalize_nullable_takeaway, parse_digest_response, sanitize_project_insights
+from agy_nexus.file_lock import LOCK_EX, LOCK_UN, flock
 from agy_nexus.hygiene import scrub_nxl_tokens
 from agy_nexus.recovery_auth import verify_recovery_password
 from agy_nexus.web_auth_routes import authorize_web_request, reject_if_cookie_csrf, reject_unapproved_password_header
@@ -120,13 +121,13 @@ def _locked_state(bg_dir: Path) -> Iterator[tuple[dict[str, Any], Path]]:
     fd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
     with os.fdopen(fd, "a+", encoding="utf-8") as lock_fh:
         with contextlib.suppress(OSError): os.chmod(lock_path, 0o600)
-        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+        flock(lock_fh, LOCK_EX)
         try:
             if state_path.is_symlink(): raise OSError(errno.ELOOP, f"Refusing to access symlinked digest store file: {state_path.name}")
             state = _read_state_unlocked(state_path)
             yield state, state_path
             _write_atomic_600(state_path, state)
-        finally: fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+        finally: flock(lock_fh, LOCK_UN)
 
 def _state_to_summary(state: dict[str, Any]) -> dict[str, Any]:
     cadence = int(state["cadence_hours"])
@@ -348,9 +349,9 @@ def _single_flight_eval(eff_bg: Path) -> Iterator[None]:
         fd = os.open(str(eval_lock_path), os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(fd, "a+", encoding="utf-8") as fh:
             with contextlib.suppress(OSError): os.chmod(eval_lock_path, 0o600)
-            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            flock(fh, LOCK_EX)
             try: yield
-            finally: fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            finally: flock(fh, LOCK_UN)
 
 def evaluate_digest_once(
     api_key: str | None = None, *, bundle: dict[str, Any] | None = None, force: bool = False,

@@ -19,10 +19,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from agy_nexus.catalog_report import pick_diff_epochs
 from agy_nexus.catalog_validator import (
     MAX_CATALOG_BYTES, is_safe_catalog_source_url, parse_catalog_json_bytes,
     read_bounded_regular_file, validate_catalog_override_doc, validate_catalog_pair_strict,
 )
+from agy_nexus.file_lock import safe_fchmod_600
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 REPO_CATALOG_PATH = DATA_DIR / "model_catalog.json"
@@ -117,7 +119,7 @@ def _atomic_write_json_600(target: Path, payload: dict[str, Any]) -> None:
         fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent))
         tmp_p = Path(tmp_name)
         try:
-            os.fchmod(fd, 0o600)
+            safe_fchmod_600(fd)
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fh.write(raw)
                 fh.flush()
@@ -254,6 +256,7 @@ def compute_catalog_diff(cur_pair: tuple[dict[str, Any], dict[str, Any]], cand_p
     api_changes: list[dict[str, Any]] = []
     new_models: list[str] = []
     summary_lines: list[str] = []
+    ref_date = str(n_cat.get("updated_at") or c_cat.get("updated_at") or datetime.now(timezone.utc).strftime("%Y-%m-%d"))[:10]
     for mk, nm in n_mods.items():
         lbl = str(nm.get("label") or mk)
         if mk not in c_mods:
@@ -270,8 +273,7 @@ def compute_catalog_diff(cur_pair: tuple[dict[str, Any], dict[str, Any]], cand_p
         old_eps = ((c_led_m.get(mk) or {}).get("rate_epochs") or cm.get("rate_epochs") or [])
         new_eps = ((n_led_m.get(mk) or {}).get("rate_epochs") or nm.get("rate_epochs") or [])
         if old_eps != new_eps:
-            o_cur = old_eps[-1] if old_eps else {}
-            n_cur = new_eps[-1] if new_eps else {}
+            o_cur, n_cur = pick_diff_epochs(old_eps, new_eps, ref_date)
             rate_changes.append({
                 "model_key": mk, "label": lbl, "effective_from": str(n_cur.get("effective_from") or ""),
                 "old_in": o_cur.get("input_micros"), "new_in": n_cur.get("input_micros"),

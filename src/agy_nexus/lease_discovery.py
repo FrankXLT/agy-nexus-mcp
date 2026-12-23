@@ -8,7 +8,7 @@ from typing import Any
 
 from agy_nexus import project_groups
 from agy_nexus.dual_leases import ALLOWED_LEASE_SCOPES, DEFAULT_REVISIT_SECONDS, bind_discovery_lease_in_place, is_discovery_lease, is_mounted_lease, scope_satisfies
-from agy_nexus.handoff_queue_store import canonicalize_handoff_id
+from agy_nexus.handoff_queue_store import _strip_ws_uri, canonicalize_handoff_id
 from agy_nexus.reply_guidance import build_mode_guidance
 from agy_nexus.session_leases import get_approval_window_seconds
 
@@ -165,7 +165,7 @@ def _session_matches_query(sess: dict[str, Any], tokens: list[str], projects_map
     s_pname, canon = str(sess.get("project_name") or pinfo.get("name") or "").strip(), (overrides.get(s_pid) or {})
     parts = [s_pid, s_pname, str(canon.get("name") or ""), str(canon.get("slug") or ""), *(str(a) for a in (canon.get("aliases") or ())), str(sess.get("conversation_id") or ""), str(sess.get("title") or "")]
     for raw_wp in [str(sess.get("workspace_path") or sess.get("workspace") or ""), *(str(u) for u in (sess.get("workspace_uris") or ())), *(str(p) for p in (pinfo.get("workspace_paths") or ()))]:
-        if (wp := raw_wp.strip().replace("file://", "").rstrip("/")): parts.extend((wp, Path(wp).name))
+        if (wp := _strip_ws_uri(raw_wp)): parts.extend((wp, Path(wp).name))
     return _tokens_match_haystack(tokens, parts)
 
 def build_discovery_search_payload(lease: dict[str, Any], search_query: str, style: str, bg_dir: Path, *, data_dir: Path, brain_dir: Path, db_file: Path, config_dir: Path) -> dict[str, Any]:
@@ -360,7 +360,7 @@ def _build_verified_unlock_payload(lease: dict[str, Any], *, search_query: str, 
         if isinstance(sr, dict):
             if isinstance(sr.get("historical_session_matches"), list):
                 sr["historical_session_matches"] = [m for m in sr["historical_session_matches"] if isinstance(m, dict) and resolve_conv_project_and_workspace(str(m.get("conversation_id") or ""), "")[0] == lease_pid]
-            allowed_repos = {Path(re.sub(r"^file://", "", str(p)).rstrip("/")).name for hp in home_projects for p in (hp.get("workspace_paths") or []) if str(p).strip()} | ({ws_p.name} if ws_p else set())
+            allowed_repos = {Path(wp).name for hp in home_projects for p in (hp.get("workspace_paths") or []) if (wp := _strip_ws_uri(str(p)))} | ({ws_p.name} if ws_p else set())
             sr["available_repositories"] = [r for r in (sr.get("available_repositories") or []) if r in allowed_repos] if isinstance(sr.get("available_repositories"), list) else sorted(allowed_repos)
         payload["search_results"] = scrub_nxl_tokens(sr)
     return compact_payload_to_wire_budget(payload, serializer=cfg._compact_json)

@@ -15,6 +15,7 @@ from agy_nexus.config import (
     AGY_DB_FILE,
     SESSION_STATE,
 )
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.retirement import (
     extract_prior_session_baton,
     infer_continuity_intent,
@@ -391,7 +392,7 @@ def _get_selected_session_quick_status(target_conv_id: str = "") -> dict[str, An
                     try:
                         uris = json.loads(row[5])
                         if uris and isinstance(uris, list):
-                            ws_path = re.sub(r"^file://", "", str(uris[0])).rstrip("/")
+                            ws_path = _strip_ws_uri(str(uris[0]))
                             info["workspace_path"] = ws_path
                     except Exception:
                         pass
@@ -439,8 +440,16 @@ def _get_selected_session_quick_status(target_conv_id: str = "") -> dict[str, An
 
 def find_latest_session_for_workspace(ws_path: str, db_file: Path = AGY_DB_FILE) -> str:
     """Find the most recent conversation_id for a given workspace path."""
-    if not ws_path or not db_file.is_file():
+    ws_path = _strip_ws_uri(ws_path)
+    if not ws_path or ws_path == "/" or re.match(r"^[A-Za-z]:/$", ws_path) or not db_file.is_file():
         return ""
+
+    def _matches_ws(raw_uri: str) -> bool:
+        clean_u = _strip_ws_uri(raw_uri)
+        if not clean_u or clean_u == "/" or re.match(r"^[A-Za-z]:/$", clean_u):
+            return False
+        return clean_u == ws_path or ws_path.startswith(clean_u + "/") or clean_u.startswith(ws_path + "/")
+
     try:
         con = sqlite3.connect(f"file:{db_file}?mode=ro", uri=True)
         rows = con.execute(
@@ -448,16 +457,15 @@ def find_latest_session_for_workspace(ws_path: str, db_file: Path = AGY_DB_FILE)
         ).fetchall()
         con.close()
         for cid, uris_raw in rows:
-            if uris_raw:
-                try:
-                    uris = json.loads(uris_raw)
-                    for u in uris:
-                        clean_u = re.sub(r"^file://", "", str(u)).rstrip("/")
-                        if clean_u == ws_path or clean_u in ws_path or ws_path in clean_u:
-                            return str(cid)
-                except Exception:
-                    if ws_path in str(uris_raw):
-                        return str(cid)
+            if not uris_raw:
+                continue
+            try:
+                uris = json.loads(uris_raw)
+                if isinstance(uris, list) and any(_matches_ws(str(u)) for u in uris):
+                    return str(cid)
+            except Exception:
+                if _matches_ws(str(uris_raw)):
+                    return str(cid)
     except Exception:
         pass
     return ""

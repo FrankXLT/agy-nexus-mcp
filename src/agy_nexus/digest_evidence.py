@@ -15,6 +15,7 @@ from pathlib import Path
 import re
 from typing import Any
 
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.hygiene import is_sensitive_filename, scrub_nxl_tokens
 from agy_nexus.media_discovery import parse_iso_epoch
 
@@ -64,10 +65,10 @@ def _scrub_evidence_value(val: Any) -> Any:
 
 def safe_module_label(raw_path: str) -> str:
     """Normalize a file path into a depersonalized 2-3 segment module label <= 72 chars."""
-    s = str(scrub_nxl_tokens(raw_path or "")).strip().strip("\"'")
+    s = _strip_ws_uri(str(scrub_nxl_tokens(raw_path or "")).strip().strip("\"'"))
     if not s:
         return ""
-    s = re.sub(r"/+", "/", re.sub(r"^file://(?:localhost)?", "", s, flags=re.IGNORECASE).replace("\\", "/"))
+    s = re.sub(r"/+", "/", s)
     low = s.lower()
     base_low = low.rsplit("/", 1)[-1]
     if is_sensitive_filename(s) or base_low in _EXTRA_SENSITIVE or base_low.startswith("id_rsa.") or "/.ssh/" in low:

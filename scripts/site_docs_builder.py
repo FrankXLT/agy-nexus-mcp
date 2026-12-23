@@ -103,7 +103,7 @@ _CHAPTER_SPECS: tuple[tuple[str, int, str, str, str, str, str | tuple[str, ...],
     (
         "doc-roadmap", 10, GROUPS[3], "Roadmap (5.5 & 6.x)", "10 · Roadmap (5.5 & 6.x)", "04 · Reference",
         "docs/ROADMAP.md", ["Roadmap", "5.5", "6.0", "6.1", "6.2", "Period Grid", "DPI Muting", "Density Bar Borders", "Provenance"],
-        "Product roadmap covering shipped Release 5.5.1 Foldable Round-Trip Scaling, Resolution Restore & Release 5.5.0 Period Grid plus planned Release 6.0–6.2 Provenance & Federation milestones.",
+        "Product roadmap covering shipped Release 5.5.2 Foldable Round-Trip Scaling, Resolution Restore & Release 5.5.0 Period Grid plus planned Release 6.0–6.2 Provenance & Federation milestones.",
     ),
 )
 

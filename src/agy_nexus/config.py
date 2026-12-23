@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import contextvars
 import copy
-import fcntl
 import hashlib
 import hmac
 import json
@@ -20,6 +19,7 @@ from typing import Any
 
 from fastmcp import FastMCP
 
+from agy_nexus.file_lock import LOCK_EX, LOCK_SH, LOCK_UN, flock
 from agy_nexus.hygiene import TTL_SECONDS  # noqa: F401
 from agy_nexus.reply_guidance import REPLY_PROMPT_GUIDANCE, build_mode_guidance  # noqa: F401
 
@@ -232,12 +232,12 @@ def _save_session_state(*, prune: bool = True) -> None:
         lock_path = STATE_FILE.with_suffix(".lock")
         tmp_path = STATE_FILE.with_suffix(f".tmp.{os.getpid()}.{threading.get_ident()}")
         with open(lock_path, "a+", encoding="utf-8") as lf:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+            flock(lf, LOCK_EX)
             try:
                 tmp_path.write_text(json.dumps(persisted, indent=2) + "\n", encoding="utf-8")
                 os.replace(tmp_path, STATE_FILE)
             finally:
-                fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+                flock(lf, LOCK_UN)
     except Exception:
         pass
 
@@ -248,11 +248,11 @@ def _load_session_state() -> None:
         if STATE_FILE.is_file():
             lock_path = STATE_FILE.with_suffix(".lock")
             with open(lock_path, "a+", encoding="utf-8") as lf:
-                fcntl.flock(lf.fileno(), fcntl.LOCK_SH)
+                flock(lf, LOCK_SH)
                 try:
                     data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
                 finally:
-                    fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+                    flock(lf, LOCK_UN)
             if isinstance(data, dict):
                 with _STATE_LOCK:
                     SESSION_STATE["unlocked_at"] = 0.0

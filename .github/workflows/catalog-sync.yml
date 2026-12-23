@@ -19,7 +19,7 @@ permissions:
   models: read
 
 concurrency:
-  group: catalog-sync-${{ github.ref_name || 'main' }}
+  group: catalog-sync-${{ github.ref_name || 'develop' }}
   cancel-in-progress: false
 
 jobs:
@@ -29,7 +29,7 @@ jobs:
       - name: Checkout repository branch
         uses: actions/checkout@v6
         with:
-          ref: ${{ github.ref_name || 'main' }}
+          ref: ${{ github.ref_name || 'develop' }}
           fetch-depth: 1
 
       - name: Set up Python 3.12
@@ -122,7 +122,7 @@ jobs:
       - name: Push or update single reusable branch-aware Price Book PR
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE_BRANCH: ${{ github.ref_name || 'main' }}
+          BASE_BRANCH: ${{ github.ref_name || 'develop' }}
         run: |
           if [ -z "$(git status --porcelain src/agy_nexus/data/ docs/PRICING_HISTORY.md)" ]; then
             echo "No numeric Price Book changes detected; skipping PR creation."
@@ -136,7 +136,7 @@ jobs:
           git config user.name "agy-catalog-bot[bot]"
           git config user.email "agy-catalog-bot[bot]@users.noreply.github.com"
           git fetch origin "+refs/heads/$BOT_BRANCH:refs/remotes/origin/$BOT_BRANCH" || true
-          git checkout -B "$BOT_BRANCH"
+          git checkout -B "$BOT_BRANCH" HEAD
           git add src/agy_nexus/data/model_catalog.json src/agy_nexus/data/cost_ledger.json docs/PRICING_HISTORY.md
           python3 - <<'PY'
           import subprocess, sys

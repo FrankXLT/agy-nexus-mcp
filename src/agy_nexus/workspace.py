@@ -15,6 +15,7 @@ import urllib.request
 
 import agy_nexus.config as cfg
 from agy_nexus.config import AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_GITLAB_DIR, AGY_PROJECTS_DIR, AGY_WORKSPACE_DIR, SESSION_STATE, _save_session_state, get_antigravity_config_repo, get_umbrella_roots, get_workspace_pillar_roots
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.hygiene import MAX_FILE_CHARS, MAX_FILES_PER_CALL, MAX_TOTAL_FILE_CHARS, is_sensitive_filename, parse_inline_line_spec, resolve_source_repo_root, slice_file_content
 from agy_nexus.inventory import resolve_customization_file
 from agy_nexus.polyglot_outline import build_file_outline
@@ -44,7 +45,7 @@ def _allowed_project_bases(pillars: dict[str, Path], home_roots: set[Path]) -> t
 
 def normalize_pillar_target_path(raw_input: str) -> tuple[str, str, bool]:
     """Normalize shorthand ('projects/foo', '~/projects/foo', bare 'foo', or canonical pillar paths) to (abs_path, slug, exists_on_disk). Rejects symlinks/paths outside allowed roots with ('', '', False)."""
-    cleaned = re.sub(r"^file://", "", (raw_input or "").strip()).rstrip("/")
+    cleaned = _strip_ws_uri(raw_input)
     if not cleaned or any(pt in (".", "..") for pt in cleaned.split("/")):
         return "", "", False
     home_abs = Path(os.path.abspath(str(Path.home())))
@@ -97,9 +98,11 @@ def _slugify_exact(val: str) -> str:
 
 def _resolve_workspace_str(ws_input: str) -> str:
     """Resolve short repo names, exact project names, pillar shorthands, or URIs without fuzzy substring fallback to agy-nexus-mcp."""
-    raw = re.sub(r"^file://", "", (ws_input or "").strip()).rstrip("/")
-    if not raw:
+    if not (ws_input or "").strip():
         return SESSION_STATE.get("selected_workspace") or str(_default_nexus_repo_dir())
+    raw = _strip_ws_uri(ws_input)
+    if not raw:
+        return ""
     norm_path, norm_slug, exists_disk = normalize_pillar_target_path(raw)
     if exists_disk and norm_path:
         return norm_path
@@ -165,7 +168,7 @@ def _setup_read_roots(
             search_roots.append(sub_wts[0].resolve())
     uris_source = extra_workspace_uris if extra_workspace_uris is not None else SESSION_STATE.get("selected_workspace_uris", [])
     for extra_uri in uris_source:
-        clean_u = re.sub(r"^file://", "", str(extra_uri)).rstrip("/")
+        clean_u = _strip_ws_uri(str(extra_uri or ""))
         if clean_u:
             ep = Path(clean_u)
             if ep.is_dir() and ep.resolve() not in search_roots:

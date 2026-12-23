@@ -15,6 +15,7 @@ from starlette.responses import JSONResponse
 
 import agy_nexus.config as cfg
 from agy_nexus.config import AGY_BRAIN_DIR
+from agy_nexus.file_lock import safe_fchmod_600
 from agy_nexus.hygiene import is_sensitive_filename
 from agy_nexus.media import ALLOWED_MEDIA_EXTENSIONS, sign_media_url
 from agy_nexus.recovery_auth import verify_recovery_password
@@ -45,7 +46,7 @@ def _write_bytes_600(path: Path, data: bytes) -> None:
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     tmp_path, closed = Path(tmp_name), False
     try:
-        os.fchmod(fd, 0o600)
+        safe_fchmod_600(fd)
         with os.fdopen(fd, "wb") as fh:
             closed = True; fh.write(data); fh.flush()
         os.replace(tmp_path, path); os.chmod(path, 0o600)

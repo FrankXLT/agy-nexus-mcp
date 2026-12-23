@@ -27,6 +27,7 @@ from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_DB_FILE, SESSION_STA
 from agy_nexus.git_remote import count_project_captures_fast, read_project_git_remote, read_relay_cockpit_signals
 from agy_nexus.git_topology import summarize_project_git_cached
 from agy_nexus.handoff_queue import list_handoff_tickets
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.hygiene import is_sensitive_filename
 import agy_nexus.image_pins as _image_pins
 from agy_nexus.image_pins import (
@@ -49,7 +50,7 @@ def _resolve_session_workspace_info(conv_id: str) -> tuple[str, str, str]:
     """Resolve (ws_path, project_name, title) for conv_id from SESSION_STATE or SQLite without cross-session leakage."""
     contexts = SESSION_STATE.get("active_contexts") or {}
     slot = contexts.get(conv_id, {}) if isinstance(contexts, dict) else {}
-    ws_path = re.sub(r"^file://", "", str(slot.get("workspace") or (SESSION_STATE.get("session_workspace_map") or {}).get(conv_id) or "").strip()).rstrip("/")
+    ws_path = _strip_ws_uri(str(slot.get("workspace") or (SESSION_STATE.get("session_workspace_map") or {}).get(conv_id) or ""))
     project_name = str(slot.get("project_name") or (SESSION_STATE.get("session_project_name_map") or {}).get(conv_id) or "").strip()
     project_id = str(slot.get("project_id") or (SESSION_STATE.get("session_project_map") or {}).get(conv_id) or "").strip()
     title = str(slot.get("title") or (SESSION_STATE.get("session_title_map") or {}).get(conv_id) or "").strip()
@@ -63,7 +64,7 @@ def _resolve_session_workspace_info(conv_id: str) -> tuple[str, str, str]:
                 if not project_id and row[1]:
                     project_id = str(row[1]).strip(); SESSION_STATE.setdefault("session_project_map", {})[conv_id] = project_id
                 if not ws_path and row[2] and isinstance(uris := json.loads(row[2]), list) and uris:
-                    if ws_path := pick_primary_workspace_uri([re.sub(r"^file://", "", str(u)).rstrip("/") for u in uris if u], title, project_id):
+                    if ws_path := pick_primary_workspace_uri([du for u in uris if u and (du := _strip_ws_uri(str(u)))], title, project_id):
                         SESSION_STATE.setdefault("session_workspace_map", {})[conv_id] = ws_path
         except Exception:
             pass

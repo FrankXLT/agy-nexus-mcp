@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import agy_nexus.config as cfg
-from agy_nexus.handoff_queue_store import slugify_token
+from agy_nexus.handoff_queue_store import _strip_ws_uri, slugify_token
 from agy_nexus.hygiene import resolve_source_repo_root
 from agy_nexus.lane_guard import is_archived_workspace_path
 
@@ -113,7 +113,7 @@ def _build_registered_entries(pmap: dict[str, Any], gdoc: dict[str, Any]) -> lis
 
 def resolve_safe_git_repo(repo_spec: str, *, projects_map: dict[str, Any] | None = None, groups: dict[str, Any] | None = None) -> tuple[Path, dict[str, Any]]:
     """Resolve a registered project or workspace pillar git repository safely."""
-    spec = (repo_spec or "").strip(); spec = spec[7:].strip() if spec.startswith("file://") else spec
+    spec = _strip_ws_uri(repo_spec)
     if not spec: raise ValueError("Repository specifier is required")
     pmap, gdoc = _get_projects_and_groups(projects_map, groups)
     reg_entries, pillar_roots, src_root, forbidden = _build_registered_entries(pmap, gdoc), _allowed_pillar_roots(), resolve_source_repo_root(__file__), _forbidden_roots()
@@ -370,7 +370,7 @@ def _parse_porcelain_v2_branch(raw: str) -> dict[str, Any]:
 def summarize_project_git_cached(ws_paths: list[str] | tuple[str, ...], *, project_slug: str = "", project_id: str = "", active_sessions_count: int = 0, max_stale_s: float = 15.0) -> dict[str, Any]:
     """Return ultra-fast cached git rollup summary without running git log or diffs."""
     forbidden = _forbidden_roots()
-    cand_roots = [res for raw_ws in (ws_paths or ()) if raw_ws and not (p := Path(str(raw_ws).replace("file://", "").strip()).expanduser()).is_symlink() and p.is_dir() and (res := _safe_res(p)) is not None and res not in forbidden]
+    cand_roots = [res for raw_ws in (ws_paths or ()) if raw_ws and (ws_clean := _strip_ws_uri(str(raw_ws))) and not (p := Path(ws_clean).expanduser()).is_symlink() and p.is_dir() and (res := _safe_res(p)) is not None and res not in forbidden]
     repo_root, gdir, eff_allowed = next(((res, gd, eff) for res in cand_roots if (gd := _resolve_git_dir_fast(res, allowed_dirs=(eff := _allowed_repo_roots(res, cand_roots)))) is not None), (None, None, []))
     if repo_root is None or gdir is None: return {**_EMPTY_SUMMARY, "active_sessions_count": int(active_sessions_count or 0)}
     ck, sig, now = (str(repo_root), project_slug, project_id), _git_repo_signature(repo_root, allowed_dirs=eff_allowed), time.monotonic()

@@ -14,7 +14,7 @@ from __future__ import annotations
 import contextlib
 from datetime import datetime, timezone
 import errno
-import fcntl
+from agy_nexus.file_lock import LOCK_EX, LOCK_UN, flock, safe_fchmod_600
 import json
 import math
 import os
@@ -133,7 +133,7 @@ def _write_atomic_600(path: Path, data: dict[str, Any]) -> None:
     fd, tmp = tempfile.mkstemp(prefix=".budget_", suffix=".tmp", dir=str(path.parent))
     closed = False
     try:
-        os.fchmod(fd, 0o600)
+        safe_fchmod_600(fd)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             closed = True
             json.dump(data, fh, separators=(",", ":"))
@@ -168,7 +168,7 @@ def _locked_ledger(
     with os.fdopen(fd, "a+", encoding="utf-8") as lock_fh:
         with contextlib.suppress(OSError):
             os.chmod(lock_path, 0o600)
-        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+        flock(lock_fh.fileno(), LOCK_EX)
         try:
             if p.is_symlink():
                 raise OSError(errno.ELOOP, f"Refusing to access symlinked budget store file: {p.name}")
@@ -177,7 +177,7 @@ def _locked_ledger(
             yield ledger, p
             _write_atomic_600(p, ledger)
         finally:
-            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+            flock(lock_fh.fileno(), LOCK_UN)
 
 
 def _load_google_pool(quota_info: dict[str, Any] | None, *, bg_dir: Path, now: float) -> dict[str, Any]:

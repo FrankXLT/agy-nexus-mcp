@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from contextlib import contextmanager, nullcontext, suppress
-import errno, fcntl, hmac, html, inspect, json, os, re, secrets, shutil, sys, tempfile, time
+import errno, hmac, html, inspect, json, os, re, secrets, shutil, sys, tempfile, time
 import urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 from typing import Any, Iterator, Mapping
 
+from agy_nexus.file_lock import LOCK_EX, LOCK_SH, LOCK_UN, flock, safe_fchmod_600
 from agy_nexus.release_poller import GITHUB_OWNER_REPO, _NoRedirect, sanitize_release_text
 
 OAUTH_SCOPE, OAUTH_STATE_TTL_SECONDS = "public_repo gist read:user", 600.0
@@ -73,7 +74,7 @@ def _write_json_600(path: Path, doc: dict[str, Any]) -> None:
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     tmp_path, closed = Path(tmp_name), False
     try:
-        os.fchmod(fd, 0o600)
+        safe_fchmod_600(fd)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             closed = True
             fh.write(json.dumps(doc, indent=2, ensure_ascii=False) + "\n"); fh.flush(); os.fsync(fh.fileno())
@@ -107,15 +108,15 @@ def _locked_auth_doc(path: Path, *, write: bool) -> Iterator[dict[str, Any]]:
     if path.is_symlink() or lock_path.is_symlink(): raise OSError(errno.ELOOP, f"Refusing symlinked store: {path.name}")
     lock_fd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
     with os.fdopen(lock_fd, "a+", encoding="utf-8") as lf:
-        with suppress(OSError): os.fchmod(lf.fileno(), 0o600)
-        fcntl.flock(lf.fileno(), fcntl.LOCK_EX if write else fcntl.LOCK_SH)
+        with suppress(OSError): safe_fchmod_600(lf.fileno())
+        flock(lf.fileno(), LOCK_EX if write else LOCK_SH)
         try:
             if path.is_symlink(): raise OSError(errno.ELOOP, f"Refusing symlinked store: {path.name}")
             doc = _read_doc_unlocked(path, backup_corrupt=write)
             yield doc
             if write: _write_json_600(path, doc)
         finally:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+            flock(lf.fileno(), LOCK_UN)
 
 def _normalize_origin(raw: Any, *, allow_empty: bool = True) -> str:
     text = str(raw or "").strip()

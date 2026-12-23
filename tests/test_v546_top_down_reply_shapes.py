@@ -389,17 +389,17 @@ def test_skills_and_v546_release_parity_and_budgets() -> None:
         assert re.search(r"headlessly[^\n]*launch_card_required=false[^\n]*omit[^\n]*launch card", txt, re.IGNORECASE)
         assert all("verbatim" not in ln.lower() for ln in txt.splitlines() if "launch_card_required=false" in ln)
 
-    assert agy_nexus.__version__ == "5.5.1"
-    assert 'version = "5.5.1"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert agy_nexus.__version__ == "5.5.2"
+    assert 'version = "5.5.2"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     srv = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
-    assert srv["version"] == "5.5.1" and srv["packages"][0]["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:5.5.1"
+    assert srv["version"] == "5.5.2" and srv["packages"][0]["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:5.5.2"
 
     ch_lines = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()
-    assert ch_lines[6].startswith("## [5.5.1]")
+    assert ch_lines[6].startswith("## [5.5.2]")
 
     rm = (REPO_ROOT / "docs" / "ROADMAP.md").read_text(encoding="utf-8")
     shipped, planned = rm.split("## [Planned]", 1)
-    assert "### NEXUS-5.5.1" in shipped and "### NEXUS-5.5.1" not in planned
+    assert "### NEXUS-5.5.2" in shipped and "### NEXUS-5.5.2" not in planned
     assert "### NEXUS-5.4.6" in shipped and "### NEXUS-5.4.6" not in planned
     for parked in ("### NEXUS-6.0.0", "### NEXUS-6.1.0", "### NEXUS-6.2.0"):
         assert parked in planned
@@ -408,13 +408,13 @@ def test_skills_and_v546_release_parity_and_budgets() -> None:
     for wf_id in ("WF-01", "WF-02"):
         assert re.search(rf"{wf_id}.*v5\.4\.6", wf), f"{wf_id} missing v5.4.6 tag in docs/WORKFLOWS.md"
     for wf_id in ("WF-03", "WF-06", "WF-09"):
-        assert re.search(rf"{wf_id}.*v5\.5\.1", wf), f"{wf_id} missing v5.5.1 tag in docs/WORKFLOWS.md"
+        assert re.search(rf"{wf_id}.*v5\.5\.2", wf), f"{wf_id} missing v5.5.2 tag in docs/WORKFLOWS.md"
 
-    assert 'CACHE_NAME = "agy-nexus-v5.5.1"' in (WEB_DIR / "sw.js").read_text(encoding="utf-8")
+    assert 'CACHE_NAME = "agy-nexus-v5.5.2"' in (WEB_DIR / "sw.js").read_text(encoding="utf-8")
     live_html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
     assert live_html == (V9_DIR / "index.html").read_text(encoding="utf-8")
-    assert '<span id="v9AboutInstalled">5.5.1</span>' in live_html and "?v=5.5.1" in live_html
-    assert 'version: "5.5.1"' in (WEB_DIR / "demo_snapshot.js").read_text(encoding="utf-8")
+    assert '<span id="v9AboutInstalled">5.5.2</span>' in live_html and "?v=5.5.2" in live_html
+    assert 'version: "5.5.2"' in (WEB_DIR / "demo_snapshot.js").read_text(encoding="utf-8")
     assert len(str(cfg.mcp.instructions or "").encode("utf-8")) <= 4200
 
     for rel, max_lines in (

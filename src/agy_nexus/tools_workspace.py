@@ -24,6 +24,7 @@ from agy_nexus.config import (
     pin_session_context,
 )
 from agy_nexus.delta_slices import compute_git_tree_hash, sanitize_terminal_output
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.hygiene import (
     MAX_DIFF_CHARS,
     MAX_FILE_CHARS,
@@ -100,11 +101,11 @@ def _authorize_workspace_lease(
             return lease_error_json("LEASE_PROJECT_UNRESOLVED", "Mounted lease has no project_id."), "", Path(""), []
         if ws_hint and not lease_policy.canonical_project_matches(ws_hint, lease_pid, lease_pname):
             return lease_error_json("LEASE_SCOPE_MISMATCH", f"Workspace hint {raw_ws!r} does not match leased project {lease_pname or lease_pid!r}."), "", Path(""), []
-        lease_ws = re.sub(r"^file://", "", str(lease.get("workspace_path") or "")).rstrip("/")
+        lease_ws = _strip_ws_uri(str(lease.get("workspace_path") or ""))
         proj_paths = [
-            re.sub(r"^file://", "", str(p)).rstrip("/")
+            stripped
             for p in (_load_projects_map().get(lease_pid, {}).get("workspace_paths") or [])
-            if str(p or "").strip()
+            if (stripped := _strip_ws_uri(str(p or "")))
         ]
         ws_str = ws_hint or lease_ws or (proj_paths[0] if proj_paths else "")
         conv_uris = [p for p in (lease_ws, *proj_paths) if p]
@@ -141,22 +142,25 @@ def validate_scoped_subpaths(raw_sub: str, conv_id: str, ws: Path, extra_uris: l
     if conv_id:
         allowed_names.add(conv_id.lower())
     for raw_item in [p.strip() for p in re.split(r"[,;\n]+", raw_sub) if p.strip()]:
-        cleaned = re.sub(r"^file://", "", raw_item, flags=re.IGNORECASE).strip()
-        if _is_forbidden_scoped_uri(cleaned):
-            return lease_error_json("LEASE_SCOPE_MISMATCH", f"Virtual URI {raw_item!r} is not allowed under scoped lease.")
-        err, cleaned = _strip_repo_prefix(cleaned, allowed_names)
-        if err is not None:
-            return err
-        if _is_forbidden_scoped_uri(cleaned):
-            return lease_error_json("LEASE_SCOPE_MISMATCH", f"Virtual URI {raw_item!r} is not allowed under scoped lease.")
-        cleaned = re.sub(r"^(?:outline|symbol|file|workflow):", "", cleaned, flags=re.IGNORECASE).strip()
-        if _is_forbidden_scoped_uri(cleaned):
-            return lease_error_json("LEASE_SCOPE_MISMATCH", f"Virtual URI {raw_item!r} is not allowed under scoped lease.")
-        err, cleaned = _strip_repo_prefix(cleaned, allowed_names)
-        if err is not None:
-            return err
-        if _is_forbidden_scoped_uri(cleaned):
-            return lease_error_json("LEASE_SCOPE_MISMATCH", f"Virtual URI {raw_item!r} is not allowed under scoped lease.")
+        cleaned = raw_item
+        for _ in range(6):
+            prev = cleaned
+            cleaned = _strip_ws_uri(cleaned)
+            if not cleaned or _is_forbidden_scoped_uri(cleaned):
+                return lease_error_json("LEASE_SCOPE_MISMATCH", f"Invalid or forbidden subpath {raw_item!r} under scoped lease.")
+            err, cleaned = _strip_repo_prefix(cleaned, allowed_names)
+            if err is not None:
+                return err
+            if not cleaned or _is_forbidden_scoped_uri(cleaned):
+                return lease_error_json("LEASE_SCOPE_MISMATCH", f"Invalid or forbidden subpath {raw_item!r} under scoped lease.")
+            cleaned = re.sub(r"^(?:outline:|symbol:|workflow:|file:(?!//))", "", cleaned, flags=re.IGNORECASE).strip()
+            if not cleaned or _is_forbidden_scoped_uri(cleaned):
+                return lease_error_json("LEASE_SCOPE_MISMATCH", f"Invalid or forbidden subpath {raw_item!r} under scoped lease.")
+            if cleaned == prev:
+                break
+        cleaned = _strip_ws_uri(cleaned)
+        if not cleaned or _is_forbidden_scoped_uri(cleaned) or re.match(r"^(?:outline|symbol|file|workflow):", cleaned, flags=re.IGNORECASE):
+            return lease_error_json("LEASE_SCOPE_MISMATCH", f"Invalid or forbidden subpath {raw_item!r} under scoped lease.")
         if m_tr := re.match(r"^transcript:(.*)$", cleaned, flags=re.IGNORECASE):
             if not conv_id:
                 return lease_error_json("LEASE_SCOPE_MISMATCH", f"Transcript URI {raw_item!r} is not allowed without a bound session.")
@@ -185,7 +189,11 @@ def validate_scoped_subpaths(raw_sub: str, conv_id: str, ws: Path, extra_uris: l
         no_line = re.sub(r"#L\d+(?:-L?\d+)?$|:\d+(?:-\d+)?$", "", cleaned)
         if ".." in re.split(r"[/\\:]", no_line):
             return lease_error_json("LEASE_SCOPE_MISMATCH", f"Path traversal '..' in {raw_item!r} is not allowed under scoped lease.")
-        if no_line.startswith("/"):
+        if re.match(r"^[A-Za-z]:(?!/|\\)", no_line):
+            return lease_error_json("LEASE_SCOPE_MISMATCH", f"Drive-relative path {no_line!r} is not allowed under scoped lease.")
+        if no_line.startswith("/") or bool(re.match(r"^[A-Za-z]:", no_line)) or Path(no_line).is_absolute():
+            if re.match(r"^[A-Za-z]:", no_line) and os.name != "nt":
+                return lease_error_json("LEASE_SCOPE_MISMATCH", f"Absolute path {no_line!r} is outside the leased session workspace.")
             cand_p = Path(os.path.normpath(no_line)).resolve()
             if not any(cand_p == r or cand_p.is_relative_to(r) for r in allowed_roots):
                 return lease_error_json("LEASE_SCOPE_MISMATCH", f"Absolute path {no_line!r} is outside the leased session workspace.")

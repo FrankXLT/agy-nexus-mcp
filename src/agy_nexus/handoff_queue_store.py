@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import datetime, timezone
-import fcntl
+from agy_nexus.file_lock import LOCK_EX, LOCK_UN, flock
 import json
 import os
 from pathlib import Path
@@ -30,30 +30,38 @@ def slugify_token(value: str, fallback: str = "general", max_len: int = 36) -> s
     return (cleaned[:max_len].rstrip("-") if cleaned else fallback) or fallback
 
 
-_WIN_ENCODED_DRIVE_RE = re.compile(r"^/[A-Za-z]%3[Aa](?:/|$)")
-_WIN_DRIVE_URI_RE = re.compile(r"^/[A-Za-z]:(?:/|$)")
-_WIN_DRIVE_ROOT_RE = re.compile(r"^[A-Za-z]:/+$")
-
-
 def _strip_ws_uri(workspace_path: str) -> str:
     """Strip file:// scheme, decode Windows/percent-encoded URIs, normalize slashes, and trim trailing slash."""
     raw = (workspace_path or "").strip()
     if not raw:
         return ""
-    is_file_uri = raw.lower().startswith("file://")
-    if is_file_uri:
-        raw = re.sub(r"^file://(?:localhost)?", "", raw, flags=re.IGNORECASE)
+    if raw.lower().startswith("file://"):
+        rest = raw[7:]
+        parts = re.split(r"([/?#\\])", rest, maxsplit=1)
+        authority, delim, tail = parts[0], parts[1] if len(parts) > 1 else "", "".join(parts[1:])
+        if (authority and authority.lower() != "localhost") or (delim and delim != "/") or (authority.lower() == "localhost" and not delim):
+            return ""
+        raw = urllib.parse.unquote(tail if authority else rest)
+        if not raw.strip() or (raw != "/" and not raw.lstrip("/").strip()):
+            return ""
+    elif re.match(r"^file:[/\\]", raw, re.IGNORECASE):
+        return ""
+    elif re.match(r"^/[A-Za-z]%3[Aa](?:[/\\]|$)", raw):
         raw = urllib.parse.unquote(raw)
-    elif _WIN_ENCODED_DRIVE_RE.match(raw):
-        raw = urllib.parse.unquote(raw)
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw):
+        return ""
     raw = raw.replace("\\", "/")
-    if _WIN_DRIVE_URI_RE.match(raw):
+    if raw.startswith("//"):
+        return ""
+    if re.match(r"^/[A-Za-z]:(?:/|$)", raw):
         raw = raw[1:]
     if re.match(r"^[A-Za-z]:(?:/|$)", raw):
         raw = raw[0].upper() + raw[1:]
+    if re.match(r"^[A-Za-z]:$", raw):
+        return ""
     if raw == "/":
         return raw
-    if _WIN_DRIVE_ROOT_RE.match(raw):
+    if re.match(r"^[A-Za-z]:/+$", raw):
         return raw[:3]
     return raw.rstrip("/")
 
@@ -278,7 +286,7 @@ def _locked_index(bg_dir: Path) -> Iterator[tuple[Path, dict[str, Any]]]:
     lock_path = q_dir / "index.lock"
     idx_path = q_dir / "index.json"
     with lock_path.open("a+", encoding="utf-8") as lf:
-        fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+        flock(lf.fileno(), LOCK_EX)
         try:
             doc: dict[str, Any] = {"version": 1, "counters": {}, "tickets": []}
             if idx_path.is_file():
@@ -293,7 +301,7 @@ def _locked_index(bg_dir: Path) -> Iterator[tuple[Path, dict[str, Any]]]:
             yield q_dir, doc
             _write_mode_600(idx_path, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
         finally:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+            flock(lf.fileno(), LOCK_UN)
 
 
 def _read_index_unlocked(bg_dir: Path) -> dict[str, Any]:

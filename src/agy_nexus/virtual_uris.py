@@ -19,6 +19,7 @@ from typing import Any
 
 from agy_nexus.ast_slicer import match_symbol_entry, parse_symbol_selector as _ast_parse_symbol_selector, slice_symbol_from_file, suggest_symbol_names
 from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_GITLAB_DIR, SESSION_STATE, get_umbrella_roots, get_workspace_pillar_roots
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.hygiene import is_sensitive_filename, scrub_nxl_text, scrub_nxl_tokens, slice_file_content
 
 _LINE_FRAG_RE = re.compile(r"#L\d+(?:-L?\d+)?$")
@@ -207,7 +208,7 @@ def _resolve_telemetry_virtual(spec: str, session_dir: Path | None, *, project_i
 
 def parse_symbol_selector(file_subpath: str, explicit_symbol: str = "") -> tuple[str, str]:
     """Parse symbol selectors (symbol:, polyglot:symbol:, praxis:symbol:, #sym, ::sym) while preserving #Lstart-Lend."""
-    cleaned = re.sub(r"^file://", "", (file_subpath or "").strip())
+    cleaned = _strip_ws_uri(file_subpath)
     exp = (explicit_symbol or "").strip()
     had_prefix = False
     low = cleaned.lower()
@@ -276,9 +277,8 @@ def _resolve_symbol_via_search(ws_root: Path, symbol_name: str) -> tuple[str, st
 
 def _validate_workspace_subpath(root: Path, subpath: str) -> tuple[Path | None, str, str]:
     """Validate subpath stays inside ws_root and is not a sensitive/credential file."""
-    clean = re.sub(r"^file://", "", (subpath or "").strip())
-    raw_p = Path(clean)
-    if not clean or ".." in raw_p.parts:
+    clean = _strip_ws_uri(subpath)
+    if not clean or ".." in (raw_p := Path(clean)).parts:
         return None, "", "Access denied: path traversal outside workspace boundary."
     try:
         cand = raw_p.resolve() if raw_p.is_absolute() else (root / clean.lstrip("/")).resolve()

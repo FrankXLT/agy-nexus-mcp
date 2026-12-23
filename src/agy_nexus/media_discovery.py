@@ -11,9 +11,9 @@ import sqlite3
 import struct
 import subprocess
 from typing import Any
-import urllib.parse
 
 import agy_nexus.config as cfg
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.hygiene import is_sensitive_filename
 
 SKIP_MEDIA_DIRS: frozenset[str] = frozenset({
@@ -229,7 +229,7 @@ def _uris_include_workspace(raw_uris: str, target_ws_str: str) -> bool:
     if not isinstance(uris, list):
         return False
     for u in uris:
-        norm = urllib.parse.unquote(re.sub(r"^file://(?:localhost)?", "", str(u or ""), flags=re.IGNORECASE)).rstrip("/")
+        norm = _strip_ws_uri(str(u or ""))
         if not norm:
             continue
         if norm == target_ws_str:

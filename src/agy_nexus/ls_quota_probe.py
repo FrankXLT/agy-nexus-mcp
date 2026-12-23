@@ -9,11 +9,12 @@ listeners for `RetrieveUserQuotaSummary` (5h + Weekly pool buckets) and `GetUser
 from __future__ import annotations
 
 from datetime import datetime, timezone
-import fcntl, json, math, os, re, ssl, subprocess, tempfile, time, urllib.error, urllib.request
+import json, math, os, re, ssl, subprocess, tempfile, time, urllib.error, urllib.request
 from pathlib import Path
 from typing import Any
 
 from agy_nexus import quota_history
+from agy_nexus.file_lock import LOCK_EX, LOCK_UN, flock, safe_fchmod_600
 from agy_nexus.model_pricing import classify_model_key, get_model_specs_map
 from agy_nexus.quota_burndown import propagate_previous_remaining_to_pools, update_snapshot_burndown
 
@@ -324,10 +325,10 @@ def probe_local_language_server(timeout: float = _LOOPBACK_TIMEOUT_SEC, *, now_e
 def _atomic_write_json_600(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path.parent / f".{path.name}.lock", "a+", encoding="utf-8") as lf:
-        fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+        flock(lf.fileno(), LOCK_EX)
         fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
         try:
-            os.fchmod(fd, 0o600)
+            safe_fchmod_600(fd)
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fd = -1
                 json.dump(payload, fh, indent=2)
@@ -340,7 +341,7 @@ def _atomic_write_json_600(path: Path, payload: dict[str, Any]) -> None:
                     except OSError: pass
             raise
         finally:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+            flock(lf.fileno(), LOCK_UN)
 
 
 def write_quota_snapshot(bg_dir: Path, live_payload: dict[str, Any] | None, *, now_epoch: float | None = None) -> dict[str, Any]:

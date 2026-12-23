@@ -7,14 +7,9 @@ zero re-parsing while modified/added/deleted files update incrementally in milli
 """
 from __future__ import annotations
 
-import hashlib
-import inspect
-import json
-import os
+import hashlib, inspect, json, os
 from pathlib import Path
-import re
-import threading
-import time
+import re, threading, time
 from typing import Any
 
 from agy_nexus.config import (
@@ -25,6 +20,7 @@ from agy_nexus.ast_slicer import (
     enrich_symbols_with_byte_hashes, match_symbol_entry, parse_symbol_selector,
     slice_symbol_from_file, suggest_symbol_names,
 )
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.hygiene import is_sensitive_filename, resolve_source_repo_root
 from agy_nexus.polyglot_outline import EXT_LANG, build_polyglot_outline
 
@@ -77,7 +73,7 @@ def _is_safe_workspace(cand: Path) -> bool:
 
 def resolve_polyglot_workspace(workspace: str = "", *, strict_explicit: bool = False) -> Path:
     """Resolve an explicit path, repo short-name, or active session workspace safely."""
-    raw = re.sub(r"^file://", "", (workspace or "").strip()).rstrip("/")
+    raw = _strip_ws_uri(workspace)
     candidates: list[Path] = []
     if raw:
         p = Path(raw).expanduser()
@@ -370,21 +366,23 @@ def polyglot_symbol_search(query: str, workspace: str = "", kind: str = "", limi
                 scored.append((score, match_entry))
 
     scored.sort(key=lambda pair: (-pair[0], pair[1]["file"], pair[1]["start_line"]))
-    return {
-        "ok": True, "query": q_raw, "workspace": str(ws_root),
-        "total_matches": len(scored), "matches": [item for _, item in scored[:cap]], "index_stats": ref["stats"],
-    }
+    return {"ok": True, "query": q_raw, "workspace": str(ws_root), "total_matches": len(scored), "matches": [item for _, item in scored[:cap]], "index_stats": ref["stats"]}
 
 
 def _resolve_target_file(ws_root: Path, cleaned: str) -> tuple[Path | None, dict[str, Any] | None]:
     """Resolve a workspace-relative or allowed-root file path safely."""
-    raw_p = Path(cleaned).expanduser()
+    s = (cleaned or "").strip()
+    if not s or s.replace("\\", "/").startswith("//") or s.lower().startswith("file:") or any(ord(ch) < 32 or ord(ch) == 127 for ch in s):
+        return None, {"ok": False, "error_code": "ACCESS_DENIED", "error": "Access denied: invalid or UNC file path.", "workspace": str(ws_root)}
+    raw_p = Path(s).expanduser()
     cand = raw_p.resolve() if raw_p.is_absolute() else (ws_root / raw_p).resolve()
     if not raw_p.is_absolute() and not cand.is_relative_to(ws_root):
         return None, {"ok": False, "error_code": "ACCESS_DENIED", "error": "Access denied: relative path escapes workspace boundary.", "workspace": str(ws_root)}
+    if not any(cand == r or cand.is_relative_to(r) for r in _allowed_workspace_roots()):
+        return None, {"ok": False, "error_code": "ACCESS_DENIED", "error": f"Access denied: path outside allowed workspaces: {cleaned}", "workspace": str(ws_root)}
     if is_sensitive_filename(cand.name):
         return None, {"ok": False, "error_code": "ACCESS_DENIED", "error": "Access denied: sensitive configuration or credential file.", "workspace": str(ws_root)}
-    if not cand.is_file() or not any(cand == r or cand.is_relative_to(r) for r in _allowed_workspace_roots()):
+    if not cand.is_file():
         return None, {"ok": False, "error_code": "FILE_NOT_FOUND", "error": f"File not found inside allowed workspaces: {cleaned}", "workspace": str(ws_root)}
     return cand, None
 
@@ -398,10 +396,7 @@ def _fresh_file_symbols(ws_root: Path, cand: Path, rel: str) -> tuple[list[dict[
     except OSError as exc:
         return [], {"ok": False, "error": str(exc), "workspace": str(ws_root), "file": rel}
     info = refresh_polyglot_index(ws_root)["index"].get("files", {}).get(rel)
-    if (
-        not isinstance(info, dict) or info.get("mtime_ns") != st.st_mtime_ns or info.get("size") != st.st_size
-        or any("start_byte" not in s or "body_ast_hash" not in s for s in (info.get("symbols") or []) if isinstance(s, dict))
-    ):
+    if not isinstance(info, dict) or info.get("mtime_ns") != st.st_mtime_ns or info.get("size") != st.st_size or any("start_byte" not in s or "body_ast_hash" not in s for s in (info.get("symbols") or []) if isinstance(s, dict)):
         info = refresh_polyglot_index(ws_root, force=True)["index"].get("files", {}).get(rel)
     if isinstance(info, dict):
         return info.get("symbols", []), None
@@ -413,10 +408,19 @@ def _symbol_not_found(ws_root: Path, rel: str, sym: str, symbols: list[dict[str,
     return {"ok": False, "error_code": "SYMBOL_NOT_FOUND", "error": msg, "workspace": str(ws_root), "file": rel, "symbol": sym, "available_symbols": suggest_symbol_names(symbols, sym)}
 
 
+def _clean_selector_uri(raw: str) -> str:
+    """Strip outline: prefix first, then normalize via _strip_ws_uri (rejecting UNC, control bytes, and file:\\)."""
+    s = re.sub(r"^(?:outline:)+", "", (raw or "").strip()).strip()
+    cleaned = _strip_ws_uri(s)
+    return "" if cleaned.lower().startswith("file:") else cleaned
+
+
 def polyglot_symbol(file_or_symbol: str, symbol: str = "", workspace: str = "", strict_explicit: bool = False) -> dict[str, Any]:
     """O(1) byte-seek slice of a single symbol by file+symbol selector or workspace symbol search."""
     ws_root = resolve_polyglot_workspace(workspace, strict_explicit=strict_explicit).resolve()
-    raw_clean = re.sub(r"^(?:outline:|file://)", "", (file_or_symbol or "").strip()).strip()
+    raw_clean = _clean_selector_uri(file_or_symbol)
+    if (file_or_symbol or "").strip() and not raw_clean:
+        return {"ok": False, "error_code": "ACCESS_DENIED", "error": "Access denied: invalid or UNC file path.", "workspace": str(ws_root)}
     clean_arg, sym_name = parse_symbol_selector(raw_clean, symbol)
     if not clean_arg and not sym_name:
         return {"ok": False, "error": "file_or_symbol or symbol is required.", "workspace": str(ws_root)}
@@ -467,16 +471,15 @@ def polyglot_symbol(file_or_symbol: str, symbol: str = "", workspace: str = "", 
         sliced["symbol_uri"] = f"symbol:{top_rel}#{sliced['symbol']}"
         if len(matches) > 1:
             sliced["total_matches"] = search_res.get("total_matches", len(matches))
-            sliced["ambiguous_candidates"] = [
-                {"file": m["file"], "name": m["name"], "kind": m.get("kind", ""), "start_line": m["start_line"], "end_line": m["end_line"], "score": m.get("score", 0), "symbol_uri": m.get("symbol_uri", f"symbol:{m['file']}#{m['name']}")}
-                for m in matches[1:5]
-            ]
+            sliced["ambiguous_candidates"] = [{"file": m["file"], "name": m["name"], "kind": m.get("kind", ""), "start_line": m["start_line"], "end_line": m["end_line"], "score": m.get("score", 0), "symbol_uri": m.get("symbol_uri", f"symbol:{m['file']}#{m['name']}")} for m in matches[1:5]]
     return sliced
 
 
 def polyglot_file_outline(file_subpath: str, workspace: str = "", include_callers: bool = False, symbol: str = "", strict_explicit: bool = False) -> dict[str, Any]:
     """Return a rich Polyglot semantic outline (with Lstart-Lend spans & 1-liners) or O(1) symbol slice."""
-    raw_clean = re.sub(r"^(?:outline:|file://)", "", (file_subpath or "").strip()).strip()
+    raw_clean = _clean_selector_uri(file_subpath)
+    if (file_subpath or "").strip() and not raw_clean:
+        return {"ok": False, "error_code": "ACCESS_DENIED", "error": "Access denied: invalid or UNC file path."}
     clean_path, sym_name = parse_symbol_selector(raw_clean, symbol)
     if sym_name:
         return polyglot_symbol(clean_path, sym_name, workspace=workspace, strict_explicit=strict_explicit)

@@ -14,15 +14,10 @@ import threading
 import time
 from typing import Any, Callable, TypeVar
 from agy_nexus import config as cfg
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.workspace_mcp import (
-    PROJECT_CACHE_PREFIX,
-    confined_file,
-    discover_workspace_paths,
-    measure_cached_dir,
-    merge_workspace_mcps_and_summarize,
-    read_json_dict_safe,
-    resolve_runtime_paths,
-    scan_workspace_mcp_configs,
+    PROJECT_CACHE_PREFIX, confined_file, discover_workspace_paths, measure_cached_dir,
+    merge_workspace_mcps_and_summarize, read_json_dict_safe, resolve_runtime_paths, scan_workspace_mcp_configs,
 )
 
 T = TypeVar("T")
@@ -398,8 +393,10 @@ def _discover_base_mcp_schemas(
         seen_ws = {str(p) for p in ws_paths}
         for pid, meta in extra_projects_map.items():
             for raw_p in ((meta.get("workspace_paths") or ([meta["workspace_path"]] if meta.get("workspace_path") else ())) if isinstance(meta, dict) else ()):
+                if not (cleaned := _strip_ws_uri(str(raw_p or ""))):
+                    continue
                 try:
-                    rp = Path(str(raw_p).replace("file://", "").rstrip("/") or "/").expanduser().resolve(strict=True)
+                    rp = Path(cleaned).expanduser().resolve(strict=True)
                     if rp.is_dir() and (rps := str(rp)) not in seen_ws:
                         seen_ws.add(rps); ws_paths.append(rp); ws_pids.setdefault(rps, set()).add(str(pid))
                 except (OSError, ValueError):

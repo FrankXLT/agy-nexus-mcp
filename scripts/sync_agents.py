@@ -166,7 +166,8 @@ def apply_agent_sync(
             raw = src.read_bytes()
             fd, tmp_name = tempfile.mkstemp(prefix=f".{src.name}.", dir=str(target_dir))
             try:
-                os.fchmod(fd, 0o644)
+                if hasattr(os, "fchmod"):
+                    os.fchmod(fd, 0o644)
                 with os.fdopen(fd, "wb") as fh:
                     fd = -1
                     fh.write(raw)

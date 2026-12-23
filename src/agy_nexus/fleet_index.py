@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-import fcntl
 import inspect
 import json
 import os
@@ -14,6 +13,7 @@ from typing import Any
 
 from agy_nexus import code_health as code_health_mod, config as cfg, error_telemetry, ls_quota_probe, model_pricing, session_tree, telemetry_scanner
 from agy_nexus.cost_ledger import LEDGER_VERSION, _atomic_write_json_600, build_conv_ledger_entry, load_cost_ledger
+from agy_nexus.file_lock import LOCK_EX, LOCK_UN, flock, safe_fchmod_600
 from agy_nexus.model_pricing import get_pool_target_split
 from agy_nexus.project_stats import build_fleet_project_index, build_project_scope_payload, compact_project_hierarchy_sessions, filter_project_conversations, resolve_target_project_id
 from agy_nexus.quota_burndown import propagate_previous_remaining_to_pools
@@ -118,14 +118,14 @@ def _write_one_persist(p_key: tuple[str, str], bg_dir: Path, target_path: Path, 
         bg_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         lfd = os.open(lock_path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with mem_lock, os.fdopen(lfd, "a+", encoding="utf-8") as lf:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+            flock(lf, LOCK_EX)
             try:
-                try: os.fchmod(lf.fileno(), 0o600)
+                try: safe_fchmod_600(lf.fileno())
                 except OSError: pass
                 _atomic_write_json_600(target_path, payload)
                 wrote = True
             finally:
-                fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+                flock(lf, LOCK_UN)
     except Exception:
         pass
     finally:

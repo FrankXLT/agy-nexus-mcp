@@ -15,6 +15,7 @@ from typing import Any
 from agy_nexus.ast_slicer import parse_symbol_selector, verify_symbol_reference
 import agy_nexus.config as cfg
 from agy_nexus.git_bounds import normalize_gotchas
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.retirement import is_session_retired, record_session_retirement
 from agy_nexus.session_status import check_uncommitted_work, count_open_task_items
 
@@ -268,9 +269,7 @@ def validate_handoff_symbol_pointers(ticket: dict[str, Any], workspace_path: str
     ptrs = _collect_symbol_pointers(ticket) if isinstance(ticket, dict) else []
     if not ptrs:
         return []
-    raw_ws = (workspace_path or str(ticket.get("claimed_workspace_path") or ticket.get("workspace_path") or ticket.get("workspace") or "")).strip()
-    if raw_ws.startswith("file://"):
-        raw_ws = raw_ws[7:]
+    raw_ws = _strip_ws_uri(workspace_path or str(ticket.get("claimed_workspace_path") or ticket.get("workspace_path") or ticket.get("workspace") or ""))
     ws_dir = Path(raw_ws) if raw_ws else None
     ws_ok = bool(ws_dir and ws_dir.is_dir())
     out: list[dict[str, Any]] = []

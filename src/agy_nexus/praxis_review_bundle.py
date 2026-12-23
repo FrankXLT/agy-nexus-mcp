@@ -12,6 +12,7 @@ from typing import Any
 
 import agy_nexus.config as cfg
 from agy_nexus.config import _compact_json
+from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.hygiene import (
     HARD_MAX_FILE_LINES, TARGET_FILE_LINES, compact_payload_to_wire_budget,
     is_sensitive_filename, resolve_source_repo_root, within_wire_budget,
@@ -65,7 +66,7 @@ def _is_safe_praxis_ws(cand: Path, allowed_roots: list[Path]) -> bool:
 
 def _resolve_praxis_ws(workspace: str = "") -> Path:
     """Resolve an explicit workspace path/slug safely or fall back to the active Polyglot workspace."""
-    raw = re.sub(r"^file://", "", (workspace or "").strip()).rstrip("/")
+    raw = _strip_ws_uri(workspace)
     if not raw:
         ws = pidx.resolve_polyglot_workspace("")
         if not ws.is_dir():

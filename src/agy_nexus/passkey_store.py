@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from contextlib import contextmanager, suppress
-import errno, fcntl, hashlib, hmac, ipaddress, json, os, re, secrets, shutil, tempfile, time, urllib.parse
+import errno, hashlib, hmac, ipaddress, json, os, re, secrets, shutil, tempfile, time, urllib.parse
 from pathlib import Path
 from typing import Any, Iterator, Mapping
 
 from webauthn.helpers import bytes_to_base64url
 
 from agy_nexus import config as cfg, recovery_auth
+from agy_nexus.file_lock import LOCK_EX, LOCK_UN, flock, safe_fchmod_600
 from agy_nexus.hygiene import scrub_nxl_tokens
 
 RP_NAME, USER_NAME, USER_DISPLAY_NAME = "AGY-Nexus Overwatch", "nexus-operator", "Nexus Operator"
@@ -51,7 +52,7 @@ def _write_mode_600(path: Path, text: str) -> None:
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     tmp_path, closed = Path(tmp_name), False
     try:
-        os.fchmod(fd, 0o600)
+        safe_fchmod_600(fd)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             closed = True
             fh.write(text)
@@ -94,7 +95,7 @@ def _locked_json_doc(path: Path, default_factory: Any) -> Iterator[dict[str, Any
             raise PasskeyAuthError(f"Refusing to access symlinked store file: {path.name}", status=500, code="STORE_SYMLINK_REJECTED") from exc
         raise
     with os.fdopen(lock_fd, "a+", encoding="utf-8") as lf:
-        fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+        flock(lf.fileno(), LOCK_EX)
         try:
             if path.is_symlink():
                 raise PasskeyAuthError(f"Refusing to access symlinked store file: {path.name}", status=500, code="STORE_SYMLINK_REJECTED")
@@ -102,7 +103,7 @@ def _locked_json_doc(path: Path, default_factory: Any) -> Iterator[dict[str, Any
             yield doc
             _write_mode_600(path, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
         finally:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+            flock(lf.fileno(), LOCK_UN)
 
 def _prune_ttl_map(doc: dict[str, Any], key: str, now: float, max_items: int, min_created: float = 0.0) -> dict[str, dict[str, Any]]:
     raw = doc.get(key)

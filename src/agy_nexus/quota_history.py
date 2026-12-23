@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-import copy, fcntl, json, os, tempfile, time
+import copy, json, os, tempfile, time
 from pathlib import Path
 from typing import Any, Iterator
 
+from agy_nexus.file_lock import LOCK_EX, LOCK_SH, LOCK_UN, flock, safe_fchmod_600
 from agy_nexus.quota_burndown import (
     WINDOW_SECONDS, _clamp_pct, _compute_elapsed_pct, _extract_rem_pct, _extract_reset,
     _iso_utc, _parse_utc_epoch, _resolve_obs_epoch, _resolve_pool_container, _sf,
@@ -59,7 +60,7 @@ def _atomic_write_json_600(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
     try:
-        os.fchmod(fd, 0o600)
+        safe_fchmod_600(fd)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fd = -1
             json.dump(payload, fh, separators=(",", ":"), allow_nan=False)
@@ -100,13 +101,13 @@ def _locked_history_doc(bg_dir: Path | None, *, write: bool) -> Iterator[tuple[d
         yield _empty_history_doc(), state; return
     base_dir.mkdir(parents=True, exist_ok=True)
     with (base_dir / f".{QUOTA_HISTORY_FILENAME}.lock").open("a+", encoding="utf-8") as lf:
-        fcntl.flock(lf.fileno(), fcntl.LOCK_EX if write else fcntl.LOCK_SH)
+        flock(lf.fileno(), LOCK_EX if write else LOCK_SH)
         try:
             doc = _read_unlocked(base_dir)
             yield doc, state
             if write and state["save"] and not hist_path.is_symlink(): _atomic_write_json_600(hist_path, doc)
         finally:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+            flock(lf.fileno(), LOCK_UN)
 
 
 def detect_bucket_boundary(

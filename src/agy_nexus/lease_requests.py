@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from contextlib import contextmanager, suppress
-import errno, fcntl, json, os, re, secrets, shutil, threading, time
+import errno, json, os, re, secrets, shutil, threading, time
 from pathlib import Path
 from typing import Any, Iterator
 
 import agy_nexus.config as cfg
 import agy_nexus.session_leases as session_leases
+from agy_nexus.file_lock import LOCK_EX, LOCK_SH, LOCK_UN, flock
 from agy_nexus.hygiene import scrub_nxl_text, scrub_nxl_tokens
 from agy_nexus.session_leases import LeaseStoreError, _ensure_bg_dir, _resolve_bg_dir, _write_mode_600
 
@@ -63,13 +64,13 @@ def _locked_requests(bg_dir: Path | str | None = None, *, write: bool = True) ->
         if exc.errno == errno.ELOOP: raise LeaseStoreError(f"Refusing to open symlinked lock file: {lock_path.name}") from exc
         raise
     with os.fdopen(fd, "a+", encoding="utf-8") as lf:
-        fcntl.flock(lf.fileno(), fcntl.LOCK_EX if write else fcntl.LOCK_SH)
+        flock(lf.fileno(), LOCK_EX if write else LOCK_SH)
         try:
             if req_path.is_symlink(): raise LeaseStoreError(f"Refusing to access symlinked store file: {req_path.name}")
             doc = _load_requests_doc(req_path)
             yield doc, req_path, state
             if write and state["save"]: _write_mode_600(req_path, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
-        finally: fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+        finally: flock(lf.fileno(), LOCK_UN)
 
 def _prune_requests(requests: list[dict[str, Any]], now_ts: float) -> tuple[list[dict[str, Any]], bool]:
     """Expire stale PENDING records and bound stored historical entries."""
