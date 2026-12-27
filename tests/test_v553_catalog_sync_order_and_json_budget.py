@@ -272,21 +272,21 @@ def test_v553_structured_data_json_exemption_and_workflow_order() -> None:
 
 
 def test_v553_version_parity() -> None:
-    """Verify Release 5.6.0 version parity across package, manifests, docs, and web shell."""
+    """Verify Release 5.6.1 version parity across package, manifests, docs, and web shell."""
     import agy_nexus
 
-    assert agy_nexus.__version__ == "5.6.0"
-    assert 'version = "5.6.0"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert agy_nexus.__version__ == "5.6.1"
+    assert 'version = "5.6.1"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     srv = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
-    assert srv["version"] == "5.6.0" and srv["packages"][0]["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:5.6.0"
+    assert srv["version"] == "5.6.1" and srv["packages"][0]["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:5.6.1"
 
     ch_lines = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()
     assert len(ch_lines) <= 450, f"CHANGELOG.md exceeded 450L budget ({len(ch_lines)}L)"
-    assert ch_lines[6].startswith("## [5.6.0]")
+    assert ch_lines[6].startswith("## [5.6.1]")
 
     rm = (REPO_ROOT / "docs" / "ROADMAP.md").read_text(encoding="utf-8")
     shipped, planned = rm.split("## [Planned]", 1)
-    assert "### NEXUS-5.6.0" in shipped and "### NEXUS-5.6.0" not in planned
+    assert "### NEXUS-5.6.1" in shipped and "### NEXUS-5.6.1" not in planned
     assert "### NEXUS-5.5.3" in shipped and "### NEXUS-5.5.3" not in planned
 
     wf = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
@@ -294,7 +294,7 @@ def test_v553_version_parity() -> None:
         assert re.search(rf"{wf_id}.*v5\.5\.3", wf), f"{wf_id} missing v5.5.3 tag in docs/WORKFLOWS.md"
 
     web_dir = REPO_ROOT / "web"
-    assert 'CACHE_NAME = "agy-nexus-v5.6.0"' in (web_dir / "sw.js").read_text(encoding="utf-8")
+    assert 'CACHE_NAME = "agy-nexus-v5.6.1"' in (web_dir / "sw.js").read_text(encoding="utf-8")
     live_html = (web_dir / "index.html").read_text(encoding="utf-8")
-    assert '<span id="v9AboutInstalled">5.6.0</span>' in live_html and "?v=5.6.0" in live_html
-    assert 'version: "5.6.0"' in (web_dir / "demo_snapshot.js").read_text(encoding="utf-8")
+    assert '<span id="v9AboutInstalled">5.6.1</span>' in live_html and "?v=5.6.1" in live_html
+    assert 'version: "5.6.1"' in (web_dir / "demo_snapshot.js").read_text(encoding="utf-8")

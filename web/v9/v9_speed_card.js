@@ -6,7 +6,7 @@
   const V9 = (root.AgyV9 = root.AgyV9 || root.V9 || {});
   if (!root.V9) root.V9 = V9;
 
-  const STORAGE_KEY = "agy_v9_speed_card";
+  const STORAGE_KEY = "agy_v9_speed_card", CONTOURS_KEY = "v9_speed_show_contours";
   const VALID_VIEWS = new Set(["models", "subagents", "projects"]);
   const VALID_OVERLAYS = new Set(["scatter", "spread", "off"]);
   const VALID_DIFFS = new Set(["combined", "split"]);
@@ -20,7 +20,7 @@
   });
   const PRESETS = Object.freeze([
     { id: "first_pass", label: "First-Pass Speed", yKey: "clean", xKey: "sps", highlightCol: "clean_pct" },
-    { id: "cache", label: "Cache Efficiency", yKey: "cache", xKey: "steps", highlightCol: "cache_pct" },
+    { id: "cache", label: "Cache Efficiency", yKey: "cache", xKey: "tokens", highlightCol: "cache_pct" },
     { id: "survival", label: "7d Code Survival", yKey: "survival", xKey: "dur_min", highlightCol: "dur_min" },
     { id: "rework", label: "Rework Drag", yKey: "rework", xKey: "steps", highlightCol: "rework_runs" },
   ]);
@@ -43,26 +43,27 @@
   const isCacheAvailable = (data) => !(data && data.has_cache_data === false);
   const getEffectivePreset = (data) => (state.preset === "cache" && !isCacheAvailable(data) ? "first_pass" : state.preset);
 
-  const defaultState = () => ({ view: "subagents", overlay: "scatter", preset: "first_pass", difficulty: "combined", showDeprecated: false, soloKey: "", popoverId: "" });
+  const defaultState = () => ({ view: "subagents", overlay: "scatter", preset: "first_pass", difficulty: "combined", showDeprecated: false, showContours: true, soloKey: "", popoverId: "" });
+  const parseBoolFlag = (v) => { if (v === false || v === 0) return false; if (typeof v === "string") { const s = v.trim().toLowerCase(); if (s === "0" || s === "false") return false; } return true; };
   function sanitizeState(raw) {
     const d = defaultState();
     if (!raw || typeof raw !== "object") return d;
     return {
       view: VALID_VIEWS.has(raw.view) ? raw.view : d.view, overlay: VALID_OVERLAYS.has(raw.overlay) ? raw.overlay : d.overlay,
       preset: VALID_PRESETS.has(raw.preset) ? raw.preset : d.preset, difficulty: VALID_DIFFS.has(raw.difficulty) ? raw.difficulty : d.difficulty,
-      showDeprecated: Boolean(raw.showDeprecated), soloKey: typeof raw.soloKey === "string" ? raw.soloKey : "", popoverId: typeof raw.popoverId === "string" ? raw.popoverId : "",
+      showDeprecated: Boolean(raw.showDeprecated), showContours: parseBoolFlag(raw.showContours), soloKey: typeof raw.soloKey === "string" ? raw.soloKey : "", popoverId: typeof raw.popoverId === "string" ? raw.popoverId : "",
     };
   }
   function loadState() {
-    try { const raw = typeof localStorage !== "undefined" ? localStorage.getItem(STORAGE_KEY) : null; return Object.assign(raw ? sanitizeState(JSON.parse(raw)) : defaultState(), { soloKey: "", popoverId: "" }); }
-    catch (_err) { return defaultState(); }
+    let base = defaultState(), cRaw = null;
+    try { const raw = typeof localStorage !== "undefined" ? localStorage.getItem(STORAGE_KEY) : null; if (raw) base = sanitizeState(JSON.parse(raw)); } catch (_err) {}
+    try { cRaw = typeof localStorage !== "undefined" ? localStorage.getItem(CONTOURS_KEY) : null; } catch (_err) {}
+    return Object.assign(base, cRaw != null ? { showContours: parseBoolFlag(cRaw) } : null, { soloKey: "", popoverId: "" });
   }
   const emptyDepCtx = () => ({ depCount: 0, depKeys: new Set(), depIndexMap: new Map(), isDepKey: (k) => DEPRECATED_KEYS.has(normKey(k)) });
   let state = loadState(), lastBundle = null, activeDepCtx = emptyDepCtx(), activeDepRoleMap = new Map(), activeEntityColorMap = new Map(), activeProjectRows = [];
   const localSortMap = { speed_subagents: { key: "runs", dir: "desc" }, speed_models: { key: "runs", dir: "desc" }, speed_projects: { key: "runs", dir: "desc" }, speed_sessions: { key: "runs", dir: "desc" } };
-  const persistState = () => {
-    try { if (typeof localStorage !== "undefined") { const { view, overlay, preset, difficulty, showDeprecated } = state; localStorage.setItem(STORAGE_KEY, JSON.stringify({ view, overlay, preset, difficulty, showDeprecated })); } } catch (_err) {}
-  };
+  const persistState = () => { try { if (typeof localStorage !== "undefined") { const { view, overlay, preset, difficulty, showDeprecated, showContours } = state; localStorage.setItem(STORAGE_KEY, JSON.stringify({ view, overlay, preset, difficulty, showDeprecated, showContours })); localStorage.setItem(CONTOURS_KEY, showContours ? "1" : "0"); } } catch (_err) {} };
   const getState = () => Object.assign({}, state);
   function updateState(patch) {
     if (!patch || typeof patch !== "object") return state;
@@ -223,7 +224,7 @@
     return Object.assign({}, r, {
       key: keyOverride || entityKey, entityKey, tier: eff, label: String(rawLbl || "\u2014").trim(), effort: eff,
       deprecated: effView === "projects" || effView === "sessions" ? false : isDepCohort(r, effView, depCtx),
-      clean_pct: finOrNull(r.clean_pct ?? r.first_pass_clean_pct), cache_pct: finOrNull(r.cache_pct ?? r.cache_hit_rate_pct),
+      clean_pct: finOrNull(r.clean_pct ?? r.first_pass_clean_pct), cache_pct: finOrNull(r.cache_pct ?? r.cache_hit_pct ?? r.cache_hit_rate_pct),
       clean_5h_pct: finOrNull(r.clean_5h_pct ?? r.horizons?.["5h"]?.clean_pct ?? r.last_5h?.clean_pct),
       clean_7d_pct: finOrNull(r.clean_7d_pct ?? r.horizons?.["7d"]?.clean_pct ?? r.last_7d?.clean_pct),
       runs: Math.max(0, Number(r.runs || 0) || 0), rework_runs: Math.max(0, Number(r.rework_runs ?? r.rework_count ?? 0) || 0),
@@ -387,11 +388,13 @@
     }).join("") : `<tr class="v9-empty-row"><td colspan="9" class="v9-cell-sub">${esc(meta.empty)}</td></tr>`;
     return `<div class="va-table-wrap v9-table-scroll v9-speed-table-wrap" tabindex="0" role="region" aria-label="Speed and first-pass success breakdown"><table class="v9-table booktabs v9-speed-table" data-v9-table="${esc(tableId)}"><thead><tr>${headHtml}</tr></thead><tbody>${bodyHtml}</tbody></table></div>`;
   }
-  function renderFooterLegendHtml(bucketLabel, showDepNote) {
+  function renderFooterLegendHtml(bucketLabel, showDepNote, effPreset, showContours) {
     const bl = typeof bucketLabel === "string" ? bucketLabel.trim() : "";
     const sliceHtml = bl === "6h" || bl === "1d" || bl === "7d" ? `<span class="v9-speed-leg-item">${esc(bl)} slices</span>` : "";
+    const on = showContours !== false;
+    const eqHtml = effPreset === "cache" ? `<span class="v9-speed-leg-sep" aria-hidden="true">\u00b7</span><span class="v9-speed-leg-item"><button type="button" class="v9-speed-contour-toggle${on ? " is-on" : ""}" data-speed-contours-toggle="1" aria-pressed="${on ? "true" : "false"}" title="Show or hide dashed Uncached Equivalent contour curves and labels"><span class="v9-speed-leg-contour" aria-hidden="true"></span>Contours</button><span>Uncached equivalent (cached = 10%)</span></span>` : "";
     const depHtml = showDepNote ? '<span class="v9-speed-leg-sep" aria-hidden="true">\u00b7</span><span class="v9-speed-leg-item"><span class="v9-speed-dep-badge" aria-hidden="true">dep</span>dashed = deprecated</span>' : "";
-    return `<div class="v9-speed-foot-legend" role="note" aria-label="Speed and first-pass legend"><span class="v9-speed-leg-item"><span class="v9-speed-leg-dot is-5h" aria-hidden="true"></span>0\u20135h (95%)</span><span class="v9-speed-leg-item"><span class="v9-speed-leg-dot is-7d" aria-hidden="true"></span>5h\u20137d (45%)</span><span class="v9-speed-leg-item"><span class="v9-speed-leg-dot is-old" aria-hidden="true"></span>older (16%)</span>${sliceHtml}<span class="v9-speed-leg-sep" aria-hidden="true">\u00b7</span><span class="v9-speed-leg-item"><span class="v9-speed-leg-ring is-low" title="Low effort median">L</span><span class="v9-speed-leg-ring is-med" title="Medium effort median">M</span><span class="v9-speed-leg-ring is-high" title="High effort median">H</span>effort rings</span><span class="v9-speed-leg-sep" aria-hidden="true">\u00b7</span><span class="v9-speed-leg-item v9-speed-leg-trend" title="Solo trend vector from Span to 7d to 5h"><span class="v9-speed-trend-ring is-span" aria-hidden="true"></span><span class="v9-speed-trend-line" aria-hidden="true"></span><span class="v9-speed-trend-ring is-7d" aria-hidden="true"></span><span class="v9-speed-trend-arrow" aria-hidden="true"></span><span class="v9-speed-trend-ring is-5h" aria-hidden="true"></span><span class="v9-speed-trend-lbl">Span -&gt; 7d -&gt; 5h</span></span><span class="v9-speed-leg-sep" aria-hidden="true">\u00b7</span><span class="v9-speed-leg-item"><span class="v9-speed-leg-guide" aria-hidden="true"></span>94% guide</span><span class="v9-speed-leg-item"><span class="v9-lg-sw is-cal5h" aria-hidden="true">${CARET_5H_SVG}</span>5h caret</span><span class="v9-speed-leg-item"><span class="v9-lg-sw is-cal7d" aria-hidden="true">${CARET_7D_SVG}</span>7d caret</span>${depHtml}<span class="v9-lg-hint">Tap row or ring to solo</span></div>`;
+    return `<div class="v9-speed-foot-legend" role="note" aria-label="Speed and first-pass legend"><span class="v9-speed-leg-item"><span class="v9-speed-leg-dot is-5h" aria-hidden="true"></span>0\u20135h (95%)</span><span class="v9-speed-leg-item"><span class="v9-speed-leg-dot is-7d" aria-hidden="true"></span>5h\u20137d (45%)</span><span class="v9-speed-leg-item"><span class="v9-speed-leg-dot is-old" aria-hidden="true"></span>older (16%)</span>${sliceHtml}${eqHtml}<span class="v9-speed-leg-sep" aria-hidden="true">\u00b7</span><span class="v9-speed-leg-item"><span class="v9-speed-leg-ring is-low" title="Low effort median">L</span><span class="v9-speed-leg-ring is-med" title="Medium effort median">M</span><span class="v9-speed-leg-ring is-high" title="High effort median">H</span>effort rings</span><span class="v9-speed-leg-sep" aria-hidden="true">\u00b7</span><span class="v9-speed-leg-item v9-speed-leg-trend" title="Solo trend vector from Span to 7d to 5h"><span class="v9-speed-trend-ring is-span" aria-hidden="true"></span><span class="v9-speed-trend-line" aria-hidden="true"></span><span class="v9-speed-trend-ring is-7d" aria-hidden="true"></span><span class="v9-speed-trend-arrow" aria-hidden="true"></span><span class="v9-speed-trend-ring is-5h" aria-hidden="true"></span><span class="v9-speed-trend-lbl">Span -&gt; 7d -&gt; 5h</span></span><span class="v9-speed-leg-sep" aria-hidden="true">\u00b7</span><span class="v9-speed-leg-item"><span class="v9-speed-leg-guide" aria-hidden="true"></span>94% guide</span><span class="v9-speed-leg-item"><span class="v9-lg-sw is-cal5h" aria-hidden="true">${CARET_5H_SVG}</span>5h caret</span><span class="v9-speed-leg-item"><span class="v9-lg-sw is-cal7d" aria-hidden="true">${CARET_7D_SVG}</span>7d caret</span>${depHtml}<span class="v9-lg-hint">Tap row or ring to solo</span></div>`;
   }
   function rerenderActive(focusSpec) {
     render((V9.state && V9.state.bundle) || lastBundle);
@@ -426,6 +429,9 @@
     }));
     cardEl.querySelectorAll("[data-speed-dep-toggle]").forEach((btn) => btn.addEventListener("click", () => {
       updateState({ showDeprecated: !state.showDeprecated, popoverId: "" }); rerenderActive('[data-speed-dep-toggle="1"]');
+    }));
+    cardEl.querySelectorAll("[data-speed-contours-toggle]").forEach((btn) => btn.addEventListener("click", () => {
+      updateState({ showContours: !state.showContours }); rerenderActive('[data-speed-contours-toggle="1"]');
     }));
     cardEl.querySelectorAll("[data-speed-reset]").forEach((btn) => btn.addEventListener("click", () => { updateState({ soloKey: "", popoverId: "" }); rerenderActive(); }));
     cardEl.querySelectorAll("tbody tr[data-speed-key]").forEach((tr) => {
@@ -471,12 +477,12 @@
     const depBtnCount = isModelOrRole ? (activeDepCtx.depCount || activeDepRoleMap.size) : 0;
     const plotData = buildPlotData(data, activeDepCtx, activeDepRoleMap);
     disposePlotHost(cardEl);
-    cardEl.innerHTML = `${buildHeaderHtml(viewTotalRuns, sorted.length, effView, scoped, effDiff)}<div id="v9SpeedPlotHost" class="v9-speed-plot-shell"></div>${buildBridgeBarHtml(data, depBtnCount, effView, effDiff, tierCount, effPreset)}${renderTableHtml(sorted, tableId, effView, effPreset)}${renderFooterLegendHtml(data.bucket_label, state.showDeprecated && depBtnCount > 0)}`;
+    cardEl.innerHTML = `${buildHeaderHtml(viewTotalRuns, sorted.length, effView, scoped, effDiff)}<div id="v9SpeedPlotHost" class="v9-speed-plot-shell"></div>${buildBridgeBarHtml(data, depBtnCount, effView, effDiff, tierCount, effPreset)}${renderTableHtml(sorted, tableId, effView, effPreset)}${renderFooterLegendHtml(data.bucket_label, state.showDeprecated && depBtnCount > 0, effPreset, state.showContours)}`;
     attachPlotHelp(cardEl);
     const plotHost = cardEl.querySelector ? cardEl.querySelector("#v9SpeedPlotHost") : document.getElementById("v9SpeedPlotHost");
     if (plotHost) V9.SpeedPlot?.renderPlot?.(plotHost, {
       data: plotData, bundle, rows: sorted, view: effView, overlay: state.overlay, difficulty: effDiff, plotCohortKeys: undefined,
-      xKey: activePreset.xKey, yKey: activePreset.yKey, preset: activePreset.id, soloKey: state.soloKey, activePopoverId: state.popoverId,
+      xKey: activePreset.xKey, yKey: activePreset.yKey, preset: activePreset.id, soloKey: state.soloKey, activePopoverId: state.popoverId, showContours: state.showContours,
       formatDuration: formatDurationMin, getColor, onSolo: (k) => toggleSolo(String(k || ""), false), onRingSolo: (k) => toggleSolo(String(k || ""), false),
       onOpenPopover: (id) => { updateState({ popoverId: String(id || "") }); }, onClosePopover: () => { updateState({ popoverId: "" }); },
     });

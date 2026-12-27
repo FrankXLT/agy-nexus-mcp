@@ -1,4 +1,4 @@
-# `agy-nexus-mcp` Setup & Deployment Guide (`v5.6.0`)
+# `agy-nexus-mcp` Setup & Deployment Guide (`v5.6.1`)
 
 Deploying `agy-nexus-mcp` places a controlled, two-doorway Model Context Protocol runtime in front of your Antigravity IDE workstation. Remote clients—such as Google Gemini on Web and Mobile—connect through an authenticated HTTPS tunnel, while local IDE tooling communicates over a private workstation endpoint or zero-port `--stdio` container. A lightweight host companion (`agy-host-bridge.service`) handles Language Server discovery, continuous `60s` quota polling, and chat wakeups without exposing the host filesystem to the internet.
 
@@ -11,7 +11,7 @@ Each deployment component binds strictly to the network boundary required for it
 | **Remote HTTPS Doorway (`ag-bridge-mcp`)** | `0.0.0.0:8765` | `/{PATH_SECRET}/mcp` (Stateless Streamable HTTP) | `PATH_SECRET` (`48` hex chars) + **100% Lease-Only MCP** (`nxl_` `1:1:1` per-chat leases, `read_only` / `read_handoff`) |
 | **Local IDE Doorway (`agy-praxis-mcp`)** | `0.0.0.0:8765` | `/praxis/{PRAXIS_MCP_TOKEN}/mcp` (+ `/polyglot/` compat) | Rejects proxy headers (`403`), browser `Origin`, and non-private IPs |
 | **Studio PWA (`/web`)** | `0.0.0.0:8765` | `/web`, `/web/api/*`, `/web/media/*`, `/web/gallery/*` | WebAuthn Passkeys (`HttpOnly; SameSite=Strict` cookies, First-Frame Cookie Gate, Passkey-only external DOM), IP-gated `AGY_RECOVERY_PASSWORD` (`403 RECOVERY_IP_NOT_ALLOWED`), 7-day HMAC links |
-| **OCI `--stdio` Mode** | `None` (0 ports) | `ghcr.io/frankxlt/agy-nexus-mcp:5.6.0 --stdio` | Zero `stdout` noise; private tools require a per-chat `nxl_` lease (safe catalog tools work immediately) |
+| **OCI `--stdio` Mode** | `None` (0 ports) | `ghcr.io/frankxlt/agy-nexus-mcp:5.6.1 --stdio` | Zero `stdout` noise; private tools require a per-chat `nxl_` lease (safe catalog tools work immediately) |
 | **Host Companion (`agy-host-bridge`)** | `127.0.0.1:8098` | `POST /agentapi`, `GET /health` | `X-Bridge-Token` + `HOST_BRIDGE_ALLOWED_CIDRS` (`127.0.0.0/8`, `::1/128`, Docker bridge); `/health` advertises `capabilities: ["background_api_run"]` |
 
 ---
@@ -42,7 +42,7 @@ python3 scripts/init_secrets.py --keep-existing-urls
 | `AGY_RECOVERY_ALLOWED_IPS` | Comma-separated CIDRs/IPs *(default empty)* | Allowlist gating Studio recovery password UI & verify routes; empty keeps external `/web` Passkey-only |
 | `HOST_BRIDGE_TOKEN` | 64 hex chars | Shared secret for `X-Bridge-Token` on `:8098` `/agentapi` calls |
 | `PRAXIS_MCP_TOKEN` | `HMAC-SHA256(PATH_SECRET, "agy-praxis-mcp-v1")[:48]` | Local IDE doorway token (alongside legacy `POLYGLOT_MCP_TOKEN`) |
-| `GEMINI_API_KEY` | *(optional)* | Unified key enabling **Scheduled API Digest** (`Off` / `2h`–`24h Nightly` in **Settings → Budget & System**, `$0` idle skip), **Background API Runs**, `praxis_cloud_review`, `praxis_visual_audit`, and `praxis_cloud_plan` on Google AI Studio budget |
+| `GEMINI_API_KEY` | *(optional)* | Unified key enabling **Scheduled API Digest** (`Off` / `2h`–`24h Nightly` in **User Profile → Settings → Budget and Pricing**, `$0` idle skip), **Background API Runs**, `praxis_cloud_review`, `praxis_visual_audit`, and `praxis_cloud_plan` on Google AI Studio budget |
 | `TTL_SECONDS` | `7200` (`MIN_TTL_SECONDS=300`) | Studio Passkey/recovery cookie session lifetime in seconds (leases pair **`Standing Read-Only`** with `2h · 4h · 8h` timed duration and `1h · 2h · 4h` idle revisit timers; backend allows `1h–12h` / `15m–4h`) |
 | `AGY_TRUSTED_PROXIES` | *(optional comma-separated CIDRs/IPs)* | Trusted reverse-proxy IPs for `CF-Connecting-IP` / `X-Forwarded-For` client IP resolution, recovery IP gating, and WebAuthn Passkey origin validation |
 | `BIND_HOST` / `BIND_PORT` | `0.0.0.0` / `8765` | Listen address and port for `ag-bridge-mcp` |
@@ -116,7 +116,7 @@ systemctl --user restart agy-host-bridge.service && docker compose up -d --force
 | **MCP Server User Service** | `systemd/ag-bridge.service` | Native Python `:8765` runtime | Sandboxed (`PrivateTmp=true`, `ProtectHome=read-only`, explicit `ReadWritePaths`) |
 | **Host Companion User Service** | `systemd/agy-host-bridge.service` | Host `:8098` daemon | Runs `host_bridge/agy_host_bridge.py` + `60s` `agy-quota-poller` thread |
 | **Nightly Drift Check Timer** | `systemd/agy-model-drift-check.{service,timer}` | Nightly local schedule (`OnCalendar` in unit) | Runs `scripts/check_model_drift.py --check-only` against `sidecar_data` (rendered dynamically via `V9.fmtClock` in Studio) |
-| **GHCR OCI `--stdio`** | `ghcr.io/frankxlt/agy-nexus-mcp:5.6.0` | Local IDE / CLI subprocess | Zero open ports; diagnostics go strictly to `stderr` |
+| **GHCR OCI `--stdio`** | `ghcr.io/frankxlt/agy-nexus-mcp:5.6.1` | Local IDE / CLI subprocess | Zero open ports; diagnostics go strictly to `stderr` |
 
 ### Option A: Docker Compose / Portainer (Recommended)
 
@@ -151,7 +151,7 @@ systemctl --user enable --now agy-model-drift-check.timer
 Run directly inside VS Code, Copilot CLI, Claude Code, or MCP Inspector over zero-stdout JSON-RPC without opening an HTTP port or configuring `PATH_SECRET`:
 
 ```bash
-docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.6.0 --stdio
+docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.6.1 --stdio
 ```
 
 To use private session and workspace tools with per-chat `nxl_` leases in `--stdio` mode, mount your Antigravity state directory (sharing `session_leases.json` and `lease_requests.json`) and workspace roots (or pass `-e AG_BRIDGE_ENV_FILE=/config/secrets.env`):
@@ -160,7 +160,7 @@ To use private session and workspace tools with per-chat `nxl_` leases in `--std
 docker run -i --rm \
   -v "${HOME}/.gemini/antigravity:${HOME}/.gemini/antigravity:rw" \
   -v "${HOME}/agentic_workspace:${HOME}/agentic_workspace:ro" \
-  ghcr.io/frankxlt/agy-nexus-mcp:5.6.0 --stdio
+  ghcr.io/frankxlt/agy-nexus-mcp:5.6.1 --stdio
 ```
 
 #### First-Push GHCR Visibility Recovery (`Package validation failed`)
@@ -168,7 +168,7 @@ docker run -i --rm \
 GitHub creates new `ghcr.io/<owner>/<repo>` container packages as Private on the first tagged push. If the `Publish GHCR OCI & MCP Registry` workflow fails at `./mcp-publisher publish`:
 
 1. Open **GitHub Package Settings -> Change visibility -> Public** once for the container package.
-2. Re-run **Actions -> Publish GHCR OCI & MCP Registry -> Run workflow** using `workflow_dispatch` with `release_tag` set to `v5.6.0`.
+2. Re-run **Actions -> Publish GHCR OCI & MCP Registry -> Run workflow** using `workflow_dispatch` with `release_tag` set to `v5.6.1`.
 
 ### Native Windows 11 Python Support (`v5.5.2`)
 
@@ -252,7 +252,7 @@ Add it to `~/.gemini/config/mcp_config.json` (and `~/.gemini/antigravity/mcp_con
 
 ### Open the `/web` Dashboard & Install as an App (PWA)
 
-- **Local Network (HTTP)**: `http://<host>.lan:8765/web` (append `?demo=1` for sample data, or `#billing`, `#handoffs`, `#relays`, `#docs` for direct cockpit tabs)
+- **Local Network (HTTP)**: `http://<host>.lan:8765/web` (append `?demo=1` for sample data, or `#billing`, `#handoffs`, `#relays`, `#docs`, `#git` for direct cockpit tabs)
 - **Secret Path (HTTPS)**: `https://ag-{SUBDOMAIN_HASH}.<your-domain>/{PATH_SECRET}/web`
 - **Dedicated Dashboard Hostname (HTTPS — Recommended for App Install & Deep Links)**:
   Create a second SSL proxy host in Nginx Proxy Manager (for example, `https://agy-mcp.<your-domain>`) forwarding to `http://<host>.lan:8765` with this **Advanced** snippet so `/` and `/web/*` work while `/mcp` and `/praxis/*` remain unreachable there:
@@ -265,7 +265,7 @@ Add it to `~/.gemini/config/mcp_config.json` (and `~/.gemini/antigravity/mcp_con
   }
   proxy_buffering off;
   ```
-  - **Install on Mobile or Desktop Chrome**: Visit `https://agy-mcp.<your-domain>/web`, open **Settings (`⚙`)**, and click **Install App** (or Chrome **⋮ → Install page as app…**).
+  - **Install on Mobile or Desktop Chrome**: Visit `https://agy-mcp.<your-domain>/web` and install via Chrome **⋮ → Install page as app…** (or your browser's install prompt), then manage Passkeys, leases, and Studio preferences from the top-right **User Profile** overlay.
   - **Desktop Window (`--app` Mode)**:
     ```bash
     google-chrome --app="https://agy-mcp.<your-domain>/web" --class="AGYNexusOverwatch" --window-size=1440,960
@@ -273,7 +273,18 @@ Add it to `~/.gemini/config/mcp_config.json` (and `~/.gemini/antigravity/mcp_con
   - **Point Deep Links at the Dedicated Host**: Set `AG_BRIDGE_OVERWATCH_URL=https://agy-mcp.<your-domain>` (see `.env.example`) so `workspace_url` and session gallery links open the Overwatch app on this host while signed `/web/media/` links remain on the MCP host. If unset, links fall back to the public MCP origin.
 
 > [!NOTE]
-> The `/web` HTML shell is served with `Cache-Control: no-store, no-cache, must-revalidate` and `Vary: Accept-Encoding, Cookie` (First-Frame Cookie Gate, issuing `HttpOnly; SameSite=Strict` cookies and rendering a Passkey-only external DOM unless the client IP matches `AGY_RECOVERY_ALLOWED_IPS`) and bypasses the `agy-nexus-v5.6.0` Service Worker cache so Passkey sessions render without an unlock-modal flash and never leak unlocked state across cookies.
+> The `/web` HTML shell is served with `Cache-Control: no-store, no-cache, must-revalidate` and `Vary: Accept-Encoding, Cookie` (First-Frame Cookie Gate, issuing `HttpOnly; SameSite=Strict` cookies and rendering a Passkey-only external DOM unless the client IP matches `AGY_RECOVERY_ALLOWED_IPS`) and bypasses the `agy-nexus-v5.6.1` Service Worker cache so Passkey sessions render without an unlock-modal flash and never leak unlocked state across cookies.
+
+### User Profile Overlay & Fast-Track `/web/approve` Gate
+
+- **Three-Group User Profile Overlay (`v5.6.1`)**: Open the centered **User Profile** dialog from the top-right avatar button (`#v9ProfileBtn`):
+  - **`Account and Access`**: `Profile and Passkeys` (workstation identity, GitHub sign-in, WebAuthn Passkeys), `Active Leases` (inspect, approve, and revoke active per-chat leases), and the footer **`Lock Studio`** action.
+  - **`Settings`**: `Appearance` (theme, paper tone, palette, density, corners, locale), `Security and Timeouts` (default lease durations, idle timers, and approval windows), `Budget and Pricing` (5-hour/7-day Gemini API caps, billing overrides, and Price Book & Model Diff), and `Notifications` (alert channels, triggers, and auto-dismiss rules).
+  - **`System and Community`**: `Updates and Health` (release checks, Workstation Code Health & 3-2-1 backup drawer, container upgrade command, and changelog), `Newsfeed`, and `Support and Glossary`.
+- **Fast-Track `/web/approve` (`401` Re-Prompt & `Review Active` Fallback)**:
+  - Push notification actions and `/web/approve?lease_request=<id>` links open a `< 15 KB` zero-chart approval view.
+  - If loading `/web/api/leases/requests` or submitting `/respond` returns **`401`** (expired session cookie or stale boot state), `/web/approve` clears pending request state, shows the `Session expired.` gate, refreshes `/web/api/auth/status`, and re-prompts **Sign in with Passkey** (or recovery password strictly on `AGY_RECOVERY_ALLOWED_IPS`) before reloading the pending request.
+  - If a notification link points to a superseded `lease_request` while a newer request is waiting, `/web/approve` displays `Request no longer active` with the active match code and enables **`Review Active`** to switch directly to the current pending request.
 
 ### Recommended Safe Default: Staged IDE Kickoff
 
@@ -318,7 +329,7 @@ journalctl --user -u ag-bridge.service -u agy-host-bridge.service -f
 Example output:
 
 ```text
-[*] Starting agy-nexus-mcp v5.6.0 on 0.0.0.0:8765 (stateless_http=True, json_response=True; v5.6.0 Lease-Only MCP: nxl_ per-chat leases + Studio Passkeys / IP-gated AGY_RECOVERY_PASSWORD)
+[*] Starting agy-nexus-mcp v5.6.1 on 0.0.0.0:8765 (stateless_http=True, json_response=True; v5.6.1 Lease-Only MCP: nxl_ per-chat leases + Studio Passkeys / IP-gated AGY_RECOVERY_PASSWORD)
 [agy-nexus] http=POST rpc=tools/list tool=- status=200 bytes=9420 ms=1
 [agy-nexus] http=POST rpc=tools/call tool=unlock_sessions status=200 bytes=11420 ms=34
 [agy-nexus] http=POST rpc=tools/call tool=load_session_into_gemini status=200 bytes=19374 ms=48
@@ -330,7 +341,7 @@ Example output:
 
 ---
 
-## 7. Automated Tests, Price Book Sync & Three-Route Public Project Site (`v5.6.0`)
+## 7. Automated Tests, Price Book Sync & Three-Route Public Project Site (`v5.6.1`)
 
 Run the test suite, built-in self-tests, and sync checks anytime:
 

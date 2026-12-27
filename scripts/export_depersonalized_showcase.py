@@ -1,13 +1,8 @@
 #!/usr/bin/env python3
-"""
-scripts/export_depersonalized_showcase.py — Export Live Telemetry to Public v5.4.1 Showcases.
-
-Reads live workstation bundles (current_month, last_month, qtd, ytd, last_30d, last_90d, last_year),
-Workspace Explorer tree, bundled demo docs, and Code Health, applies deterministic 1-to-1 SHA-256-keyed
-aliasing, writes `web/demo_snapshot.js`, and regenerates the four `README.md` ASCII showcase blocks.
-"""
+"""scripts/export_depersonalized_showcase.py — Export Live Telemetry to Public v5.6.1 Showcases.
+Applies deterministic SHA-256 aliasing, writes `web/demo_snapshot.js`, and updates README.md ASCII blocks."""
 from __future__ import annotations
-import copy, hashlib, hmac, json, os, re, sys
+import argparse, copy, hashlib, hmac, json, os, re, sys
 from pathlib import Path
 from typing import Any
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -24,67 +19,53 @@ from agy_nexus.session_tree import build_project_session_tree, render_ascii_sess
 from agy_nexus.stats import build_nexus_stats_bundle
 from showcase_digest_scrub import build_demo_notices, collect_short_id_map, depersonalize_api_digest, depersonalize_error_summary_probes, depersonalize_run_advisor
 from showcase_git_fixtures import build_demo_git_fixtures, depersonalize_git_summary
+from showcase_privacy_ext import DOMAIN_TITLES as _DOMAIN_TITLES, REALISTIC_PROJECT_POOL, assert_no_export_leaks, collect_real_cids, depersonalize_daily_cost_by_pool, depersonalize_difficulty_workload, depersonalize_speed_first_pass, load_all_secret_values, normalize_handoff_branch, pick_realistic_alias, repo_slug_from_ws, scrub_extra_text_guards
 SHOWCASE_SALT = b"agy-nexus-v323-public-showcase"
 _PUBLIC_MCP_SERVERS: frozenset[str] = frozenset({"chrome-devtools", "puppeteer", "searxng", "playwright", "serena", "gitlab", "agy-praxis-mcp", "agy-nexus-mcp", "n8n", "npm", "portainer", "nginx-proxy-manager", "uptime-kuma", "mqtt", "snmp", "firewalla", "netutils", "github", "filesystem", "fetch", "sqlite", "postgres", "memory", "sequential-thinking", "context7", "gemini-api_gemini-api-docs"})
 # SHA-256[:12] hashes of private slugs/project names -> clean public open-source aliases.
 _WS_HASH_ALIASES: dict[str, tuple[str, str]] = {
-    "d3b2fffdf371": ("cloud-gitops-stack", "Cloud GitOps Stack"), "7e4712893a83": ("container-gitops", "Container & Edge GitOps"),
-    "b69a2bdcf5ff": ("stem-curriculum-lab", "Stem Curriculum Lab"), "c79698445329": ("stem-curriculum-lab", "Stem Curriculum Lab"), "c96d8cec0414": ("stem-curriculum-lab", "Stem Curriculum Lab"),
-    "706b7e095944": ("task-queue-engine", "Task Queue Engine"), "5ee3540e48a0": ("edge-iot-controller", "Edge IoT Controller"), "6f85b417c3da": ("edge-iot-controller", "Edge IoT Controller"),
-    "03aac20b09f0": ("home-telemetry-bus", "Home Telemetry Bus"), "e4618e9965fa": ("home-telemetry-bus", "Home Telemetry Bus"), "0bcd728f4324": ("home-telemetry-bus", "Home Telemetry Bus"),
-    "1cca6683e2c3": ("mail-triage-ui", "Mail Triage UI"), "6ab73f5201aa": ("net-topology-anms", "Net Topology ANMS"), "fdab4c070761": ("net-topology-anms", "Net Topology ANMS"), "68ed130a8c40": ("net-topology-anms", "Net Topology ANMS"),
-    "870cda499a7c": ("agent-harness-cfg", "Agent Harness Config"), "855b121cc8bb": ("agent-harness-cfg", "Agent Harness Config"),
-    "2f23e841e448": ("scratch-prototypes", "Scratch Prototypes"), "81df0b8858d1": ("scratch-prototypes", "General Prototypes"),
-    "d6ae5d4f33c5": ("container-gitops", "Container GitOps"), "e25f1cb29a5e": ("rf-dsp-modem", "RF DSP Modem"),
-    "a6e9ab25d0a2": ("audio-synth-studio", "Audio Synth Studio"), "5639308b1ddd": ("astro-sky-mapper", "Astro Sky Mapper"),
-    "5c61d4f74fd5": ("civic-map-engine", "Civic Map Engine"), "251615180347": ("civic-map-engine", "Civic Map Engine"), "51f3746109d1": ("civic-map-engine", "Civic Map Engine"),
+    "d3b2fffdf371": ("deploy-runner", "Deploy Runner"), "7e4712893a83": ("release-bot", "Release Bot"),
+    "b69a2bdcf5ff": ("docs-portal", "Docs Portal"), "c79698445329": ("docs-portal", "Docs Portal"), "c96d8cec0414": ("docs-portal", "Docs Portal"),
+    "706b7e095944": ("queue-worker", "Queue Worker"), "5ee3540e48a0": ("edge-router", "Edge Router"), "6f85b417c3da": ("edge-router", "Edge Router"),
+    "03aac20b09f0": ("telemetry-pipeline", "Telemetry Pipeline"), "e4618e9965fa": ("telemetry-pipeline", "Telemetry Pipeline"), "0bcd728f4324": ("telemetry-pipeline", "Telemetry Pipeline"),
+    "1cca6683e2c3": ("notification-hub", "Notification Hub"), "6ab73f5201aa": ("graphql-mesh", "GraphQL Mesh"), "fdab4c070761": ("graphql-mesh", "GraphQL Mesh"), "68ed130a8c40": ("graphql-mesh", "GraphQL Mesh"),
+    "870cda499a7c": ("config-store", "Config Store"), "855b121cc8bb": ("config-store", "Config Store"),
+    "2f23e841e448": ("scratch-prototypes", "Scratch Prototypes"), "81df0b8858d1": ("scratch-prototypes", "Scratch Prototypes"),
+    "d6ae5d4f33c5": ("release-bot", "Release Bot"), "e25f1cb29a5e": ("media-transcoder", "Media Transcoder"),
+    "a6e9ab25d0a2": ("design-system", "Design System"), "5639308b1ddd": ("analytics-core", "Analytics Core"),
+    "5c61d4f74fd5": ("search-indexer", "Search Indexer"), "251615180347": ("search-indexer", "Search Indexer"), "51f3746109d1": ("search-indexer", "Search Indexer"),
 }
-
 _SCRUB_TOKEN_REPLACEMENTS: dict[str, str] = {
     "d14f94143998": "example.invalid", "d7b198e6b435": "example.invalid", "8a802bc9956a": "edge-node", "43a90bfe213e": "nas-01", "13398c7a9455": "nas-01",
     "8c214ac536b7": "nas-02", "2a6574634363": "nas-02", "b1426473816d": "ip-cam", "8ba6d143eee8": "notes-hub",
     "07a07ff2a800": "oidc-sso", "d98970309b28": "doc-archive", "ce29c26322ab": "container-host",
-    "422068e530b9": "SCL", "306f3216ffb6": "SCL-Core", "1d19d799bfb7": "SCL-Arch", "8d66bc0b2ba7": "SCL-Portal",
-    "b4da5cf46e4c": "SCL-Chem", "aa50c46bd048": "SCL-RF", "706b7e095944": "task-queue-engine", "51f3746109d1": "civic-map",
-    "6f85b417c3da": "edge-iot", "0bcd728f4324": "home-telemetry", "03aac20b09f0": "home-telemetry", "fa232a37422c": "home-telemetry",
-    "1cca6683e2c3": "mail-triage", "68ed130a8c40": "net-topology", "ace3ceff4857": "net-topology", "5639308b1ddd": "astro-mapper",
-    "d6ae5d4f33c5": "container-gitops", "c96d8cec0414": "scl-lab", "29478196cd2c": "scl-lab", "ac56ac1145af": "scl-lab",
+    "422068e530b9": "docs", "306f3216ffb6": "docs-core", "1d19d799bfb7": "docs-arch", "8d66bc0b2ba7": "docs-web",
+    "b4da5cf46e4c": "docs-api", "aa50c46bd048": "docs-cli", "706b7e095944": "queue-worker", "51f3746109d1": "search-indexer",
+    "6f85b417c3da": "edge-router", "0bcd728f4324": "telemetry-pipeline", "03aac20b09f0": "telemetry-pipeline", "fa232a37422c": "telemetry-pipeline",
+    "1cca6683e2c3": "notification-hub", "68ed130a8c40": "graphql-mesh", "ace3ceff4857": "graphql-mesh", "5639308b1ddd": "analytics-core",
+    "d6ae5d4f33c5": "release-bot", "c96d8cec0414": "docs-portal", "29478196cd2c": "docs-portal", "ac56ac1145af": "docs-portal",
 }
-
-_DOMAIN_TITLES: dict[str, list[str]] = {
-    "net-topology-anms": ["Deterministic Multi-MCP Entity Fusion & FSD Hierarchy", "Topology Studio — Canvas Engine, Bento Solver & LOD Portals", "Rollout RCCA, Progressive Setup Wizard & Light UI", "Redis Capsule Vault, Rate Governance & Adaptive Light Shell"],
-    "home-telemetry-bus": ["Edge Telemetry v2.0 — Event Bus Audit & Alert Debounce", "Edge Camera Stream v2.0 — Clip Indexing & Responsive Dashboard", "Storage Collector Integration — Sequence Engine & Buffering", "Scene Lighting Migration, Sky Curves & Chronogram Views"],
-    "edge-iot-controller": ["MQTT Sparkplug Collector & Device Registry Sync", "Mobile Wall Panel Redesign & Responsive Grid Overhaul"],
-    "stem-curriculum-lab": ["[SCL-Arch] Sprints 1–14 — Curriculum Engine & Edge CI", "[SCL-Portal] Landing Page, Control-Plane & OIDC Auth", "[SCL-RF] Ch. I–VIII Interactive Signal Modules Overhaul", "[SCL-Core] Stepped & Hex Domain Mosaics + Skill Trees", "[SCL-Chem] Sprint 12 Release Closeout & Live Preview"],
-    "task-queue-engine": ["Sprints 1–5 (v1.0.0) — Core UX, Quick-Add & Calendar Sync", "Phase 0.5 — Container Stack, Scoped Auth & Core UI", "Phase 1.5 — Explorer Slideout, Routines & Category Filters"],
-    "mail-triage-ui": ["Stages 1.0–3.8 — Core Classifier, Wizard & Sankey Audit", "Stage 5.1 — 3-Factor Outcomes & Multi-Pool Rules", "Stage 6.0 — Parent Vendor Consolidation & 6-Stage Sankey", "Stage 7.2 — Holdout Verification & Delta Scoreboard"],
-    "cloud-gitops-stack": ["Infra Ops v2.0 — Portainer Guardrails & MCP Observability", "Document Archive Recovery & Worker Pinning Fix", "Identity Phase 1 — Container LDAP/OIDC & SSO Standup", "MCP Gateways v1.1 — Config Sync & Internal DNS Routing"],
-    "container-gitops": ["Compose Hardening, Memory Caps & Watchdog Monitors", "Automated GitOps Stack Sync & Rollback Verification"],
-    "agent-harness-cfg": ["Workspace v2.0 — 3-Pillar Layout & Worktree Recovery", "Permissions v1.0 — Sandbox & Command Allowlist Rules", "MCP Fleet v1.0 — Sidecar Health & Readiness Sweep", "Architecture v2.6 — Dual-Pool 8-Agent Roster & Carbon 4"],
-    "rf-dsp-modem": ["Edition 6.0 — RF & DSP Interactive Lab & 3-Tier Solver"],
-    "audio-synth-studio": ["DSP Oscillator Bank & Wavetable Envelope Editor"],
-    "astro-sky-mapper": ["Coordinate Solver & Ephemeris Horizon Renderer"],
-    "civic-map-engine": ["Sprint 0 — Choropleth Canvas, Boundaries & CSS Layers"],
-    "scratch-prototypes": ["Workspace Hygiene v1.0 — Session Archiver & Standardization"],
-}
-_FALLBACK_SLUGS: tuple[str, ...] = ("telemetry-ingestor", "edge-proxy-rs", "task-dispatcher", "media-pipeline", "auth-broker-oidc", "billing-ledger", "cache-shard-kv", "sensor-fusion-py")
 _FALLBACK_TITLES: tuple[str, ...] = ("Phase 1.0 — Core Pipeline Architecture & Modular Hygiene", "Phase 1.1 — Responsive Telemetry Views & Parity Checks", "Phase 1.2 — Worker Buffering, Retry Backoff & Verification")
-_TARGET_SLUGS: frozenset[str] = PUBLIC_REPOS | {v[0] for v in _WS_HASH_ALIASES.values()} | set(_FALLBACK_SLUGS)
+_TARGET_SLUGS: frozenset[str] = PUBLIC_REPOS | {v[0] for v in _WS_HASH_ALIASES.values()} | {"scratch-prototypes"}
 _CLEAN_WORKTREE_LEAVES: tuple[str, ...] = ("feat_api_gateway", "fix_telemetry_sync", "perf_canvas_solver", "feat_oidc_auth", "fix_mobile_grid", "refactor_worker_pool", "feat_cache_layer", "fix_ws_reconnect")
 _PROSE_TERM_RE = re.compile(r"(?<![A-Za-z0-9_-])(?:Relay|ARC)(?![A-Za-z0-9_-])")
+_HANDOFF_KNOWN_KEYS = frozenset({"handoff_id", "repo_slug", "workspace_path", "title", "claimed_workspace_path", "handoff_file", "ticket_id", "topic_slug", "default_branch", "branch", "claimed_by_conversation_id", "target_conversation_id", "rollover_from", "superseded_by", "superseded_ids", "job_id", "project_id", "project_name"})
 def _h12(raw: str) -> str: return hashlib.sha256((raw or "").strip().lower().encode("utf-8")).hexdigest()[:12]
-def _load_secret_values() -> list[str]:
-    if not (sec_p := Path.home() / ".config/ag-bridge-mcp/secrets.env").is_file(): return []
-    return [v for ln in sec_p.read_text(encoding="utf-8", errors="ignore").splitlines() if (s := ln.strip()) and not s.startswith("#") and "=" in s and len(v := s.split("=", 1)[1].strip().strip("\"'")) >= 6 and "/" not in v]
 class ShowcaseDepersonalizer:
     """Deterministic 1-to-1 showcase aliaser holding zero private cleartext identifiers."""
+    _SLUG_DISPLAY: dict[str, str] = {v[0]: v[1] for v in _WS_HASH_ALIASES.values()} | dict(REALISTIC_PROJECT_POOL) | {"agy-nexus-mcp": "AGY Nexus MCP", "quiet-ui-skills": "Quiet UI Skills", "scratch-prototypes": "Scratch Prototypes"}
+    _DISPLAY_CANON: dict[str, str] = {v.lower(): v for v in _SLUG_DISPLAY.values()}
     def __init__(self) -> None:
-        self._dynamic_ws, self._mcp_aliases, self._aliased_uuids, self._short_id_map, self._aliased_short_ids = {}, {}, set(), {}, set()
-        self._fallback_idx, self._home_user, self._secret_vals = 0, Path.home().name, _load_secret_values()
+        self._dynamic_ws, self._mcp_aliases, self._aliased_uuids, self._short_id_map, self._aliased_short_ids, self._pid_to_alias = {}, {}, set(), {}, set(), {}
+        self._aliased_repos, self._aliased_ws_ids, self._aliased_ws_paths = {"scratch-prototypes"}, set(), set()
+        self._home_user, self._secret_vals, self._TARGET_SLUGS, self._PUBLIC_REPOS = Path.home().name, load_all_secret_values(), _TARGET_SLUGS, PUBLIC_REPOS
+        self._SLUG_DISPLAY, self._DISPLAY_CANON = dict(type(self)._SLUG_DISPLAY), dict(type(self)._DISPLAY_CANON)
     def uuid_alias(self, orig_id: str) -> str:
         raw = (orig_id or "").strip()
-        if raw == "outside-of-project": return "ws:scratch-prototypes"
-        if raw.startswith("ws:"): return f"ws:{self.alias_repo(raw[3:])}"
+        if raw == "outside-of-project": self._aliased_ws_ids.add("ws:scratch-prototypes"); return "ws:scratch-prototypes"
+        if raw.startswith("ws:"):
+            if (low_ws := raw.lower()) in self._aliased_ws_ids: return low_ws
+            aliased_ws = f"ws:{self.alias_repo(raw[3:])}"; self._aliased_ws_ids.add(aliased_ws.lower()); return aliased_ws
         if not raw or raw == "__other_projects__": return raw
         if (low := raw.lower()) in self._aliased_uuids: return low
         digest = bytearray(hmac.new(SHOWCASE_SALT, raw.encode("utf-8"), hashlib.sha256).digest()[:16])
@@ -96,20 +77,20 @@ class ShowcaseDepersonalizer:
             self._short_id_map.setdefault(low[:8], aliased[:8]); self._aliased_short_ids.add(aliased[:8])
         return aliased
     def sha_alias(self, orig_sha: str) -> str: return hashlib.sha256(SHOWCASE_SALT + orig_sha.encode("utf-8")).hexdigest()[: len(orig_sha)] if orig_sha else ""
-    def alias_repo(self, raw_slug: str) -> str:
+    def alias_repo(self, raw_slug: str, *, already_aliased: bool = False) -> str:
         if not (clean := (raw_slug or "").strip()): return "scratch-prototypes"
         low = clean.lower()
-        if low in _TARGET_SLUGS or low in self._dynamic_ws.values() or low.startswith("sandbox-app-"): return low
-        if (h := _h12(low)) in _WS_HASH_ALIASES: return _WS_HASH_ALIASES[h][0]
+        if low in PUBLIC_REPOS or (already_aliased and (low in _TARGET_SLUGS or low in self._aliased_repos)): return low
         if low in self._dynamic_ws: return self._dynamic_ws[low]
-        idx = self._fallback_idx; self._fallback_idx += 1
-        self._dynamic_ws[low] = (alias := _FALLBACK_SLUGS[idx] if idx < len(_FALLBACK_SLUGS) else f"sandbox-app-{idx - len(_FALLBACK_SLUGS) + 1:02d}")
-        return alias
-    _SLUG_DISPLAY: dict[str, str] = {v[0]: v[1] for v in _WS_HASH_ALIASES.values()} | {"agy-nexus-mcp": "AGY Nexus MCP", "quiet-ui-skills": "Quiet UI Skills", "scratch-prototypes": "Scratch Prototypes", "telemetry-ingestor": "Telemetry Ingestor", "edge-proxy-rs": "Edge Proxy", "task-dispatcher": "Task Dispatcher", "media-pipeline": "Media Pipeline", "auth-broker-oidc": "Auth Broker OIDC", "billing-ledger": "Billing Ledger", "cache-shard-kv": "Cache Shard KV", "sensor-fusion-py": "Sensor Fusion"}
-    _DISPLAY_CANON: dict[str, str] = {v.lower(): v for v in _SLUG_DISPLAY.values()}
+        if (h := _h12(low)) in _WS_HASH_ALIASES: slug = _WS_HASH_ALIASES[h][0]; self._aliased_repos.add(slug); return slug
+        slug, disp = pick_realistic_alias(low, _TARGET_SLUGS | set(self._dynamic_ws.values()))
+        self._dynamic_ws[low] = slug; self._aliased_repos.add(slug)
+        self._SLUG_DISPLAY.setdefault(slug, disp); self._DISPLAY_CANON.setdefault(disp.lower(), disp)
+        return slug
     def alias_project_name(self, pid: str, pname: str, fallback_slug: str = "") -> str:
         raw_p, fb_low = (pname or "").strip(), (fallback_slug or "").strip().lower()
         if (low_p := raw_p.lower()) == "other projects" or pid == "__other_projects__": return "Other Projects"
+        if pid and pid in self._pid_to_alias: return self._pid_to_alias[pid][1]
         for cand in (low_p, fb_low):
             if cand in self._DISPLAY_CANON: return self._DISPLAY_CANON[cand]
             if cand in self._SLUG_DISPLAY: return self._SLUG_DISPLAY[cand]
@@ -118,14 +99,10 @@ class ShowcaseDepersonalizer:
         return self._SLUG_DISPLAY.get(aliased_slug) or aliased_slug.replace("-", " ").title()
     def scrub_text(self, text: str) -> str:
         if not text: return ""
-        out = text
+        out = scrub_extra_text_guards(text, self._secret_vals)
         if self._home_user and len(self._home_user) >= 3:
-            out = re.sub(rf"\b{re.escape(self._home_user)}\b", "dev", out.replace(f"/home/{self._home_user}/", "/home/dev/").replace(f"/Users/{self._home_user}/", "/home/dev/"))
-        out = re.sub(r"/(?:home|Users)/([A-Za-z0-9._-]+)/", lambda m: f"/home/{m.group(1) if m.group(1) in {'dev', 'ubuntu', 'app'} else 'dev'}/", out)
-        for sec in self._secret_vals:
-            if sec in out: out = out.replace(sec, "showcase_token")
+            out = re.sub(rf"\b{re.escape(self._home_user)}\b", "dev", out.replace(f"/home/{self._home_user}/", "/home/dev/").replace(f"/Users/{self._home_user}/", "/home/dev/"), flags=re.I)
         out = re.sub(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b", "dev@example.invalid", out)
-        out = re.sub(r"\b[a-z0-9-]+\.lan\b", "app-node.local", out, flags=re.I)
         out = re.sub(r"\b(?:192\.168|10\.\d+|172\.(?:1[6-9]|2\d|3[01]))\.\d+\.\d+\b", "10.0.0.10", out)
         for tok in set(re.findall(r"[A-Za-z0-9][A-Za-z0-9&._:/-]{2,}", out)):
             for part in dict.fromkeys([tok, *[s for s in re.split(r"[/\\:]", tok) if len(s) >= 3]]):
@@ -137,20 +114,25 @@ class ShowcaseDepersonalizer:
                 if (rep := _WS_HASH_ALIASES[hx][0] if hx in _WS_HASH_ALIASES else _SCRUB_TOKEN_REPLACEMENTS.get(hx)):
                     out = re.sub(rf"(?<![A-Za-z0-9]){re.escape(part)}(?![A-Za-z0-9])", rep, out)
         out = re.sub(r"\[([A-Za-z0-9]{2,5})-", lambda m: f"[{_SCRUB_TOKEN_REPLACEMENTS.get(_h12(m.group(1)), m.group(1))}-", out)
-        return re.sub(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", lambda m: self.uuid_alias(m.group(0)), out, flags=re.I)
-    def alias_workspace_path(self, raw_ws: str, repo_slug_hint: str = "") -> str:
+        out = re.sub(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", lambda m: self.uuid_alias(m.group(0)), out, flags=re.I)
+        return _scrub_dyn_ws(out, self)
+    def alias_workspace_path(self, raw_ws: str, repo_slug_hint: str = "", *, already_aliased: bool | None = None) -> str:
         ws = (raw_ws or "").strip().rstrip("/")
         if not ws: return ""
-        parts = [p for p in Path(ws).parts if p]
-        aliased_repo = self.alias_repo(repo_slug_hint or (parts[-2] if "worktrees" in parts and len(parts) >= 2 else parts[-1]))
+        if ws in self._aliased_ws_paths: return ws
+        parts, raw_ws_slug = [p for p in Path(ws.replace("\\", "/")).parts if p and p != "/"], repo_slug_from_ws(ws)
+        if repo_slug_hint:
+            hint_low = repo_slug_hint.strip().lower()
+            al_set = self._aliased_repos | {v[0].lower() for v in self._pid_to_alias.values() if v and v[0]}
+            is_al = already_aliased if already_aliased is not None else (hint_low in al_set and raw_ws_slug.lower() != hint_low)
+            aliased_repo = self.alias_repo(repo_slug_hint, already_aliased=is_al)
+        else: aliased_repo = self.alias_repo(raw_ws_slug)
         if "worktrees" in parts:
-            idx_w = parts.index("worktrees")
-            aliased_repo = self.alias_repo(parts[idx_w + 1] if idx_w + 1 < len(parts) else aliased_repo)
-            leaf = parts[idx_w + 2] if idx_w + 2 < len(parts) else "feat"
+            idx_w = parts.index("worktrees"); leaf = parts[idx_w + 2] if idx_w + 2 < len(parts) else (parts[idx_w + 1] if idx_w + 1 < len(parts) else "feat")
             clean_leaf = leaf if aliased_repo in PUBLIC_REPOS else _CLEAN_WORKTREE_LEAVES[int(_h12(leaf), 16) % len(_CLEAN_WORKTREE_LEAVES)]
-            return f"/home/dev/.gemini/antigravity/worktrees/{aliased_repo}/{clean_leaf}"
-        sub = "configuration" if "configuration" in parts else ("workbooks" if "workbooks" in parts else "projects")
-        return f"/home/dev/agentic_workspace/{sub}/{aliased_repo}"
+            res = f"/home/dev/.gemini/antigravity/worktrees/{aliased_repo}/{clean_leaf}"
+        else: res = f"/home/dev/agentic_workspace/{'configuration' if 'configuration' in parts else ('workbooks' if 'workbooks' in parts else 'projects')}/{aliased_repo}"
+        self._aliased_ws_paths.add(res); return res
     def alias_title(self, raw_title: str, repo_slug: str, key_hint: str, idx_fallback: int = 0) -> str:
         if repo_slug in PUBLIC_REPOS and "Home" not in raw_title and ".lan" not in raw_title: return _PROSE_TERM_RE.sub("Sync", self.scrub_text(raw_title))
         if repo_slug == "quiet-ui-skills": return _PROSE_TERM_RE.sub("Sync", self.scrub_text(re.sub(r"\bHome\s+[A-Za-z]+\b", "Smart Telemetry", raw_title)))
@@ -163,21 +145,24 @@ class ShowcaseDepersonalizer:
 def _scrub_handoff_record(rec: dict[str, Any], dp: ShowcaseDepersonalizer, fallback_slug: str, idx_rec: int, pid_override: str = "", pname_override: str = "") -> dict[str, Any]:
     new_repo, hid = dp.alias_repo(str(rec.get("repo_slug") or fallback_slug)), dp.alias_handoff_id(str(rec.get("handoff_id") or rec.get("ticket_id") or ""))
     rec["handoff_id"], rec["repo_slug"] = hid, new_repo
-    rec["workspace_path"], rec["title"] = dp.alias_workspace_path(str(rec.get("workspace_path") or ""), new_repo), dp.alias_title(str(rec.get("title") or ""), new_repo, hid, idx_rec)
-    if rec.get("claimed_workspace_path"): rec["claimed_workspace_path"] = dp.alias_workspace_path(str(rec["claimed_workspace_path"]), new_repo)
+    rec["workspace_path"], rec["title"] = dp.alias_workspace_path(str(rec.get("workspace_path") or ""), new_repo, already_aliased=True), dp.alias_title(str(rec.get("title") or ""), new_repo, hid, idx_rec)
+    if rec.get("claimed_workspace_path"): rec["claimed_workspace_path"] = dp.alias_workspace_path(str(rec["claimed_workspace_path"]), new_repo, already_aliased=True)
     if rec.get("handoff_file"): rec["handoff_file"] = f"staged_handoffs/{hid}.md"
     for k_id in ("ticket_id", "topic_slug"):
         if k_id in rec: rec[k_id] = hid
     for bk in ("default_branch", "branch"):
-        if rec.get(bk): rec[bk] = dp.scrub_text(str(rec[bk]))
+        if rec.get(bk): rec[bk] = normalize_handoff_branch(rec[bk], new_repo in PUBLIC_REPOS, dp)
     for k_uuid in ("claimed_by_conversation_id", "target_conversation_id", "rollover_from"):
         if rec.get(k_uuid): rec[k_uuid] = dp.uuid_alias(str(rec[k_uuid]))
     if rec.get("superseded_by"): rec["superseded_by"] = dp.alias_handoff_id(str(rec["superseded_by"]))
     if isinstance(rec.get("superseded_ids"), list): rec["superseded_ids"] = [dp.alias_handoff_id(str(sid)) for sid in rec["superseded_ids"]]
     if rec.get("job_id"): rec["job_id"] = f"job-{dp.sha_alias(str(rec['job_id']))[:8]}"
-    if pid_override or rec.get("project_id"): rec["project_id"] = pid_override or dp.uuid_alias(str(rec.get("project_id") or ""))
-    if pname_override or rec.get("project_name"): rec["project_name"] = pname_override or dp.alias_project_name(str(rec.get("project_id") or ""), str(rec.get("project_name") or ""), new_repo)
+    raw_pid = str(rec.get("project_id") or "")
+    if pid_override or raw_pid: rec["project_id"] = pid_override or dp.uuid_alias(raw_pid)
+    if pname_override or rec.get("project_name"): rec["project_name"] = pname_override or dp.alias_project_name(raw_pid, str(rec.get("project_name") or ""), new_repo)
     for rk in ("notes", "preview", "task_preview", "prompt", "handoff_markdown", "summary", "completion_notes", "resolution_notes", "gotchas", "wave_label", "task"): rec.pop(rk, None)
+    for k, v in list(rec.items()):
+        if k not in _HANDOFF_KNOWN_KEYS and isinstance(v, (str, list, dict)): rec[k] = _scrub_demo_val(v, dp)
     return rec
 def _scrub_dyn_ws(text: str, dp: ShowcaseDepersonalizer) -> str:
     out = text
@@ -206,14 +191,15 @@ def _depersonalize_project_group(pg: dict[str, Any], dp: ShowcaseDepersonalizer)
     is_rollup = raw_pid == "__other_projects__" or bool(out.get("is_rollup"))
     first_ws = next((str(s.get("workspace_path") or "") for s in (out.get("sessions") or []) if isinstance(s, dict) and s.get("workspace_path")), "")
     ws_hint = first_ws or str(out.get("workspace_path") or "") or next((str(w) for w in (out.get("workspaces") or []) if w), "")
-    fallback_slug = (Path(ws_hint).parent.name if "/worktrees/" in ws_hint else Path(ws_hint).name) if ws_hint else str(out.get("slug") or out.get("project_slug") or "")
+    fallback_slug = (repo_slug_from_ws(ws_hint) if ws_hint else "") or str(out.get("slug") or out.get("project_slug") or "")
     aliased_pname = dp.alias_project_name(raw_pid, raw_pname, fallback_slug)
+    if raw_pid and not is_rollup: dp._pid_to_alias.setdefault(raw_pid, (next((k for k, v in dp._SLUG_DISPLAY.items() if v == aliased_pname), ""), aliased_pname))
     out["project_id"], out["project_name"] = dp.uuid_alias(raw_pid), aliased_pname
-    if isinstance(out.get("workspace_path"), str) and out["workspace_path"]: out["workspace_path"] = dp.alias_workspace_path(out["workspace_path"], fallback_slug)
-    if isinstance(out.get("workspaces"), list): out["workspaces"] = [dp.alias_workspace_path(w, fallback_slug) for w in out["workspaces"]]
+    if isinstance(out.get("workspace_path"), str) and out["workspace_path"]: out["workspace_path"] = dp.alias_workspace_path(out["workspace_path"], fallback_slug, already_aliased=False)
+    if isinstance(out.get("workspaces"), list): out["workspaces"] = [dp.alias_workspace_path(w, fallback_slug, already_aliased=False) for w in out["workspaces"]]
     for idx_s, s in enumerate(out.get("sessions") or []):
-        new_ws = dp.alias_workspace_path(str(s.get("workspace_path") or ""), fallback_slug)
-        repo_s = (new_ws.split("/")[-2] if "/worktrees/" in new_ws else Path(new_ws).name) if new_ws else (dp.alias_repo(fallback_slug) or "scratch-prototypes")
+        new_ws = dp.alias_workspace_path(str(s.get("workspace_path") or ""), fallback_slug, already_aliased=False)
+        repo_s = repo_slug_from_ws(new_ws) if new_ws else (dp.alias_repo(fallback_slug) or "scratch-prototypes")
         cid = dp.uuid_alias(str(s.get("conversation_id") or ""))
         s["conversation_id"], s["short_id"], s["project_id"], s["project_name"], s["workspace_path"], s["workspace_short"] = cid, cid[:8], out["project_id"], aliased_pname, new_ws, (Path(new_ws).name if new_ws else repo_s)
         s["title"] = dp.alias_title(str(s.get("title") or ""), repo_s, cid, idx_s)
@@ -225,11 +211,11 @@ def _depersonalize_project_group(pg: dict[str, Any], dp: ShowcaseDepersonalizer)
         if cb.get("top_session_title"): cb["top_session_title"] = dp.alias_title(str(cb["top_session_title"]), slug, str(cb.get("top_session_id") or ""))
     if isinstance(ch_s := out.get("code_health"), dict):
         out["code_health"] = _scrub_demo_val(ch_s, dp)
-        if isinstance(out["code_health"].get("workspace_path"), str) and out["code_health"]["workspace_path"]: out["code_health"]["workspace_path"] = dp.alias_workspace_path(out["code_health"]["workspace_path"], fallback_slug or slug)
+        if isinstance(out["code_health"].get("workspace_path"), str) and out["code_health"]["workspace_path"]: out["code_health"]["workspace_path"] = dp.alias_workspace_path(out["code_health"]["workspace_path"], slug or fallback_slug, already_aliased=bool(slug))
     if isinstance(out.get("projects"), list): out["projects"] = _dedupe_project_list([p for p in out["projects"] if isinstance(p, dict)], dp, sum_metrics=True)
     return out
 def _scrub_demo_val(val: Any, dp: ShowcaseDepersonalizer) -> Any:
-    if isinstance(val, str): return _PROSE_TERM_RE.sub("Sync", dp.scrub_text(val))
+    if isinstance(val, str): return _PROSE_TERM_RE.sub("Sync", _scrub_dyn_ws(dp.scrub_text(val), dp))
     if isinstance(val, list): return [_scrub_demo_val(x, dp) for x in val]
     return {(dp.scrub_text(k) if isinstance(k, str) else k): _scrub_demo_val(v, dp) for k, v in val.items()} if isinstance(val, dict) else val
 def _alias_mcp_server(raw_name: str, dp: ShowcaseDepersonalizer) -> str:
@@ -288,6 +274,7 @@ def _depersonalize_home_billing(hb: Any, dp: ShowcaseDepersonalizer) -> Any:
         hb["fleet_alloc_index"] = {dp.uuid_alias(str(k)): _scrub_demo_val(v, dp) for k, v in hb["fleet_alloc_index"].items()}
     for sub_k in ("summary", "role_cost_rows", "model_rate_card"):
         if sub_k in hb and hb[sub_k] is not None: hb[sub_k] = _scrub_demo_val(hb[sub_k], dp)
+    if isinstance(hb.get("daily_cost_by_pool"), dict): hb["daily_cost_by_pool"] = depersonalize_daily_cost_by_pool(hb["daily_cost_by_pool"], dp)
     return hb
 def _depersonalize_project_billing(pb: Any, dp: ShowcaseDepersonalizer) -> Any:
     if not isinstance(pb, dict): return _scrub_demo_val(pb, dp)
@@ -311,11 +298,12 @@ def _depersonalize_error_summary(es: Any, dp: ShowcaseDepersonalizer) -> Any:
             if not isinstance(ev, dict): continue
             for ck in ("conv_id", "conversation_id"):
                 if ev.get(ck): ev[ck] = dp.uuid_alias(str(ev[ck]))
-            if ev.get("project_id"): ev["project_id"] = dp.uuid_alias(str(ev["project_id"]))
+            raw_pid = str(ev.get("project_id") or "")
+            if raw_pid: ev["project_id"] = dp.uuid_alias(raw_pid)
             if ev.get("repo_slug"): ev["repo_slug"] = dp.alias_repo(str(ev["repo_slug"]))
             for wk in ("workspace_path", "workspace"):
-                if ev.get(wk): ev[wk] = dp.alias_workspace_path(str(ev[wk]), str(ev.get("repo_slug") or ""))
-            if ev.get("project_name"): ev["project_name"] = dp.alias_project_name(str(ev.get("project_id") or ""), str(ev["project_name"]), str(ev.get("repo_slug") or ""))
+                if ev.get(wk): ev[wk] = dp.alias_workspace_path(str(ev[wk]), str(ev.get("repo_slug") or ""), already_aliased=True)
+            if ev.get("project_name"): ev["project_name"] = dp.alias_project_name(raw_pid, str(ev["project_name"]), str(ev.get("repo_slug") or ""))
             if ev.get("title"): ev["title"] = dp.alias_title(str(ev["title"]), str(ev.get("repo_slug") or ""), str(ev.get("conv_id") or ev.get("conversation_id") or ""))
             for dk in ("detail", "message"):
                 if ev.get(dk): ev[dk] = _scrub_err_detail(str(ev[dk]), dp)
@@ -375,6 +363,9 @@ def depersonalize_stats_bundle(raw_bundle: dict[str, Any], dp: ShowcaseDepersona
     if b.get("wire_telemetry") is not None: b["wire_telemetry"] = _depersonalize_wire_telemetry(b["wire_telemetry"], dp)
     if isinstance(b.get("run_advisor"), dict): b["run_advisor"] = _sanitize_demo_run_advisor(b["run_advisor"], dp)
     if isinstance(b.get("api_digest"), dict): b["api_digest"] = _sanitize_demo_api_digest(b["api_digest"], dp)
+    if isinstance(b.get("speed_first_pass"), dict): b["speed_first_pass"] = depersonalize_speed_first_pass(b["speed_first_pass"], dp, _scrub_dyn_ws)
+    if isinstance(b.get("difficulty_workload"), dict): b["difficulty_workload"] = depersonalize_difficulty_workload(b["difficulty_workload"], dp)
+    if isinstance(b.get("daily_cost_by_pool"), dict): b["daily_cost_by_pool"] = depersonalize_daily_cost_by_pool(b["daily_cost_by_pool"], dp)
     b["unmapped_models"], b["unmapped_issue_url"] = [], ""
     if isinstance(b.get("catalog_sync"), dict):
         rev = int(b["catalog_sync"].get("bundled_revision") or 2)
@@ -382,9 +373,10 @@ def depersonalize_stats_bundle(raw_bundle: dict[str, Any], dp: ShowcaseDepersona
     bk = b.get("backup_321") or {}
     if bk.get("head_sha"): bk["head_sha"] = bk["origin_sha"] = bk["gitlab_sha"] = dp.sha_alias(str(bk["head_sha"])); bk["short_sha"] = bk["head_sha"][:7]
     for sl in (b.get("routing_telemetry") or {}).get("slots") or []:
-        sl["conversation_id"], sl["project_id"], sl["workspace"] = dp.uuid_alias(str(sl.get("conversation_id") or "")), dp.uuid_alias(str(sl.get("project_id") or "")), dp.alias_workspace_path(str(sl.get("workspace") or ""))
-        sl["project_name"] = dp.alias_project_name(sl["project_id"], str(sl.get("project_name") or ""))
-        sl["title"] = dp.alias_title(str(sl.get("title") or ""), Path(sl["workspace"]).name if sl["workspace"] else "scratch-prototypes", sl["conversation_id"])
+        raw_pid = str(sl.get("project_id") or "")
+        sl["conversation_id"], sl["project_id"], sl["workspace"] = dp.uuid_alias(str(sl.get("conversation_id") or "")), dp.uuid_alias(raw_pid), dp.alias_workspace_path(str(sl.get("workspace") or ""))
+        sl["project_name"] = dp.alias_project_name(raw_pid, str(sl.get("project_name") or ""))
+        sl["title"] = dp.alias_title(str(sl.get("title") or ""), repo_slug_from_ws(sl["workspace"]) if sl["workspace"] else "scratch-prototypes", sl["conversation_id"])
     b["quota_and_pools"] = sanitize_demo_quota_and_pools(b.get("quota_and_pools"), b.get("model_usage_vs_target"))
     b["usage_calibrator"] = _sanitize_demo_calibrator(b.get("usage_calibrator"), b.get("billing_comparison"), b.get("kpis"))
     b["gemini_api_budget"] = _sanitize_demo_api_budget(b.get("gemini_api_budget"))
@@ -447,7 +439,7 @@ def _sanitize_demo_api_budget(raw_gb: Any) -> dict[str, Any]:
     clean_wins = {wk: {"limit_usd": round(float(w.get("limit_usd") or 0.0), 2), "spent_usd": round(float(w.get("spent_usd") or 0.0), 2), "headroom_usd": round(float(w.get("headroom_usd") or 0.0), 2), "headroom_ok": bool(w.get("headroom_ok")), "elapsed_pct": round(float(w.get("elapsed_pct") or 0.0), 1), "clock_mode": w["clock_mode"] if w.get("clock_mode") in {"synced_google", "rolling_fallback"} else "rolling_fallback"} for wk in ("5h", "7d") if isinstance((w := wins.get(wk)), dict)}
     st = str(gb.get("state") or "")
     return {"state": st if st in {"OK", "LOW HEADROOM", "Not Configured", "Active"} else ("OK" if gb.get("configured") else "Not Configured"), "configured": bool(gb.get("configured")), "windows": clean_wins}
-_SNAP_KEYS = ("period", "kpis", "quota_and_pools", "gemini_api_budget", "model_usage_vs_target", "model_rate_card", "subagent_role_breakdown", "subagent_list", "all_workspaces", "top_workspaces", "velocity_series", "model_series", "subagent_series", "project_hierarchy", "heatmap_series", "wire_telemetry", "hourly_whiskers", "billing_comparison", "tier_billing", "home_billing", "usage_calibrator", "model_drift_status", "rework_summary", "error_summary", "run_advisor", "api_digest")
+_SNAP_KEYS = ("period", "kpis", "quota_and_pools", "gemini_api_budget", "model_usage_vs_target", "model_rate_card", "subagent_role_breakdown", "subagent_list", "all_workspaces", "top_workspaces", "workspace_series", "velocity_series", "model_series", "subagent_series", "project_hierarchy", "heatmap_series", "wire_telemetry", "hourly_whiskers", "billing_comparison", "tier_billing", "home_billing", "usage_calibrator", "model_drift_status", "rework_summary", "error_summary", "run_advisor", "api_digest", "speed_first_pass", "difficulty_workload", "daily_cost_by_pool")
 def _trim_bundle_for_snapshot(b: dict[str, Any], ascii_tree_str: str) -> dict[str, Any]:
     from build_github_showcase import sanitize_demo_quota_and_pools
     out = {k: b.get(k) for k in _SNAP_KEYS}
@@ -461,7 +453,7 @@ def _trim_bundle_for_snapshot(b: dict[str, Any], ascii_tree_str: str) -> dict[st
 def _collect_shared_dates(bundles: dict[str, dict[str, Any]]) -> dict[tuple[str, ...], str]:
     seen: dict[tuple[str, ...], str] = {}
     for b in bundles.values():
-        for sec in ("velocity_series", "model_series", "subagent_series", "project_hierarchy"):
+        for sec in ("velocity_series", "model_series", "subagent_series", "project_hierarchy", "difficulty_workload", "workspace_series"):
             if isinstance((d := (b.get(sec) or {}).get("dates")), list) and len(d) >= 10 and (t := tuple(str(x) for x in d)) not in seen: seen[t] = f"_D{len(seen)}"
     return seen
 def _to_compact_js(val: Any, date_vars: dict[tuple[str, ...], str]) -> str:
@@ -482,7 +474,10 @@ def _update_readme_blocks(tree_ascii: str, def_ascii: str, qck_ascii: str, rich_
     for idx in range(4): m = matches[idx]; parts.extend([txt[pos : m.start()], f"```text\n{blocks[idx]}\n```"]); pos = m.end()
     parts.append(txt[pos:]); readme_p.write_text("".join(parts), encoding="utf-8")
     return True
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Export depersonalized telemetry showcase snapshot.")
+    parser.add_argument("--skip-readme", action="store_true", help="Write web/demo_snapshot.js without updating README.md.")
+    args = parser.parse_args(argv if argv is not None else (sys.argv[1:] if __name__ == "__main__" else []))
     dp, dirs = ShowcaseDepersonalizer(), {"data_dir": AGY_DATA_DIR, "brain_dir": AGY_BRAIN_DIR, "db_file": AGY_DB_FILE, "config_dir": AGY_CONFIG_DIR, "bg_dir": AGY_BG_DIR}
     raw_90 = build_nexus_stats_bundle(**dirs, period="last_90d", style="default")
     collect_short_id_map(raw_90, dp, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, data_dir=AGY_DATA_DIR)
@@ -495,6 +490,9 @@ def main() -> None:
     from build_github_showcase import build_demo_sessions
     demo_sessions, git_fixtures, _jd = build_demo_sessions(dp, ws_tree, bundles), build_demo_git_fixtures(dp, ws_tree, bundles), lambda v: json.dumps(v, separators=(",", ":"), ensure_ascii=False)
     snap_lines = [f"// Auto-generated depersonalized live showcase snapshot (v{__version__})", "(() => {", "  const _z = (n, p) => { const a = new Array(n).fill(0); for (let i = 0; i < p.length; i += 2) a[p[i]] = p[i + 1]; return a; };", *[f"  const {var_n} = {_jd(list(dt_tup))};" for dt_tup, var_n in date_vars.items()], '  window.DEMO_SNAPSHOT = {', f'    version: "{__version__}",', *[f"    {k}: {_jd(v)}," for k, v in (("code_health", dep_90["code_health"]), ("workspace_tree", ws_tree), ("demo_sessions", demo_sessions), ("relay_room", build_demo_relay_snapshot(__version__)), ("demo_notices", build_demo_notices(__version__)), ("git_fixtures", git_fixtures))], '    bundles: {', *[f'      "{pk}": {_to_compact_js(bundles[pk], date_vars)},' for pk, _, _, _ in export_specs], "    }, }; })();", ""]
-    (snap_path := REPO_ROOT / "web" / "demo_snapshot.js").write_text("\n".join(snap_lines), encoding="utf-8")
-    print(f"Wrote {snap_path.name} ({len(snap_lines)}L, {snap_path.stat().st_size} B) " + ("and updated README.md (4 ASCII blocks)" if _update_readme_blocks(tree_ascii, def_ascii, qck_ascii, rich_ascii) else "(README.md has <4 ASCII blocks; skipped)") + ".")
+    snap_text = "\n".join(snap_lines)
+    assert_no_export_leaks(snap_text, dp, collect_real_cids(AGY_BRAIN_DIR, AGY_DATA_DIR, AGY_DB_FILE), set(_WS_HASH_ALIASES) | set(_SCRUB_TOKEN_REPLACEMENTS))
+    (snap_path := REPO_ROOT / "web" / "demo_snapshot.js").write_text(snap_text, encoding="utf-8")
+    readme_msg = "(README.md skipped via --skip-readme)" if args.skip_readme else ("and updated README.md (4 ASCII blocks)" if _update_readme_blocks(tree_ascii, def_ascii, qck_ascii, rich_ascii) else "(README.md has <4 ASCII blocks; skipped)")
+    print(f"Wrote {snap_path.name} ({len(snap_lines)}L, {snap_path.stat().st_size} B) {readme_msg}.")
 if __name__ == "__main__": main()

@@ -318,7 +318,7 @@ def test_v520_projects_modal_collect_shortcut_and_filter(tmp_path: Path) -> None
 V9.CockpitNav.bindEvents({});
 const projects = V9.ProjectsModal.collectProjects(V9.state.bundle, V9.state.wsTree, V9.state.notesData);
 const agy = projects.find((p) => /agy-nexus-mcp|agy nexus/i.test(p.project_name || p.project_id));
-const priv = projects.find((p) => /telemetry ingestor/i.test(p.project_name || p.project_id));
+const priv = projects.find((p) => !p.repo_provider && p.project_id !== agy.project_id);
 const inp = document.createElement("input"), ta = document.createElement("textarea");
 document.body.appendChild(inp); document.body.appendChild(ta);
 inp.focus(); document.dispatchEvent({ type: "keydown", key: "k", target: inp });
@@ -346,7 +346,7 @@ def test_v520_project_scope_repo_link_and_home_return(tmp_path: Path) -> None:
 V9.CockpitNav.bindEvents({}); V9.CockpitNav.syncChrome({ view: "billing" });
 const projects = V9.ProjectsModal.collectProjects(V9.state.bundle, V9.state.wsTree, V9.state.notesData);
 const agy = projects.find((p) => /agy-nexus-mcp|agy nexus/i.test(p.project_name || p.project_id));
-const priv = projects.find((p) => /telemetry ingestor/i.test(p.project_name || p.project_id));
+const priv = projects.find((p) => !p.repo_provider && p.project_id !== agy.project_id);
 V9.ProjectsModal.open();
 const agyRow = elems.v9ProjectsList.children.find((r) => r.getAttribute("data-proj-pick") === agy.project_id);
 agyRow.dispatchEvent({ type: "click", target: agyRow });
@@ -417,26 +417,32 @@ def test_v520_handoffs_view_history_filter_and_copy_prompt(tmp_path: Path) -> No
     }
   }
   const allTickets = Array.from(rawMap.values());
-  const agyProj = V9.ProjectsModal.collectProjects().find((p) => /agy-nexus-mcp|agy nexus/i.test(p.project_name || p.project_id));
-  const telProj = V9.ProjectsModal.collectProjects().find((p) => /telemetry ingestor/i.test(p.project_name || p.project_id));
-  const filteredAgy = V9.HandoffsView.filterTickets(allTickets, { soloProject: agyProj.project_id, showHistory: false }).map((t) => ({ id: t.handoff_id, status: t.status }));
-  const filteredTelActive = V9.HandoffsView.filterTickets(allTickets, { soloProject: telProj.project_id, showHistory: false }).map((t) => ({ id: t.handoff_id, status: t.status }));
-  const filteredTelHistory = V9.HandoffsView.filterTickets(allTickets, { soloProject: telProj.project_id, showHistory: true }).map((t) => t.handoff_id);
+  const projs = V9.ProjectsModal.collectProjects();
+  const activeProj = projs.find((p) => (V9.state.wsTree.projects.find((wp) => wp.project_id === p.project_id)?.staged_handoffs || []).some((t) => t.status !== "COMPLETED" && t.status !== "SUPERSEDED"));
+  const mixProj = projs.find((p) => {
+    const hs = (V9.state.wsTree.projects.find((wp) => wp.project_id === p.project_id)?.staged_handoffs || []);
+    return hs.some((t) => t.status === "COMPLETED") && hs.length >= 2;
+  });
+  const filteredActive = V9.HandoffsView.filterTickets(allTickets, { soloProject: activeProj.project_id, showHistory: false }).map((t) => ({ id: t.handoff_id, status: t.status }));
+  const filteredMixActive = V9.HandoffsView.filterTickets(allTickets, { soloProject: mixProj.project_id, showHistory: false }).map((t) => ({ id: t.handoff_id, status: t.status }));
+  const filteredMixHistory = V9.HandoffsView.filterTickets(allTickets, { soloProject: mixProj.project_id, showHistory: true }).map((t) => t.handoff_id);
+  const mixSlug = (V9.state.wsTree.projects.find((wp) => wp.project_id === mixProj.project_id)?.staged_handoffs || [])[0].handoff_id.replace(/-\d+$/, "-");
+  const actSlug = (V9.state.wsTree.projects.find((wp) => wp.project_id === activeProj.project_id)?.staged_handoffs || [])[0].handoff_id.replace(/-\d+$/, "-");
   host.querySelector(".v9-ho-row").click();
   const drawer = document.getElementById("v9HandoffDrawer");
   const drawerOpen = Boolean(drawer && !drawer.hidden && drawer.classList.contains("is-open"));
   const copyPromptBtn = drawer ? (drawer.querySelector('[data-handoff-action="copy-prompt"]') || drawer.querySelectorAll("button").find((b) => b.textContent === "Copy Run Prompt")) : null;
   copyPromptBtn.click();
   await new Promise((r) => setTimeout(r, 0));
-  console.log(JSON.stringify({ cardsDefault, cardsHistory, filteredAgy, filteredTelActive, filteredTelHistory, drawerOpen, clipWrites, toast: elems.v9Toast.textContent }));
+  console.log(JSON.stringify({ cardsDefault, cardsHistory, actSlug, mixSlug, filteredActive, filteredMixActive, filteredMixHistory, drawerOpen, clipWrites, toast: elems.v9Toast.textContent }));
 })();
 """
     out = _run_cockpit_vm(tmp_path, "v520_handoffs_view.cjs", body)
     assert out["cardsDefault"] and all(c["status"] not in {"COMPLETED", "SUPERSEDED"} for c in out["cardsDefault"])
     assert any(c["status"] == "COMPLETED" for c in out["cardsHistory"]) and len(out["cardsHistory"]) > len(out["cardsDefault"])
-    assert out["filteredAgy"] and all(t["id"].startswith("agy-nexus-mcp-") and not t["id"].startswith("telemetry-ingestor-") and t["status"] not in {"COMPLETED", "SUPERSEDED"} for t in out["filteredAgy"])
-    assert all(t["status"] not in {"COMPLETED", "SUPERSEDED"} and not t["id"].startswith("agy-nexus-mcp-") for t in out["filteredTelActive"])
-    assert out["filteredTelHistory"] and len(out["filteredTelHistory"]) > len(out["filteredTelActive"]) and all(tid.startswith("telemetry-ingestor-") for tid in out["filteredTelHistory"])
+    assert out["filteredActive"] and all(t["id"].startswith(out["actSlug"]) and t["status"] not in {"COMPLETED", "SUPERSEDED"} for t in out["filteredActive"])
+    assert all(t["status"] not in {"COMPLETED", "SUPERSEDED"} and t["id"].startswith(out["mixSlug"]) for t in out["filteredMixActive"])
+    assert out["filteredMixHistory"] and len(out["filteredMixHistory"]) > len(out["filteredMixActive"]) and all(tid.startswith(out["mixSlug"]) for tid in out["filteredMixHistory"])
     assert out["drawerOpen"] and len(out["clipWrites"]) == 1 and out["clipWrites"][0].startswith("Continue handoff ") and out["toast"] == "Copied run prompt"
 
 

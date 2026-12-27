@@ -25,41 +25,41 @@
   const WORKLOAD_TAB_MAP = Object.freeze({
     models: {
       answers: "Breaks down step and token workload across model tiers over time to show where reasoning capacity goes.",
-      tip: "Toggle L-M-H split to check whether routine low-difficulty steps are landing on heavyweight models.",
+      tip: "Toggle Combined vs. L-M-H complexity split, or use the Deprecated Models toggle to inspect retired tiers.",
     },
     subagents: {
       answers: "Tracks workload delegated across orchestrator and subagent roles over time to reveal handoff balance.",
-      tip: "Switch between Combined and L-M-H to see which subagent roles absorb high-difficulty steps.",
+      tip: "Switch between Combined and L-M-H complexity split to see which subagent roles absorb high-difficulty steps.",
     },
     projects: {
-      answers: "Compares workload share across your 10 most recent projects over time, with older projects muted in neutral gray.",
-      tip: "Tap any project legend chip or bar segment to isolate that project across the timeline.",
+      answers: "Compares workload share across Top-10 active project color assignments over time, grouping older repos in the grayscale Other Projects rollup.",
+      tip: "Tap any Top-10 project chip or bar segment to isolate it, or switch Combined vs. L-M-H complexity split.",
     },
     sessions: {
       answers: "Plots workload by individual session over time so heavy marathons and burst runs stand out immediately.",
-      tip: "Tap a session segment to focus its burst window and compare against adjacent days.",
+      tip: "Tap a session segment to focus its burst window, or toggle Combined vs. L-M-H complexity split.",
     },
   });
 
   const SPEED_VIEW_MAP = Object.freeze({
     speed: {
       title: "Efficiency Map — First-Pass Speed",
-      answers: "Compares how quickly runs complete against how often they succeed without corrective follow-up turns.",
+      answers: "Maps First-Pass Speed (clean runs without retries), with presets for Cache Efficiency, 7d Code Survival, and Rework Drag.",
       guides: "Upper-left is the healthy zone (fast completion with high first-pass rate); lower-right flags slow runs needing retries.",
     },
     cache: {
       title: "Efficiency Map — Cache Efficiency",
-      answers: "Shows how effectively runs reuse cached prompt context relative to average steps per run.",
-      guides: "Higher cache hit ratios lower cost and wait time; repeated cold misses suggest volatile prompt prefixes.",
+      answers: "Maps locked 0%\u2013100% Cache Hit Rate against Log-Scaled Tokens per Run (3k, 10k, 30k, 100k, 300k, 1M) so lightweight scout runs and full orchestrator runs spread cleanly, alongside First-Pass Speed, 7d Code Survival, and Rework Drag presets.",
+      guides: "Dashed equal-burn contour guides trace constant Uncached Equivalent (cached = 10% weight, uncached = 100% weight; Tokens \u00d7 (1 \u2212 0.9 \u00d7 CacheRate)). A True Lean Win shifts down-and-left into a lower burn contour (even if shorter prefixes lower cache %), versus prefix bloat shifting straight down or down-and-right.",
     },
     survival: {
       title: "Efficiency Map — 7d Code Survival",
-      answers: "Measures what share of written changes remain intact after seven days versus getting rewritten or reverted.",
+      answers: "Maps 7d Code Survival (edits remaining intact after seven days), alongside First-Pass Speed, Cache Efficiency, and Rework Drag presets.",
       guides: "High survival near the top reflects durable edits; steep drops highlight rushed patches or shifting requirements.",
     },
     rework: {
       title: "Efficiency Map — Rework Drag",
-      answers: "Highlights time and turns spent fixing prior outputs rather than advancing new work.",
+      answers: "Maps Rework Drag (effort spent fixing prior outputs), alongside First-Pass Speed, Cache Efficiency, and 7d Code Survival presets.",
       guides: "Lower drag percentages are healthier; elevated clusters mark workflows that benefit from tighter upfront specs.",
     },
   });
@@ -113,8 +113,8 @@
     const isSplit = diffRaw === "lmh" || diffRaw === "split" || diffRaw === "l-m-h" || diffRaw === "by_difficulty";
     const meta = WORKLOAD_TAB_MAP[tab] || WORKLOAD_TAB_MAP.models;
     const guides = isSplit
-      ? "L-M-H split separates low, medium, and high difficulty work; persistent high-tier spikes signal tasks worth decomposing."
-      : "Combined mode totals all difficulty tiers per bucket; watch for sudden step surges relative to your recent baseline.";
+      ? "L-M-H complexity split separates low, medium, and high tiers (vs. Combined). Top-10 active projects get color slots while Other Projects stays grayscale; Deprecated Models toggles retired tiers."
+      : "Combined mode totals all complexity tiers per bucket (vs. L-M-H split). Top-10 active projects get color slots while Other Projects stays grayscale; Deprecated Models toggles retired tiers.";
     return {
       title: "Workload Over Time",
       answers: scopeLabel ? `${meta.answers} Scoped to ${scopeLabel}.` : meta.answers,
@@ -149,14 +149,24 @@
     } else if (diffLbl) {
       extraParts.push(`Filtered to ${diffLbl} difficulty.`);
     }
-    let guides = `${base.guides} Vertical axis is locked at 0% to 100% for consistent comparison.`;
-    let tip = "Tap a project chip or dot to isolate matching runs, and toggle Age or Spread overlays to spot drift over time.";
+    const isCache = view === "cache";
+    let guides = `${base.guides} Vertical axis stays locked at 0% to 100% to prevent misleading zoom distortion.`;
+    let tip = isCache
+      ? "Click any point for formatted Tokens per Run and Uncached Equivalent, or solo an entity for Span -> 7d -> 5h trend circles."
+      : "Solo any entity (chip or dot) to draw linked Span -> 7d -> 5h trend circles, or switch between True Scatter: Age and Spread Bars.";
     if (overlay === "scatter" || overlay === "age") {
-      guides = `${guides} Age overlay shades points from recent runs to older history.`;
-      tip = "Dot shade reflects run age; tap any cluster to compare recent runs against older history.";
+      guides = `${guides} True Scatter: Age fades older runs by opacity with L/M/H effort median rings; Spread Bars show interquartile whiskers.`;
+      tip = isCache
+        ? "Dot opacity reflects age in True Scatter: Age; click any point for Tokens per Run and Uncached Equivalent, or solo for Span -> 7d -> 5h trend circles."
+        : "Dot opacity reflects age in True Scatter: Age; solo any entity to draw linked Span -> 7d -> 5h trend circles.";
     } else if (overlay === "spread") {
-      guides = `${guides} Spread overlay draws percentile bands showing run-to-run variance.`;
-      tip = "Band width reflects run variance; tap any series to isolate outliers widening the spread.";
+      const spreadNote = isCache ? "interquartile p25\u2013p75 whiskers (including horizontal token spread)" : "interquartile whiskers around medians";
+      guides = `${guides} Spread Bars draw ${spreadNote}; True Scatter: Age shows age opacity and L/M/H effort median rings.`;
+      tip = isCache
+        ? "Horizontal token and vertical cache-rate Spread Bars show variance; solo any entity to draw linked Span -> 7d -> 5h trend circles."
+        : "Interquartile whiskers in Spread Bars show variance; solo any entity to draw linked Span -> 7d -> 5h trend circles.";
+    } else {
+      guides = `${guides} Toggle True Scatter: Age (age opacity + L/M/H effort median rings) or Spread Bars (interquartile whiskers).`;
     }
     return { title: base.title, answers: extraParts.length ? `${base.answers} ${extraParts.join(" ")}` : base.answers, guides, tip };
   }
@@ -167,39 +177,39 @@
     const tab = !scopeLabel && rawTab.startsWith("project") ? "projects" : "models";
     const isProjects = tab === "projects";
     const baseAnswers = isProjects
-      ? "Compares daily cost share across your 10 most recent projects over the selected window, grouping older projects in neutral gray behind Other Projects."
-      : "Tracks daily API-equivalent spend across model tiers over the selected window to show where budget concentrates.";
+      ? "Uses the Models | Projects switcher to compare daily spend across Top-10 active project colors, rolling older repos into the grayscale Other Projects group."
+      : "Uses the Models | Projects switcher to track daily spend across model tiers, or switch to Projects for Top-10 colors vs. grayscale Other Projects.";
     return {
       title: "Daily Cost",
       answers: scopeLabel ? `${baseAnswers} Scoped to ${scopeLabel}.` : baseAnswers,
-      guides: "Cost reflects Direct API spend only; Market Value combines IDE subscription usage plus Direct API. Filled down-carets show 5-hour share and hollow up-carets show 7-day share.",
+      guides: "Cost reflects Direct API spend only; Market Value adds IDE subscription usage to Direct API. Quota share carets mark filled 5h caret above vs. hollow 7d caret below.",
       tip: isProjects
-        ? "Click any project row to inspect its client billing breakdown, or expand Other Projects for older repos."
-        : "Click Deprecated Models to expand retired models or click any column header to sort.",
+        ? "Click any project row for client splits, expand Other Projects, or switch Models | Projects and Deprecated Models."
+        : "Use the Deprecated Models toggle to show retired models, switch Models | Projects, or click any column header to sort.",
     };
   }
 
   const CONTENT_RESOLVERS = Object.freeze({
     heatmap: () => ({
       title: "Activity Heatmap",
-      answers: "Shows how daily step volume and session intensity are distributed across the active calendar window.",
-      guides: "Steady shaded streaks indicate balanced daily cadence; blank stretches reflect idle days or filtered-out scopes.",
-      tip: "Click or focus any day cell to inspect exact steps, runs, and project activity for that date.",
+      answers: "Maps daily intensity ramps across palettes, switching between a fixed Jan 1–Dec 31 calendar year and a trailing 52w rolling window.",
+      guides: "Stepped daily intensity ramps scale across the active palette from light to peak saturation; blank cells reflect idle days or filtered scopes.",
+      tip: "Switch Jan 1–Dec 31 vs. trailing 52w, or click any day cell to inspect exact steps, runs, and project activity.",
     }),
     quota: () => ({
       title: "Live Quota & Burndown",
-      answers: "Tracks rolling 5-hour and 7-day quota consumption against each pool's reset window and safe burn pace.",
-      guides: "Staying below the pace marker leaves headroom before reset; bars crossing the line risk early throttling.",
-      tip: "Hover or tap a pool row to compare exact remaining budget, reset countdown, and peak burn window.",
+      answers: "Tracks rolling 5-hour and 7-day quota per pool, comparing the solid Actual burn curve against the dotted Active Average and dashed Expected linear pace.",
+      guides: "Staying below Expected linear pace preserves headroom; projected % remaining at reset turns red at < 20% as an early warning.",
+      tip: "Hover or tap a pool row to compare Actual vs. Active Average burn, projected % remaining at reset, and reset countdown.",
     }),
     workload: resolveWorkloadContent,
     billing: resolveBillingContent,
     speed: resolveSpeedContent,
     wire: () => ({
       title: "MCP Wire Footprint",
-      answers: "Quantifies payload bytes, tool call volume, and serialization overhead sent across MCP connections.",
-      guides: "Compact responses per call keep context lean; oversized payload spikes pinpoint tools needing pagination or trimming.",
-      tip: "Select any server or tool bar to compare request counts against average bytes returned.",
+      answers: "Quantifies payload bytes and tool call volume across MCP connections against the 20 KB wire ceiling (Handshakes excluded).",
+      guides: "Keeping tool responses well below the 20 KB wire ceiling prevents context bloat; startup handshakes are separated (Handshakes excluded).",
+      tip: "Select any server or tool bar to compare request counts against average wire bytes returned.",
     }),
     cadence: () => ({
       title: "Activity by Hour of Day",

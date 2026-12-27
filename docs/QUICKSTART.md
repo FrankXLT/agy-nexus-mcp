@@ -1,6 +1,6 @@
 # Quickstart & IDE Setup
 
-Get **AGY-Nexus MCP** (`v5.6.0`) running locally in five minutes over zero-port `--stdio`, then expand into the full **Overwatch Studio (`/web`)** and **`:8098` Host Companion** setup for remote **Google Gemini** steering and hands-off **Antigravity IDE** waves.
+Get **AGY-Nexus MCP** (`v5.6.1`) running locally in five minutes over zero-port `--stdio`, then expand into the full **Overwatch Studio (`/web`)** and **`:8098` Host Companion** setup for remote **Google Gemini** steering and hands-off **Antigravity IDE** waves.
 
 ---
 
@@ -9,7 +9,7 @@ Get **AGY-Nexus MCP** (`v5.6.0`) running locally in five minutes over zero-port 
 Run the public container image over zero-stdout JSON-RPC (`--stdio`) for local MCP clients such as VS Code, Claude Code, Copilot CLI, or MCP Inspector—no open HTTP ports or domain setup required:
 
 ```bash
-docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.6.0 --stdio
+docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.6.1 --stdio
 ```
 
 Diagnostics write strictly to `stderr`, keeping `stdout` clean for MCP messages, and safe catalog tools work immediately.
@@ -20,7 +20,7 @@ To let private session and workspace tools inspect your local state and reposito
 docker run -i --rm \
   -v "${HOME}/.gemini/antigravity:${HOME}/.gemini/antigravity:rw" \
   -v "${HOME}/agentic_workspace:${HOME}/agentic_workspace:ro" \
-  ghcr.io/frankxlt/agy-nexus-mcp:5.6.0 --stdio
+  ghcr.io/frankxlt/agy-nexus-mcp:5.6.1 --stdio
 ```
 
 Add the container directly to a local MCP client configuration (`mcpServers`):
@@ -30,7 +30,7 @@ Add the container directly to a local MCP client configuration (`mcpServers`):
   "mcpServers": {
     "agy-nexus-mcp": {
       "command": "docker",
-      "args": ["run", "-i", "--rm", "ghcr.io/frankxlt/agy-nexus-mcp:5.6.0", "--stdio"]
+      "args": ["run", "-i", "--rm", "ghcr.io/frankxlt/agy-nexus-mcp:5.6.1", "--stdio"]
     }
   }
 }
@@ -53,7 +53,7 @@ While `--stdio` handles local single-client inspection, deploying the full works
 
 | Component | Port / Route | What It Unlocks |
 | :--- | :--- | :--- |
-| **Overwatch Studio & Two Doorways (`ag-bridge-mcp`)** | `8765` (`/{PATH_SECRET}/mcp`, `/praxis/{PRAXIS_MCP_TOKEN}/mcp`, `/web`) | Remote HTTPS MCP access for **Google Gemini** Web and Mobile, LAN-only **Praxis IDE Tools** (`polyglot_*`, `praxis_*`), WebAuthn Passkey-protected symmetric 6-tab cockpit (**Analytics**, **Billing Metrics**, **Handoffs**, **Relays**, **Docs & Captures**, and **Git** with session pins via `/web/api/sessions/{id}/pins` and uploads via `/web/api/workspaces/upload`), **Cross-Project Notes** (`/web/api/workspace-notes`), 7-day signed screenshot galleries, and Web Push alerts. Open `/web?demo=1` anytime for a safe offline preview. |
+| **Overwatch Studio & Two Doorways (`ag-bridge-mcp`)** | `8765` (`/{PATH_SECRET}/mcp`, `/praxis/{PRAXIS_MCP_TOKEN}/mcp`, `/web`) | Remote HTTPS MCP access for **Google Gemini** Web and Mobile, LAN-only **Praxis IDE Tools** (`polyglot_*`, `praxis_*`), WebAuthn Passkey-protected 6-Tab Unified Scope Cockpit (**Analytics**, **Billing Metrics**, **Handoffs**, **Relays**, **Docs & Captures**, and **Git** with session pins via `/web/api/sessions/{id}/pins` and uploads via `/web/api/workspaces/upload`), **Cross-Project Notes** (`/web/api/workspace-notes`), 7-day signed screenshot galleries, and Web Push alerts. Open `/web?demo=1` anytime to preview Studio on a **depersonalized real-data demo snapshot** (scrubbed of private paths, usernames, and host details), and see **[Guide to Overwatch Plot Types](STUDIO_TOUR.md#guide-to-overwatch-plot-types)** to read every chart. |
 | **Host Companion (`agy-host-bridge`)** | `127.0.0.1:8098` (`/agentapi`, `/health`) | Authenticated loopback daemon (`X-Bridge-Token`) that discovers the Antigravity Language Server, polls live `5h` and `7d` quota every `60s`, inspects git/worktree state, advertises `capabilities: ["background_api_run"]` on `/health`, and sends explicit IDE wakeups without exposing an OS shell. |
 
 Generate runtime credentials outside the repository into `~/.config/ag-bridge-mcp/secrets.env` (`0600` permissions) before starting the stack:
@@ -95,16 +95,21 @@ Once your HTTPS endpoint (`https://mcp.example.com/{PATH_SECRET}/mcp`) and Studi
    - Set **Server Name** to `agy-nexus-mcp`.
    - Set **Server URL** to `https://mcp.example.com/{PATH_SECRET}/mcp` (using your generated domain and `PATH_SECRET` from `~/.config/ag-bridge-mcp/secrets.env`).
    - Select **Streamable HTTP / SSE**, save, and confirm the status displays **Connected**.
-2. **Sign in to Overwatch Studio**
+2. **Sign in to Overwatch Studio & configure the User Profile overlay (`v5.6.1`)**
    - Open `https://mcp.example.com/web` (or your dedicated Studio hostname) and register or tap your **WebAuthn Passkey** (`HttpOnly; SameSite=Strict` cookies; external access stays Passkey-only unless `AGY_RECOVERY_ALLOWED_IPS` is explicitly configured).
+   - Open the topbar **User Profile** overlay to manage everything in three grouped sections (plus the **`Lock Studio`** footer button):
+     - **`Account and Access`** — Register or manage Passkeys, adjust the pending approval window (`15m | 30m | 1h`), inspect **Active Leases**, and revoke all active tokens with **Lock All Leases**.
+     - **`Settings`** — Configure **Appearance** (palettes, Light/Dark/Auto modes, density, corners, clock/date/USD formatting), **Notifications** (Bell/SSE alerts, event triggers, Web Push, webhooks), **Budget & Pricing** (Gemini API `5h`/`7d` USD limits and plan/credits overrides), and **Security and Timeouts** (default lease durations and idle revisit timers).
+     - **`System and Community`** — Toggle release checks under **Updates and Health**, browse **Newsfeed** and community links, and inspect **Support and Glossary** / **About** version info.
 3. **Request a per-chat lease from Gemini**
    - In a Gemini conversation, ask to check your project or call `unlock_sessions(caller_project="<repo>", chat_label="<short label>", scope="read_only")` (use `scope="read_handoff"` when dispatching staged waves).
    - For a brand-new repository that does not exist on disk yet, pass `new_project:<slug>` (or `create_new_project=True`) to trigger a **Greenfield Cold-Start Lease** request.
    - AGY-Nexus holds the request for up to `25s` behind an approval prompt inside Studio displaying a **4-character match code**, `chat_label`, and requested scope.
-4. **Confirm the 4-character match code in Studio**
+4. **Confirm the 4-character match code in Studio (and handle `/web/approve` recovery)**
    - Verify the 4-character code, choose **Standing Read-Only** (`Active until revoked`) or a timed write/handoff lease using the **`2h · 4h · 8h`** duration pills and **`1h · 2h · 4h`** idle revisit timer pills (optionally checking **Also keep Standing Read-Only active after timer expires** on timed requests), and click **Approve** (or **Deny**).
+   - If you open a `/web/approve` notification link after your Studio session expires (`401`), Studio triggers an in-place **Passkey session-expiry re-prompt** so you can re-authenticate and complete the approval without losing context. If that notification link was already superseded by a newer request, click the **`Review Active`** fallback to jump straight to current pending approvals.
    - On greenfield requests, Studio approval triggers the `:8098` host bridge `ensure-project` bootstrap and mounts a **Zero-Session Project Mount** (`nxl_` token) that automatically binds to your first IDE session once created.
-   - Each approved `nxl_` token stays bound to that single chat and home project, and outbound tool outputs scrub `nxl_` tokens automatically. Handoffs never auto-mint leases. Run `lock_bridge` to revoke the active chat's lease, or click **Lock All Leases** in Studio's **Security** tab to revoke all leases immediately.
+   - Each approved `nxl_` token stays bound to that single chat and home project, and outbound tool outputs scrub `nxl_` tokens automatically. Handoffs never auto-mint leases. Run `lock_bridge` to revoke the active chat's lease, or open **User Profile → Account and Access** and click **Lock All Leases** (or **Lock Studio**) to revoke access immediately.
 
 ---
 
@@ -152,7 +157,7 @@ git worktree prune
 - **[01 · Overview](OVERVIEW.md)** — Architecture snapshot, two-doorway topology, and where AGY-Nexus fits in your Antigravity workflow.
 - **[02 · Use Cases & Core Concepts](CONCEPTS.md)** — Real-world remote check-in, 5h/7d quota headroom, API review, and `1:1:1` lane patterns plus Common Terms.
 - **[04 · Everyday Workflows](EVERYDAY_WORKFLOWS.md)** — End-to-end developer journeys for staged handoffs, Launch Cards, and Cross-Project Notes follow-ups.
-- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Walkthrough of the symmetric 6-tab cockpit (**Analytics**, **Billing Metrics**, **Handoffs**, **Relays**, **Docs & Captures**, and **Git**).
+- **[05 · Reading Overwatch Studio](STUDIO_TOUR.md)** — Walkthrough of the 6-Tab Unified Scope Cockpit (**Analytics**, **Billing Metrics**, **Handoffs**, **Relays**, **Docs & Captures**, and **Git**) plus **[Guide to Overwatch Plot Types](STUDIO_TOUR.md#guide-to-overwatch-plot-types)**.
 - **[06 · System Architecture & Security](ARCHITECTURE.md)** — Two-doorway security boundaries, Lease-Only MCP Gate, Praxis index caching, and host-bridge isolation.
 - **[07 · Deployment & Reverse Proxy](DEPLOYMENT.md)** — User setup for `init_secrets.py`, systemd services, Docker Compose, Nginx Proxy Manager, and Cloudflare.
 - **[08 · Tools, Roles & Price Book](REFERENCE.md)** — Complete `28`-tool inventory, environment variables, ports, and model routing tables.

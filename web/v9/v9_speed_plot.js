@@ -9,17 +9,17 @@
   const SVG_NS = "http://www.w3.org/2000/svg";
   const PAD = Object.freeze({ top: 30, right: 20, bottom: 42, left: 48 });
   const Y_OPTS = Object.freeze([["clean", "First-Pass Clean %"], ["survival", "7-Day Code Survival %"], ["rework", "Rework Rate %"], ["cache", "Cache Hit Rate %"]]);
-  const X_OPTS = Object.freeze([["sps", "Seconds per Step"], ["dur_min", "Median Minutes per Run"], ["steps", "Average Steps per Run"]]);
+  const X_OPTS = Object.freeze([["sps", "Seconds per Step"], ["dur_min", "Median Minutes per Run"], ["steps", "Average Steps per Run"], ["tokens", "Tokens per Run (log scale)"]]);
   const EFFORT_LABELS = Object.freeze({ L: "Low", M: "Medium", H: "High" });
   const METRIC_ALIASES = Object.freeze({
     sps: ["sps", "sec_per_step", "median_sps"], dur_min: ["dur_min", "dm", "median_min", "median_dur_min"],
-    steps: ["steps", "st", "avg_steps", "steps_per_run"], clean: ["clean", "clean_pct", "fp", "first_pass_clean_pct"],
-    survival: ["survival", "survival_pct", "sv", "survival_7d_pct"], rework: ["rework", "rework_rate_pct", "rework_pct"],
-    cache: ["cache", "cache_pct", "ch", "cache_hit_pct", "cache_hit_rate_pct"],
+    steps: ["steps", "st", "avg_steps", "steps_per_run"], tokens: ["median_tokens", "tokens", "tokens_per_run", "tk", "tok"],
+    clean: ["clean", "clean_pct", "fp", "first_pass_clean_pct"], survival: ["survival", "survival_pct", "sv", "survival_7d_pct"],
+    rework: ["rework", "rework_rate_pct", "rework_pct"], cache: ["cache", "cache_pct", "ch", "cache_hit_pct", "cache_hit_rate_pct"],
   });
   const IQR_ALIASES = Object.freeze({
-    sps: ["sps"], dur_min: ["dur_min", "dm", "dur"], steps: ["steps"], clean: ["clean_pct", "clean"],
-    survival: ["survival_pct", "survival"], rework: ["rework_pct", "rework"], cache: ["cache_pct", "cache"],
+    sps: ["sps"], dur_min: ["dur_min", "dm", "dur"], steps: ["steps"], tokens: ["tokens", "tokens_per_run"],
+    clean: ["clean_pct", "clean"], survival: ["survival_pct", "survival"], rework: ["rework_pct", "rework"], cache: ["cache_pct", "cache"],
   });
   const VALID_COL_RE = /^(#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+(?:\s*,\s*(?:#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+\)|rgba?\([0-9.,\s%]+\)|hsla?\([0-9.,\s%]+\)))?\)|rgba?\([0-9.,\s%]+\)|hsla?\([0-9.,\s%]+\)|(?:Canvas|CanvasText|GrayText|Highlight|HighlightText|LinkText|ButtonText))$/;
 
@@ -42,12 +42,13 @@
   }
   function readIqr(obj, key) {
     if (!obj || typeof obj !== "object") return null;
+    const logK = isLogTok(key), ok = (a, b) => a != null && b != null && (!logK || (a > 0 && b > 0));
     const nested = obj.iqr && obj.iqr[key];
-    if (Array.isArray(nested) && fin(nested[0]) != null && fin(nested[1]) != null) return [fin(nested[0]), fin(nested[1])];
+    if (Array.isArray(nested) && ok(fin(nested[0]), fin(nested[1]))) return [Math.min(fin(nested[0]), fin(nested[1])), Math.max(fin(nested[0]), fin(nested[1]))];
     const keys = IQR_ALIASES[key] || [key];
     for (let i = 0; i < keys.length; i += 1) {
       const k = keys[i], lo = fin(obj["p25_" + k] ?? obj[k + "_p25"] ?? obj.p25?.[k]), hi = fin(obj["p75_" + k] ?? obj[k + "_p75"] ?? obj.p75?.[k]);
-      if (lo != null && hi != null) return [Math.min(lo, hi), Math.max(lo, hi)];
+      if (ok(lo, hi)) return [Math.min(lo, hi), Math.max(lo, hi)];
     }
     return null;
   }
@@ -57,7 +58,7 @@
     return n < 1 ? Math.round(n * 60) + "s" : (n < 60 ? (n < 10 ? n.toFixed(1) : Math.round(n)) + "m" : Math.floor(n / 60) + "h " + Math.round(n % 60) + "m");
   }
   const fmtPct = (v) => { const n = fin(v); return n == null ? "--" : (Math.abs(n % 1) < 0.05 ? Math.round(n) : n.toFixed(1)) + "%"; };
-  const fmtTick = (v, key) => { const s = Math.abs(v % 1) < 0.05 ? String(Math.round(v)) : v.toFixed(1); return isPctKey(key) ? s + "%" : (key === "sps" ? s + "s" : (key === "dur_min" ? s + "m" : String(Number(s)))); };
+  const fmtTick = (v, key) => { const SL = getSL(); if (isLogTok(key)) return SL?.fmtTokCompact ? SL.fmtTokCompact(v) : String(Math.round(v)); const s = Math.abs(v % 1) < 0.05 ? String(Math.round(v)) : v.toFixed(1); return isPctKey(key) ? s + "%" : (key === "sps" ? s + "s" : (key === "dur_min" ? s + "m" : String(Number(s)))); };
   function computeNiceTicks(vals, isPct, key) {
     if (isPct) return [0, 25, 50, 75, 100];
     const fallback = [0, 5, 10, 15], clean = vals.filter((v) => Number.isFinite(v));
@@ -81,7 +82,7 @@
     while (out.length < 3) { const next = out[out.length - 1] + step; if (!Number.isFinite(next) || next === out[out.length - 1]) break; out.push(Number(next.toFixed(4))); }
     return out.length > 5 ? [out[0], out[Math.round((out.length - 1) / 3)], out[Math.round(((out.length - 1) * 2) / 3)], out[out.length - 1]] : out;
   }
-  const getST = () => V9.SpeedTrends || null;
+  const getST = () => V9.SpeedTrends || null, getSL = () => root.V9SpeedLog || V9.SpeedLog || null, isLogTok = (k) => Boolean(getSL()?.isLogTokKey?.(k));
   const VALID_VIEWS = new Set(["subagents", "models", "projects", "sessions"]);
   const SLATE_HEX = new Set(["#64748b", "#94a3b8"]);
   const recencyOpOf = (b) => (b === "5h" ? "0.95" : (b === "7d" ? "0.45" : "0.16"));
@@ -200,14 +201,18 @@
       : (isRun || isHz ? ["Rework Rate", fmtPct(rwRate)] : ["Rework", (rwCnt != null ? Math.round(rwCnt) : "--") + " (" + fmtPct(rwRate) + ")"]);
     const cleanVal = isRun || isHz ? (readMetric(src, "clean") ?? readMetric(cohort, "clean")) : (readCohortY(src, "clean") ?? readCohortY(cohort, "clean"));
     const cacheVal = isRun || isHz ? (readMetric(src, "cache") ?? readMetric(cohort, "cache")) : (readCohortY(src, "cache") ?? readCohortY(cohort, "cache"));
-    const grid = el("div", "v9-speed-pop-grid");
-    [
+    const grid = el("div", "v9-speed-pop-grid"), cells = [
       [isHz ? "Horizon Runs" : "Window / 5h Runs", isHz ? (winRuns != null ? String(Math.round(winRuns)) : "--") : ((winRuns != null ? Math.round(winRuns) : "--") + " / " + (runs5h != null ? Math.round(runs5h) : "--"))],
       rwCell, ["First-Pass Clean", fmtPct(cleanVal)], ["7d / 5h Clean", "7d " + fmtPct(c7d) + " / 5h " + fmtPct(c5h)],
       ["Sec / Step", spsVal != null ? spsVal.toFixed(1) + "s" : "--"], ["Median Run", dmVal != null ? fmtDur(dmVal) : "--"], ["Cache Hit Rate", fmtPct(cacheVal)],
-    ].forEach(([k, v]) => {
-      const c = el("div", "v9-speed-pop-cell"); c.appendChild(el("span", "v9-speed-pop-k", k)); c.appendChild(el("span", "v9-speed-pop-v", v)); grid.appendChild(c);
-    });
+    ];
+    const SL = getSL();
+    if (SL?.isCacheTokView?.(opts.xKey, opts.yKey, opts.preset) || isLogTok(opts.xKey)) {
+      const tokVal = readMetric(src, "tokens") ?? readMetric(cohort, "tokens"), fmtT = (v) => (SL?.fmtTokCompact ? SL.fmtTokCompact(v) : String(Math.round(v)));
+      const effVal = tokVal != null && tokVal > 0 && cacheVal != null && SL?.effectiveUncachedLoad ? SL.effectiveUncachedLoad(tokVal, cacheVal) : null;
+      cells.push(["Tokens per Run", tokVal != null ? fmtT(tokVal) : "--"], ["Uncached Equivalent", effVal != null ? fmtT(effVal) : "--"]);
+    }
+    cells.forEach(([k, v]) => { const c = el("div", "v9-speed-pop-cell"); c.appendChild(el("span", "v9-speed-pop-k", k)); c.appendChild(el("span", "v9-speed-pop-v", v)); grid.appendChild(c); });
     pop.appendChild(grid);
     const notes = [];
     if (entry.deprecated) notes.push("Deprecated");
@@ -272,7 +277,8 @@
       lbl.textContent = fmtTick(tv, yKey); tickG.appendChild(lbl);
     });
     xTicks.forEach((tv) => {
-      const px = sx(tv); gridG.appendChild(svgEl("line", { x1: px, y1: y0, x2: px, y2: y1, class: "v9-speed-grid-line" }));
+      const px = sx(tv); if (px == null || !Number.isFinite(px)) return;
+      gridG.appendChild(svgEl("line", { x1: px, y1: y0, x2: px, y2: y1, class: "v9-speed-grid-line" }));
       const lbl = svgEl("text", { x: px, y: y1 + 14, "text-anchor": px > w - 26 ? "end" : (px < PAD.left + 12 ? "start" : "middle"), class: "v9-speed-tick-lbl" });
       lbl.textContent = fmtTick(tv, xKey); tickG.appendChild(lbl);
     });
@@ -286,16 +292,20 @@
   }
   const clampYPos = (sy, yv, y0, y1) => { const raw = sy(yv); return raw > y1 ? { y: y1, clamped: "low" } : (raw < y0 ? { y: y0, clamped: "high" } : { y: raw, clamped: "" }); };
   function drawWhiskers(g, row, cx, cy, ctx, color, isDim, isDep) {
-    const { sx, sy, x0, x1, y0, y1, xKey, yKey } = ctx;
+    const { sx, sy, x0, x1, y0, y1, xKey, yKey, logX } = ctx;
     const wg = svgEl("g", { class: "v9-speed-whisker-grp" + (isDim ? " is-dim" : ""), "aria-hidden": "true" });
     const cX = (v) => Math.max(x0, Math.min(x1, v)), cY = (v) => Math.max(y0, Math.min(y1, v));
     const ln = (xA, yA, xB, yB, op, cls) => { const a = { x1: xA, y1: yA, x2: xB, y2: yB, stroke: color, "stroke-opacity": op, class: cls }; if (isDep && cls === "v9-speed-whisker") a["stroke-dasharray"] = "2 2"; wg.appendChild(svgEl("line", a)); };
     const xi = readIqr(row, xKey), yi = readIqr(row, yKey);
-    if (xi) { const lx = cX(sx(xi[0])), rx = cX(sx(xi[1])); if (Math.abs(rx - lx) >= 2) { ln(lx, cy, rx, cy, "0.62", "v9-speed-whisker"); ln(lx, cy - 3, lx, cy + 3, "0.78", "v9-speed-cap"); ln(rx, cy - 3, rx, cy + 3, "0.78", "v9-speed-cap"); } }
+    if (xi && (!logX || (xi[0] > 0 && xi[1] > 0))) {
+      const rx0 = sx(xi[0]), rx1 = sx(xi[1]);
+      if (rx0 != null && rx1 != null && Number.isFinite(rx0) && Number.isFinite(rx1) && Math.abs(cX(rx1) - cX(rx0)) >= 2) { const lx = cX(rx0), rx = cX(rx1); ln(lx, cy, rx, cy, "0.62", "v9-speed-whisker"); ln(lx, cy - 3, lx, cy + 3, "0.78", "v9-speed-cap"); ln(rx, cy - 3, rx, cy + 3, "0.78", "v9-speed-cap"); }
+    }
     if (yi) { const ty = cY(sy(yi[1])), by = cY(sy(yi[0])); if (Math.abs(by - ty) >= 2) { ln(cx, ty, cx, by, "0.62", "v9-speed-whisker"); ln(cx - 3, ty, cx + 3, ty, "0.78", "v9-speed-cap"); ln(cx - 3, by, cx + 3, by, "0.78", "v9-speed-cap"); } }
     g.appendChild(wg);
   }
   function drawEffortRing(parent, item, cx, cy, ctx, meta) {
+    if (cx == null || !Number.isFinite(cx) || cy == null || !Number.isFinite(cy)) return;
     const tier = meta.tier || "", ek = meta.ek || "", cohort = meta.cohort || item, ST = getST();
     const col = meta.col || (ek ? resolveColor(ctx.colorOpts, ek, ctx.view, item, cohort) : "var(--text-primary)");
     const soloTarget = ctx.isSplit && tier ? ek + "::" + tier : ek, isDep = Boolean(meta.isDep);
@@ -350,7 +360,8 @@
       const ek = entityKeyOf(run, view, true), tier = normTier(run.e ?? run.effort), cohort = cohortMap.get(ek) || null;
       const isDep = isDepObj(run, cohort), col = resolveColor(colorOpts, ek, view, run, cohort);
       const isDim = Boolean(soloEk && !matchesSolo(ek, tier, ctx)), opBase = recencyOpOf(run.b);
-      const cx = sx(xv), cyInfo = clampYPos(sy, yv, y0, y1);
+      const cx = sx(xv); if (cx == null || !Number.isFinite(cx)) return;
+      const cyInfo = clampYPos(sy, yv, y0, y1);
       if (isDim && (cx < x0 || cx > x1 || cyInfo.clamped)) return;
       const title = String(cohort?.label || cohort?.name || ek || "Run"), runN = fin(run.n);
       const attrs = {
@@ -368,10 +379,11 @@
       list.forEach((eff) => {
         const xv = readMetric(eff, xKey), yv = readCohortY(eff, yKey);
         if (xv == null || yv == null) return;
+        const cx = sx(xv); if (cx == null || !Number.isFinite(cx)) return;
         const ek = entityKeyOf(eff, view, false), cohort = cohortMap.get(ek) || eff, isDep = isDepObj(eff, cohort);
         const col = ek ? resolveColor(colorOpts, ek, view, eff, cohort) : "var(--text-primary)", tier = eff._tier;
         const tierLbl = (EFFORT_LABELS[tier] || tier) + " Effort Median", cyInfo = clampYPos(sy, yv, y0, y1);
-        drawEffortRing(ringsG, eff, sx(xv), cyInfo.y, ctx, { id: "effort:" + view + ":" + (ek || "all") + ":" + tier, kind: "effort", tier, ek, cohort, col, isDep, label: eff.label ? eff.label + " \u00b7 " + tierLbl : tierLbl, clamped: cyInfo.clamped });
+        drawEffortRing(ringsG, eff, cx, cyInfo.y, ctx, { id: "effort:" + view + ":" + (ek || "all") + ":" + tier, kind: "effort", tier, ek, cohort, col, isDep, label: eff.label ? eff.label + " \u00b7 " + tierLbl : tierLbl, clamped: cyInfo.clamped });
       });
     }
     marksG.appendChild(dotsG); marksG.appendChild(ringsG);
@@ -385,43 +397,36 @@
     list.forEach((row) => {
       const xv = readMetric(row, xKey), yv = readCohortY(row, yKey);
       if (xv == null || yv == null) return;
+      const cx = sx(xv); if (cx == null || !Number.isFinite(cx)) return;
       const ek = entityKeyOf(row, view, false), isDep = isDepObj(row, null), col = resolveColor(colorOpts, ek, view, row, row);
-      const cx = sx(xv), cyInfo = clampYPos(sy, yv, y0, y1), tier = normTier(row.effort ?? row.effort_tier ?? row.effort_badge ?? row.tier);
+      const cyInfo = clampYPos(sy, yv, y0, y1), tier = normTier(row.effort ?? row.effort_tier ?? row.effort_badge ?? row.tier);
       if (whiskersG) drawWhiskers(whiskersG, row, cx, cyInfo.y, ctx, col, false, isDep);
       if (!trendDrawn) drawEffortRing(ringsG, row, cx, cyInfo.y, ctx, { id: "cohort:" + ek, kind: "cohort", tier, ek, cohort: row, col, isDep, label: String(row.label || row.name || ek), clamped: cyInfo.clamped });
     });
     if (whiskersG) marksG.appendChild(whiskersG);
     marksG.appendChild(ringsG);
   }
-  function filterYDomain(yPts, isPct, _key) {
-    if (isPct) return yPts.map((p) => p.v);
-    return yPts.filter((p) => Number.isFinite(p.v)).map((p) => p.v);
-  }
+  const filterYDomain = (yPts, isPct) => (isPct ? yPts.map((p) => p.v) : yPts.filter((p) => Number.isFinite(p.v)).map((p) => p.v));
   function collectDomain(overlay, runs, cohorts, _cohortMap, efforts, view, xKey, yKey, soloCtx) {
-    const xs = [], yPts = [], push = (o, yReader) => {
-      const xv = readMetric(o, xKey), yv = yReader(o, yKey);
-      if (xv == null || yv == null) return;
-      xs.push(xv); yPts.push({ v: yv });
-    };
+    const logX = isLogTok(xKey), okX = (v) => v != null && Number.isFinite(v) && (!logX || v > 0), xs = [], yPts = [];
+    const push = (o, yReader) => { const xv = readMetric(o, xKey), yv = yReader(o, yKey); if (okX(xv) && yv != null) { xs.push(xv); yPts.push({ v: yv }); } };
     const fill = (rList, cList, eList) => {
-      if (overlay === "scatter") {
-        rList.forEach((r) => push(r, readMetric));
-        eList.forEach((e) => push(e, readCohortY));
-      } else cList.forEach((c) => {
+      if (overlay === "scatter") { rList.forEach((r) => push(r, readMetric)); eList.forEach((e) => push(e, readCohortY)); }
+      else cList.forEach((c) => {
         push(c, readCohortY);
         if (overlay === "spread") {
           const xi = readIqr(c, xKey), yi = readIqr(c, yKey);
-          if (xi) xs.push(xi[0], xi[1]);
+          if (xi && okX(xi[0]) && okX(xi[1])) xs.push(xi[0], xi[1]);
           if (yi) yPts.push({ v: yi[0] }, { v: yi[1] });
         }
       });
     };
     if (soloCtx && soloCtx.soloEk) {
       fill(runs.filter((r) => matchesSolo(entityKeyOf(r, view, true), normTier(r.e ?? r.effort), soloCtx)), cohorts.filter((c) => entityKeyOf(c, view, false) === soloCtx.soloEk), efforts.filter((e) => matchesSolo(entityKeyOf(e, view, false), e._tier, soloCtx)));
-      if (soloCtx.trendStops.length) soloCtx.trendStops.forEach((s) => { xs.push(s.x); yPts.push({ v: s.y }); });
+      if (soloCtx.trendStops.length) soloCtx.trendStops.forEach((s) => { if (okX(s.x)) { xs.push(s.x); yPts.push({ v: s.y }); } });
       if (!xs.length || !yPts.length) fill(runs, cohorts, efforts);
     } else fill(runs, cohorts, efforts);
-    return { xs, ys: filterYDomain(yPts, isPctKey(yKey), yKey) };
+    return { xs, ys: filterYDomain(yPts, isPctKey(yKey)) };
   }
   function ensureResizeObserver(hostEl) {
     if (hostEl._speedRo || typeof ResizeObserver !== "function") return;
@@ -473,23 +478,22 @@
     const { xs, ys } = collectDomain(overlay, runs, cohorts, cohortMap, efforts, view, xKey, yKey, { soloEk, soloTier, isSplit, trendStops });
     if (!xs.length || !ys.length) hostEl.appendChild(el("div", "v9-speed-empty", "No plottable runs for the selected axes."));
     else {
-      const xTicks = computeNiceTicks(xs, false, xKey), yTicks = computeNiceTicks(ys, isPctKey(yKey), yKey);
+      const SL = getSL(), logX = isLogTok(xKey), logDom = logX && SL?.computeLogDomain ? SL.computeLogDomain(xs) : null;
+      const isCacheTok = Boolean(SL?.isCacheTokView?.(xKey, yKey, o.preset));
+      const xTicks = logDom ? logDom.ticks : computeNiceTicks(xs, false, xKey), yTicks = computeNiceTicks(ys, isPctKey(yKey), yKey);
       const xMin = xTicks[0], xMax = Math.max(xTicks[xTicks.length - 1], xMin + 1e-6), yMin = yTicks[0], yMax = Math.max(yTicks[yTicks.length - 1], yMin + 1e-6);
       const x0 = PAD.left, x1 = w - PAD.right, y0 = PAD.top, y1 = h - PAD.bottom;
-      const sx = (v) => x0 + ((v - xMin) / (xMax - xMin)) * (x1 - x0), sy = (v) => y0 + (1 - (v - yMin) / (yMax - yMin)) * (y1 - y0);
+      const sx = logDom ? (v) => logDom.sx(v, x0, x1) : (v) => x0 + ((v - xMin) / (xMax - xMin)) * (x1 - x0), sy = (v) => y0 + (1 - (v - yMin) / (yMax - yMin)) * (y1 - y0);
       const svg = svgEl("svg", { class: "v9-speed-svg", viewBox: "0 0 " + w + " " + h, width: w, height: h, role: "img", "aria-label": "Efficiency Map: " + optLabel(Y_OPTS, yKey) + " versus " + optLabel(X_OPTS, xKey) + " scatter plot" });
       drawAxesAndGrid(svg, xTicks, yTicks, sx, sy, w, h, xKey, yKey);
+      if (isCacheTok && o.showContours !== false && logDom && SL?.renderEqualBurnContours) SL.renderEqualBurnContours(svg, { x0, x1, y0, y1, loTok: logDom.lo, hiTok: logDom.hi, sx, sy, svgCreate: svgEl });
       const marksG = svgEl("g", { class: "v9-speed-marks-layer" }), entries = new Map();
-      renderMarks(marksG, { overlay, runs, cohorts, cohortMap, efforts, xKey, yKey, view, soloKey, soloEk, soloTier, soloItem, isSplit, colorOpts, opts: o, hostEl, token, sx, sy, x0, x1, y0, y1, w, h, entries });
+      renderMarks(marksG, { overlay, runs, cohorts, cohortMap, efforts, xKey, yKey, view, soloKey, soloEk, soloTier, soloItem, isSplit, colorOpts, opts: o, hostEl, token, sx, sy, x0, x1, y0, y1, w, h, entries, logX });
       svg.appendChild(marksG); hostEl.appendChild(svg);
       if (o.activePopoverId && entries.has(o.activePopoverId)) mountPopover(hostEl, entries.get(o.activePopoverId), o);
     }
     ensureResizeObserver(hostEl);
   }
-  function dispose(hostEl) {
-    if (!hostEl) return;
-    if (hostEl._speedRo) { try { hostEl._speedRo.disconnect(); } catch (_err) {} hostEl._speedRo = null; }
-    closePopover(hostEl, false); hostEl._speedOpts = null;
-  }
+  function dispose(hostEl) { if (!hostEl) return; if (hostEl._speedRo) { try { hostEl._speedRo.disconnect(); } catch (_err) {} hostEl._speedRo = null; } closePopover(hostEl, false); hostEl._speedOpts = null; }
   V9.SpeedPlot = { renderPlot, closePopover: (hostEl) => closePopover(hostEl, false), dispose };
 })(typeof window !== "undefined" ? window : globalThis);

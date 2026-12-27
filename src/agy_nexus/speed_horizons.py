@@ -10,7 +10,7 @@ from agy_nexus.model_pricing import is_model_sunset
 from agy_nexus.speed_helpers import _EFFORT_LABELS, _fin, _quantile, _sint
 
 WINDOW_5H_S, WINDOW_7D_S = 18000.0, 604800.0
-SCATTER_KEYS = ("r", "m", "ml", "e", "b", "ts", "st", "sps", "dm", "rw", "fp", "sv", "sf", "rl", "fs", "eo", "ch", "dep", "n")
+SCATTER_KEYS = ("r", "m", "ml", "e", "b", "ts", "st", "sps", "dm", "rw", "fp", "sv", "sf", "rl", "fs", "eo", "ch", "dep", "n", "tk")
 _EFFORT_ORDER = ("L", "M", "H")
 
 
@@ -63,6 +63,7 @@ def _horizon_slice(items: list[dict[str, Any]]) -> dict[str, Any]:
         return {
             "runs": 0, "clean_pct": 0.0, "cache_pct": None, "survival_pct": 0.0,
             "rework_rate_pct": 0.0, "sec_per_step": None, "median_dur_min": None, "avg_steps": 0.0,
+            "total_tokens": 0, "tokens_per_run": 0, "median_tokens": 0,
         }
     rework_runs = sum(_sint(x.get("rw")) for x in items)
     gross_lines = sum(max(0, _sint(x.get("_gl"))) for x in items)
@@ -80,6 +81,8 @@ def _horizon_slice(items: list[dict[str, Any]]) -> dict[str, Any]:
     sec_per_step = _safe_round(tot_active_s / tot_dur_steps, 2) if (tot_dur_steps > 0 and math.isfinite(tot_active_s)) else None
     dm_vals = [f for x in items if x.get("dm") is not None and math.isfinite(f := _fin(x.get("dm"), math.nan))]
     step_vals = [float(max(0, _sint(x.get("st")))) for x in items]
+    toks = [t for x in items if (t := _sint(x.get("_tok"))) > 0]
+    med_tok = _quantile([float(t) for t in toks], 0.5, 0) if toks else None
     return {
         "runs": runs,
         "clean_pct": clean_pct,
@@ -89,6 +92,9 @@ def _horizon_slice(items: list[dict[str, Any]]) -> dict[str, Any]:
         "sec_per_step": sec_per_step,
         "median_dur_min": _quantile(dm_vals, 0.5, 2),
         "avg_steps": _safe_round(sum(step_vals) / runs, 1),
+        "total_tokens": sum(toks),
+        "tokens_per_run": round(sum(toks) / len(toks)) if toks else 0,
+        "median_tokens": round(med_tok) if med_tok is not None else 0,
     }
 
 
@@ -135,6 +141,7 @@ def summarize_cohort(
     real_sv = [float(_fin(x.get("sv"), 0.0)) for x in items if not x.get("sf")]
     sv_q_vals = real_sv or sv_vals
     rw_pct_vals = [round(100.0 - v, 1) for v in fp_vals]
+    toks = [float(t) for x in items if (t := _sint(x.get("_tok"))) > 0]
     return {
         "runs": runs, "runs_5h": runs_5h, "runs_7d": runs_7d,
         "rework_runs": sum(_sint(x.get("rw")) for x in items),
@@ -157,6 +164,11 @@ def summarize_cohort(
         "p25_clean_pct": _quantile(fp_vals, 0.25, 1), "p75_clean_pct": _quantile(fp_vals, 0.75, 1),
         "p25_survival_pct": _quantile(sv_q_vals, 0.25, 1), "p75_survival_pct": _quantile(sv_q_vals, 0.75, 1),
         "p25_rework_pct": _quantile(rw_pct_vals, 0.25, 1), "p75_rework_pct": _quantile(rw_pct_vals, 0.75, 1),
+        "total_tokens": int(round(sum(toks))),
+        "tokens_per_run": int(round(sum(toks) / len(toks))) if toks else 0,
+        "median_tokens": int(round(_quantile(toks, 0.5, 0) or 0.0)) if toks else 0,
+        "p25_tokens": int(round(_quantile(toks, 0.25, 0) or 0.0)) if toks else 0,
+        "p75_tokens": int(round(_quantile(toks, 0.75, 0) or 0.0)) if toks else 0,
     }
 
 
@@ -189,6 +201,7 @@ def bucket_scatter_runs(
         sl_sum = sum(max(0, _sint(x.get("_sl"))) for x in items)
         in_sum = sum(max(0, _sint(x.get("_in"))) for x in items)
         ch_sum = sum(max(0, _sint(x.get("_ch"))) for x in items)
+        b_toks = [t for x in items if (t := _sint(x.get("_tok"))) > 0]
         fp = round(max(0.0, min(100.0, 100.0 * (1.0 - (rl / eo)))), 1) if eo > 0 else round(max(0.0, min(100.0, 100.0 * (1.0 - (rw / n)))), 1)
         sv = round(max(0.0, min(100.0, (sl_sum / gl_sum) * 100.0)), 1) if gl_sum > 0 else fp
         ch = round(max(0.0, min(100.0, (ch_sum / in_sum) * 100.0)), 1) if in_sum > 0 else None
@@ -205,6 +218,7 @@ def bucket_scatter_runs(
             "dm": _quantile([float(x["dm"]) for x in items if x.get("dm") is not None], 0.5, 2),
             "rw": rw, "fp": fp, "sv": sv, "sf": gl_sum <= 0, "rl": rl, "fs": fs, "eo": eo,
             "ch": ch, "dep": bool(is_model_sunset(mk)), "n": n,
+            "tk": int(round(sum(b_toks) / len(b_toks))) if b_toks else 0,
         }
         if group_mode == "project":
             c_cnt = Counter(str(x.get("_cid") or "") for x in items if x.get("_cid"))
@@ -243,7 +257,7 @@ def stratified_scatter_runs(
                 chosen.append(x)
         chosen.sort(key=lambda x: (-x["ts"], -x["st"], x["r"], x["m"], str(x.get(key_field) or "")))
     keep_keys = (*SCATTER_KEYS, *extra_keys)
-    return [{k: (x.get("n", 1) if k == "n" else x[k]) for k in keep_keys} for x in chosen]
+    return [{k: (x.get("n", 1) if k == "n" else (x["tk"] if x.get("tk") is not None else max(0, _sint(x.get("_tok")))) if k == "tk" else x[k]) for k in keep_keys} for x in chosen]
 
 
 def _resolve_run_identity(

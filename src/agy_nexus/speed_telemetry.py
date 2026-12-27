@@ -124,6 +124,7 @@ def _build_run_record(
     sv, sf = (round(surv_l / gross_l * 100.0, 1), False) if gross_l > 0 else (fp, True)
     in_tok = max(0, _sint(t.get("in_tok")))
     cache_tok = max(0, min(in_tok, _sint(t.get("cache_tok"))))
+    tot_tok = max(in_tok, max(0, _sint(t.get("tokens"))))
     ch = round(max(0.0, min(100.0, 100.0 * cache_tok / in_tok)), 1) if in_tok > 0 else None
     raw_mk = str(t.get("model_key") or "").strip()
     if raw_mk:
@@ -147,7 +148,7 @@ def _build_run_record(
         "ts": int(round(ts)), "st": steps, "sps": sps, "dm": dm, "rw": 1 if (rw_loops > 0 or f_steps > 0) else 0,
         "fp": fp, "sv": sv, "sf": sf, "rl": rw_loops, "fs": f_steps, "eo": edit_ops, "ch": ch,
         "_main": not is_subagent, "_active_s": active_s, "_gl": gross_l, "_sl": surv_l, "_age_s": age_s,
-        "_in": in_tok, "_ch": cache_tok, "_pid": pid, "_pname": pname, "_cid": root_cid, "_stitle": stitle,
+        "_in": in_tok, "_ch": cache_tok, "_tok": tot_tok, "_pid": pid, "_pname": pname, "_cid": root_cid, "_stitle": stitle,
     }
 
 
@@ -161,10 +162,15 @@ def _build_synthetic_turn(cdata: dict[str, Any], in_days: list[str], d_steps: di
     if sp_days:
         splits = [sp for dm in sp_days for sp in dm.values() if isinstance(sp, (list, tuple)) and len(sp) >= 2]
         u_sum, c_sum = sum(max(0, _sint(sp[0])) for sp in splits), sum(max(0, _sint(sp[1])) for sp in splits)
+        out_sum = sum(max(0, _sint(sp[2])) for sp in splits if len(sp) >= 3)
     elif isinstance(tb := cdata.get("token_breakdown"), (list, tuple)) and len(tb) >= 2:
         u_sum, c_sum = max(0, _sint(tb[0])), max(0, _sint(tb[1]))
+        out_sum = max(0, _sint(tb[2])) if len(tb) >= 3 else 0
     else:
-        u_sum, c_sum = 0, 0
+        u_sum, c_sum, out_sum = 0, 0, 0
+    day_toks = cdata.get("day_tokens") if isinstance(cdata.get("day_tokens"), dict) else {}
+    day_tok_sum = sum(max(0, _sint(day_toks.get(ds))) for ds in in_days) if day_toks else 0
+    tok_sum = max(day_tok_sum, u_sum + c_sum + out_sum)
     dm_src = cdata.get("explicit_day_models") if isinstance(cdata.get("explicit_day_models"), dict) else (cdata.get("day_models") if not is_sub and isinstance(cdata.get("day_models"), dict) else {})
     m_agg: Counter[str] = Counter()
     for ds in in_days:
@@ -175,7 +181,7 @@ def _build_synthetic_turn(cdata: dict[str, Any], in_days: list[str], d_steps: di
     return {
         "date": in_days[-1], "ts": meta_ts, "steps": sum(max(0, _sint(d_steps.get(ds))) for ds in in_days),
         "model_key": m_agg.most_common(1)[0][0] if m_agg else "",
-        "in_tok": u_sum + c_sum, "cache_tok": c_sum,
+        "in_tok": u_sum + c_sum, "cache_tok": c_sum, "tokens": tok_sum,
         "edit_ops": sum(max(0, _sint(r.get("edit_ops"))) for r in rw_days) if rw_days else max(0, _sint(rw_fb.get("edit_ops"))),
         "rework_loops": sum(max(0, _sint(r.get("rework_loops"))) for r in rw_days) if rw_days else max(0, _sint(rw_fb.get("rework_loops"))),
         "failed_steps": sum(max(0, _sint(r.get("failed_tool_steps"))) for r in rw_days) if rw_days else max(0, _sint(rw_fb.get("failed_tool_steps"))),
@@ -363,6 +369,7 @@ def build_speed_first_pass_payload(
         "has_duration_data": any(x["_active_s"] > 0.0 for x in all_runs),
         "has_survival_data": any(not x["sf"] for x in all_runs),
         "has_cache_data": any(x["_in"] > 0 for x in all_runs),
+        "has_token_data": any(_sint(x.get("_tok")) > 0 for x in all_runs),
         "deprecated_model_count": sum(1 for r in by_model if r["deprecated"]),
         "deprecated_role_count": sum(1 for r in by_role if r["deprecated"]),
         "bucket_seconds": bucket_s, "bucket_label": bucket_lbl,

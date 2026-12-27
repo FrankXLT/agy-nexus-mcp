@@ -1,6 +1,6 @@
 # Tools, Roles & Price Book
 
-Complete technical reference for **AGY-Nexus MCP (`v5.6.0`)**: all **28 MCP tools** across both doorways, the **12 synced subagent roles**, runtime environment variables and state paths, HTTP/ASGI ports and endpoints, the active US subscription & API rate book, and terminal telemetry formats.
+Complete technical reference for **AGY-Nexus MCP (`v5.6.1`)**: all **28 MCP tools** across both doorways, the **12 synced subagent roles**, runtime environment variables and state paths, HTTP/ASGI ports and endpoints, the active US subscription & API rate book, and terminal telemetry formats.
 
 ---
 
@@ -129,7 +129,7 @@ All 12 canonical definitions live in [`agents/`](../agents/README.md) and sync t
 | `~/.gemini/antigravity/sidecar_data/ag-bridge-bg/` | `0700` dir / `0600` JSON | Atomic `fcntl.flock` stores (`session_leases.json`, `lease_requests.json`, `session_state.json`, `live_quota_snapshot.json`, `passkeys.json`, `relay_room.jsonl`, `catalog_override.json`). |
 | `~/.gemini/antigravity/conversation_summaries.db` | Read-only SQLite URI | Source database for session titles, status, step counts, and workspace URIs. |
 | `ag_bridge.py` / `src/agy_nexus/` | Backend package | Root entrypoint shim and modular FastMCP server, lease policy, media, telemetry, `project_billing.py`, and web APIs. |
-| `host_bridge/` / `web/` | Companion & Studio | `:8098` host bridge + Studio PWA (`web/v9/` including `v9_cockpit_nav.js`, `v9_billing_client.{js,css}`, `sw.js`, `web/site/`). |
+| `host_bridge/` / `web/` | Companion & Studio | `:8098` host bridge + Studio PWA (`web/v9/` including `v9_cockpit_nav.js`, `v9_workload_unified.{js,css}`, `v9_speed_card.js`, `v9_speed_plot.js`, `v9_speed_trends.js`, `v9_billing_unified.{js,css}`, `v9_billing_client.{js,css}`, `v9_overlay_helpers.js`, `sw.js`, `web/site/`). |
 | `agents/` / `skills/` / `scripts/` / `docs/` / `tests/` | Repo layout | Synced role templates, runbooks, build/check utilities, handbook + **Modular Workflow Index** (`docs/WORKFLOWS.md` + `docs/workflows/*.md`), and `pytest` suite. |
 
 ---
@@ -141,8 +141,8 @@ All 12 canonical definitions live in [`agents/`](../agents/README.md) and sync t
 | `:8765` (HTTP/ASGI) | `/{PATH_SECRET}/mcp` | `PATH_SECRET` + `1:1:1` `nxl_` lease | Remote **Nexus Server** Streamable HTTP endpoint (`15` tools). |
 | `:8765` (HTTP/ASGI) | `/praxis/{PRAXIS_MCP_TOKEN}/mcp` | Token + LAN/loopback only (`403` on proxy headers) | Local **Praxis IDE Tools** endpoint (`13` tools; `/polyglot/` compat alias). |
 | `:8765` (HTTP/ASGI) | `/health` | Open loopback/health probe | Lightweight ASGI server readiness probe. |
-| `:8765` (HTTP/ASGI) | `/web`, `/web/v9`, `/web?demo=1` | WebAuthn Passkeys + IP-gated recovery (`no-store`) | Studio PWA (Analytics-First Symmetric 6-Tab Cockpit: **Analytics**, **Billing Metrics**, **Handoffs**, **Relays**, **Docs & Captures**, **Git**—`Analytics · Billing · Handoffs · Relays · Docs · Git` on phones—plus **Settings**, with zero tabs hidden when scoped). |
-| `:8765` (HTTP/ASGI) | `/web/api/*` | Session cookie + CSRF checks | Boot summary, quota pacer/bins, project billing, workspace explorer, push, and lease APIs. |
+| `:8765` (HTTP/ASGI) | `/web`, `/web/v9`, `/web?demo=1` | WebAuthn Passkeys + IP-gated recovery (`no-store`) | Studio PWA (Analytics-First Symmetric 6-Tab Cockpit: **Analytics**, **Billing Metrics**, **Handoffs**, **Relays**, **Docs & Captures**, **Git**—`Analytics · Billing · Handoffs · Relays · Docs · Git` on phones—with **Workload Over Time**, **Efficiency Map**, and **Daily Cost** ([Plot Types Guide](STUDIO_TOUR.md#guide-to-overwatch-plot-types)), `/web?demo=1` depersonalized real-data demo mode, and the three-group **User Profile overlay** (**Account and Access**, **Settings**, **System and Community**), with zero tabs hidden when scoped). |
+| `:8765` (HTTP/ASGI) | `/web/api/*` | Session cookie + CSRF checks | Boot summary, quota pacer/bins, difficulty & efficiency telemetry, project billing, workspace explorer, push, and lease APIs. |
 | `:8765` (HTTP/ASGI) | `/web/api/workspace-notes` | Session cookie + CSRF checks | List, read, post, and mark cross-project notes and `@gemini` requests in Studio. |
 | `:8765` (HTTP/ASGI) | `/web/api/sessions/{id}/pins` | Session cookie + CSRF checks | Read, create, and delete `(x_pct, y_pct)` visual image pins and optional notes. |
 | `:8765` (HTTP/ASGI) | `/web/api/workspaces/upload` | Session cookie + CSRF checks | Upload scoped media/files into the active workspace with path-traversal guards. |
@@ -151,7 +151,7 @@ All 12 canonical definitions live in [`agents/`](../agents/README.md) and sync t
 | `:8765` (HTTP/ASGI) | `/github-webhook-sync` | Webhook secret verification | Optional GitHub webhook sync proxy. |
 | Static (`web/site/` -> `/site/`) | `./`, `./demo/`, `./docs/` (`build/gh-pages/`) | Zero-leak static build (`scan_showcase_privacy`) | Three-route public project site (Overview, Interactive Demo, Docs Hub). |
 | `:8098` (Loopback) | `POST /agentapi`, `GET /health` | `X-Bridge-Token` + `HOST_BRIDGE_ALLOWED_CIDRS` | Host Companion for Language Server discovery, `60s` quota polling, and wakeups. |
-| `--stdio` (`0` ports) | `ghcr.io/frankxlt/agy-nexus-mcp:5.6.0 --stdio` | `nxl_` lease for private tools (`tools_praxis --stdio` local) | Zero-stdout JSON-RPC subprocess mode for local IDEs and MCP Inspector. |
+| `--stdio` (`0` ports) | `ghcr.io/frankxlt/agy-nexus-mcp:5.6.1 --stdio` | `nxl_` lease for private tools (`tools_praxis --stdio` local) | Zero-stdout JSON-RPC subprocess mode for local IDEs and MCP Inspector. |
 
 ### Host Companion Actions & CLI Entrypoints
 
@@ -159,7 +159,7 @@ All 12 canonical definitions live in [`agents/`](../agents/README.md) and sync t
 | :--- | :--- | :--- |
 | **Host Bridge (`POST /agentapi`)** | `discover`, `probe_quota`, `ensure-project`, `new-conversation`, `send-message`, `git-inspect` | Authenticated `:8098` actions invoked by `ag-bridge-mcp` and `agy-quota-poller`. |
 | **CLI Self-Tests & Parity** | `python3 ag_bridge.py --self-test` · `python3 -m agy_nexus.tools_praxis --self-test` | Isolated sandbox verification for both doorways without mutating live state. |
-| **Catalog, Sync & Showcase** | `scripts/sync_agents.py --check` · `scripts/catalog_sync.py --render-docs --check` · `scripts/build_github_showcase.py` | Check 12-role parity, verify price-book docs, and build zero-leak static showcase routes. |
+| **Catalog, Sync & Showcase** | `scripts/sync_agents.py --check` · `scripts/catalog_sync.py --render-docs --check` · `scripts/export_depersonalized_showcase.py` · `scripts/showcase_privacy_ext.py` · `scripts/build_github_showcase.py` | Check 12-role parity, verify price-book docs, export depersonalized real-data showcase snapshots with privacy scrubbing, and build zero-leak static showcase routes. |
 
 ---
 
@@ -211,7 +211,7 @@ Terminal MCP callers (`get_session_tree` and `manage_background_run`) emit fixed
 
 ```text
 ╔══════════════════════════════════════════════════════════════════════════╗
-║ AGY-NEXUS v5.6.0 // PROJECT -> CHAT -> SESSION ID HIERARCHY (COPY-READY) ║
+║ AGY-NEXUS v5.6.1 // PROJECT -> CHAT -> SESSION ID HIERARCHY (COPY-READY) ║
 ╠══════════════════════════════════════════════════════════════════════════╣
 ║ SLOTS: 3 | STAGED: 0 | IN-WORK: 3 | PINNED: 24 | TTL: 119.5m             ║
 ║ 3-2-1 BACKUP: a83e7f8 (SYNCED ✓ · 23763.1 KB · 2h ago)                   ║
@@ -240,7 +240,7 @@ Terminal MCP callers (`get_session_tree` and `manage_background_run`) emit fixed
 
 ```text
 ════════════════════════════════════════╤═══════════════════════════════
-AGY-NEXUS v5.6.0 // 91d (Dec 2 ◄── Sep  ┆ Up to Date (v5.6.0)
+AGY-NEXUS v5.6.1 // 91d (Dec 2 ◄── Sep  ┆ Up to Date (v5.6.1)
 ════════════════════════════════════════╪═══════════════════════════════
 GOOGLE 20x :  90.4% [████████┼█] HEALTHY┆ 0x 429s | Ultra-20x (T:>=90%)
 PARTNER 1x :   9.6% [░┼░░░░░░░░] OK     ┆ 88.0% Wk Left | Lim <=14.3%/d
@@ -261,7 +261,7 @@ Sonnet 5.5  [█░░░░░░░░░░░░░]  8.2%   8,232   1.4B   
 
 ```text
 ════════════════════════════════════════
-AGY-NEXUS v5.6.0 // 91d (Dec 2 ◄── Sep
+AGY-NEXUS v5.6.1 // 91d (Dec 2 ◄── Sep
 ════════════════════════════════════════
 G-20x:  90% [████████┼█] OK | 0x 429s
 P-1x :  10% [░┼░░░░░░░░] OK | 88% WkLft

@@ -4,6 +4,16 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.6.1] — 2026-12-27
+
+### Added
+- **True Token Efficiency on Efficiency Map (`web/v9/v9_speed_log.js`, `src/agy_nexus/speed_{helpers,telemetry,horizons}.py`, `web/v9/v9_speed_{card,plot,trends}.js`, `web/v9/v9_demo_speed.js`)**: Upgraded the `Cache Efficiency` Plot Purpose preset to plot **Cache Hit Rate (`0%–100%` locked Y-axis)** against **Log-Scaled Tokens per Run** (`1k`, `3k`, `10k`, `30k`, `100k`, `300k`, `1M` adapted to active domain), backed by per-run `tokens_per_run` / `median_tokens` / `p25_tokens` / `p75_tokens`, scatter `tk`, and horizon tokens; added 2–3 muted dashed **equal-burn contour guides** labeled **`uncached eq`**, a persisted **`Contours`** footer toggle (`localStorage.v9_speed_show_contours`, default ON, hidden outside `Cache Efficiency`) with key **`Uncached equivalent (cached = 10%)`**, **`Uncached Equivalent`** click-popover metric (`Tokens × (1 − 0.9 × CacheRate)`), horizontal `p25–p75` token whiskers in `Spread Bars`, and `Span → 7d → 5h` solo trend circles highlighting **True Lean Wins** (down-and-left across contours).
+- **Depersonalized Real-Data Demo & Plot Types Guide (`scripts/showcase_privacy_ext.py`, `scripts/export_depersonalized_showcase.py`, `docs/STUDIO_TOUR.md`, `web/site/index.html`)**: Re-exported live telemetry across all 7 timeframe presets mapped deterministically to a 48-name `REALISTIC_PROJECT_POOL` with fail-closed `assert_no_export_leaks` checks; refreshed all documentation, `docs/assets/*.png`, `web/demo_thumb_*.png`, and `social-preview.png`; added the **Guide to Overwatch Plot Types** (`STUDIO_TOUR.md#guide-to-overwatch-plot-types` and public `#plot-guide`).
+
+### Fixed
+- **`390px` `Show All` Toolbar Fit (`web/v9/v9_speed_card.css`)**: Added `@media (max-width: 420px)` rules inside `@layer utilities` tightening `.v9-speed-bridge-bar` gap, padding, and `<select>` max-width so the solo **`Show All`** reset button fits cleanly on `390px` phones when `Cache Efficiency` is active without right-edge clipping.
+- **Plain-English Uncached Equivalent Labels (`web/v9/v9_speed_log.js`, `web/v9/v9_speed_plot.js`, `web/v9/v9_plot_help.js`)**: Replaced cryptic `eff` curve suffixes and `Effective Uncached Load` strings with `uncached eq` and **`Uncached Equivalent`** across plot curves, footer legend, popover metrics, help popovers, docs, site `#plot-guide`, and roadmap `NEXUS-5.6.1`.
+
 ## [5.6.0] — 2026-12-27
 
 ### Added

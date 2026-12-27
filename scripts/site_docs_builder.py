@@ -77,8 +77,8 @@ _CHAPTER_SPECS: tuple[tuple[str, int, str, str, str, str, str | tuple[str, ...],
     ),
     (
         "doc-studio-tour", 5, GROUPS[1], "Reading Overwatch Studio", "05 · Reading Overwatch Studio", "02 · Workflows",
-        "docs/STUDIO_TOUR.md", ["studio", "overwatch", "pacer", "caliper", "whiskers", "heatmap", "workspace", "themes"],
-        "Top bar controls, 5h/7d quota pacers, caliper share bars, range whiskers, workload tables, and Workspace gallery.",
+        "docs/STUDIO_TOUR.md", ["studio", "overwatch", "pacer", "caliper", "whiskers", "heatmap", "Efficiency Map", "Workload Over Time", "Daily Cost", "User Profile overlay", "Plot Types Guide", "plot-help", "0-100", "workspace", "themes"],
+        "Top bar controls, User Profile overlay, Plot Types Guide and plot-help popovers, 5h/7d quota pacers, 0-100 Efficiency Map, Workload Over Time, Daily Cost, caliper share bars, range whiskers, and Workspace gallery.",
     ),
     (
         "doc-architecture", 6, GROUPS[2], "System Architecture & Security", "06 · System Architecture & Security", "03 · Architecture",
@@ -102,8 +102,8 @@ _CHAPTER_SPECS: tuple[tuple[str, int, str, str, str, str, str | tuple[str, ...],
     ),
     (
         "doc-roadmap", 10, GROUPS[3], "Roadmap (5.6 & 6.x)", "10 · Roadmap (5.6 & 6.x)", "04 · Reference",
-        "docs/ROADMAP.md", ["Roadmap", "5.5", "5.6", "6.0", "6.1", "6.2", "Period Grid", "DPI Muting", "Density Bar Borders", "Provenance"],
-        "Product roadmap covering shipped Release 5.6.0 Unified Workload & Solo Trend Circles, Release 5.5.3, Release 5.5.2 Foldable Round-Trip Scaling, Resolution Restore & Release 5.5.0 Period Grid plus planned Release 6.0–6.2 Provenance & Federation milestones.",
+        "docs/ROADMAP.md", ["Roadmap", "5.5", "5.6", "6.0", "6.1", "6.2", "Efficiency Map", "Daily Cost", "User Profile overlay", "Passkey", "Period Grid", "DPI Muting", "Density Bar Borders", "Provenance"],
+        "Product roadmap covering shipped Release 5.6.1 True Token Efficiency (Uncached Equivalent), Release 5.6.0 Unified Workload, Efficiency Map, Daily Cost, User Profile overlay & Passkey re-prompt, Release 5.5.3, Release 5.5.2 Native Windows 11 Support & Price Book Bot Fix, Release 5.5.1 Foldable Round-Trip Scaling, Resolution Restore & Release 5.5.0 Period Grid plus planned Release 6.0–6.2 Provenance & Federation milestones.",
     ),
 )
 
