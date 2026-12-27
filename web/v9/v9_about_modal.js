@@ -12,7 +12,7 @@
   const getEl = (id) => (typeof document !== "undefined" && typeof document.getElementById === "function" ? document.getElementById(id) : null);
   const qsa = (node, sel) => (node && typeof node.querySelectorAll === "function" ? Array.from(node.querySelectorAll(sel)) : []);
   const getDrawer = () => getEl("v9ProfileDrawer");
-  const getAboutHost = () => { const d = getDrawer(); return d ? (d.querySelector?.('[data-drawer-panel="about"]') || d) : getEl("v9AboutDialog"); };
+  const getAboutHost = () => { const d = getDrawer(); return d ? (d.querySelector?.('[data-drawer-panel="updates"], [data-drawer-panel="about"]') || getEl("v9DrawerPanelAbout") || d) : getEl("v9AboutDialog"); };
   const getState = () => (V9.state = V9.state || {});
   const readStore = (k) => { try { return typeof localStorage !== "undefined" ? localStorage.getItem(k) : null; } catch (_) { return null; } };
   const clearNode = (el) => { if (!el) return; if (typeof el.replaceChildren === "function") el.replaceChildren(); else while (el.firstChild) el.removeChild(el.firstChild); };
@@ -338,7 +338,7 @@
     sumEls.forEach((el) => { el.textContent = sumText; });
     if (!bodyEl || typeof document === "undefined") return true;
     clearNode(bodyEl);
-    const strip = makeEl("div", "v9-health-strip"), rel = (ch.version && ch.version.status_label) || (b && b.version) || resolveReleaseInfo().installed_version || "5.5.2";
+    const strip = makeEl("div", "v9-health-strip"), rel = (ch.version && ch.version.status_label) || (b && b.version) || resolveReleaseInfo().installed_version || "5.6.0";
     [`Release: ${rel}`, `Praxis Symbols: ${(ch.polyglot_health && ch.polyglot_health.total_symbols) || 0}`, `Pinned Slots: ${rt.active_slots || 0} (${rt.pinned_calls || 0} pinned / ${rt.auto_resolved_calls || 0} auto)`, `3-2-1 Backup: ${bk.status_label || "-"} (${bk.age || "-"})`].forEach((t) => strip.appendChild(makeEl("span", "", t)));
     bodyEl.appendChild(strip);
     const watch = Array.isArray(mh.watchlist_and_exceptions) ? mh.watchlist_and_exceptions.slice(0, 12) : [];
@@ -403,10 +403,19 @@
 
   let wantRestoreFocus = true;
 
+  function resolveDrawerTarget(tab) {
+    const raw = String(tab || "").trim().toLowerCase(), d = getDrawer(), has = (p) => Boolean(d?.querySelector?.(`[data-drawer-panel="${p}"]`));
+    if (["support", "glossary", "issue"].includes(raw)) return (has("support") || !has("about")) ? (raw === "issue" && has("issue") && !has("support") ? "issue" : "support") : "about";
+    return (!raw || ["about", "updates", "health", "release", "changelog"].includes(raw)) ? ((has("updates") || !has("about")) ? "updates" : "about") : raw;
+  }
+
   function setAboutSubtab(tab) {
     const next = String(tab || "").trim().toLowerCase(), host = getAboutHost();
     if (!next) return "";
     if (typeof V9.ProfileDrawer?.setAboutSubtab === "function") V9.ProfileDrawer.setAboutSubtab(next);
+    if (!openingDrawer && typeof V9.ProfileDrawer?.openSection === "function" && ["about", "updates", "health", "release", "changelog", "support", "glossary", "issue"].includes(next)) {
+      openingDrawer = true; try { V9.ProfileDrawer.openSection(resolveDrawerTarget(next)); } finally { openingDrawer = false; }
+    }
     if (!host) return next;
     qsa(host, "[data-v9-about-tab], [data-about-tab], [data-subtab]").forEach((btn) => {
       const key = String(btn.getAttribute?.("data-v9-about-tab") || btn.getAttribute?.("data-about-tab") || btn.getAttribute?.("data-subtab") || "").toLowerCase(), sel = key === next;
@@ -414,17 +423,11 @@
       const ctrl = btn.getAttribute?.("aria-controls"), panel = ctrl ? getEl(ctrl) : null;
       if (panel) panel.hidden = !sel;
     });
-    qsa(host, "[data-v9-about-panel], [data-about-panel]").forEach((p) => {
-      p.hidden = String(p.getAttribute?.("data-v9-about-panel") || p.getAttribute?.("data-about-panel") || "").toLowerCase() !== next;
-    });
+    qsa(host, "[data-v9-about-panel], [data-about-panel]").forEach((p) => { p.hidden = String(p.getAttribute?.("data-v9-about-panel") || p.getAttribute?.("data-about-panel") || "").toLowerCase() !== next; });
     return next;
   }
 
-  function parseOpenArgs(arg1, arg2) {
-    if (typeof arg1 === "string") return { tab: arg1, trigger: arg2 || null };
-    if (arg1 && typeof arg1 === "object" && typeof arg1.focus !== "function") return { tab: typeof arg1.tab === "string" ? arg1.tab : "", trigger: arg1.triggerEl || arg2 || null };
-    return { tab: "", trigger: arg1 || arg2 || null };
-  }
+  const parseOpenArgs = (a1, a2) => typeof a1 === "string" ? { tab: a1, trigger: a2 || null } : (a1 && typeof a1 === "object" && typeof a1.focus !== "function" ? { tab: typeof a1.tab === "string" ? a1.tab : "", trigger: a1.triggerEl || a2 || null } : { tab: "", trigger: a1 || a2 || null });
 
   function closeDialog(restoreFocus) {
     if (typeof V9.ProfileDrawer?.close === "function" && (getDrawer() || !getEl("v9AboutDialog"))) { V9.ProfileDrawer.close(restoreFocus); return; }
@@ -439,12 +442,14 @@
     if (!drawer && !legacyDlg && typeof V9.ProfileDrawer?.openSection !== "function") return;
     bindEvents(); wantRestoreFocus = true;
     triggerRef = (trigger && typeof trigger.focus === "function" ? trigger : null) || getEl("v9ProfileBtn") || getEl("v9AboutBtn") || null;
-    render(resolveReleaseInfo()); if (tab) setAboutSubtab(tab);
+    const sec = resolveDrawerTarget(tab || "updates");
+    render(resolveReleaseInfo());
     if ((drawer || !legacyDlg) && typeof V9.ProfileDrawer?.openSection === "function") {
-      if (!openingDrawer) { openingDrawer = true; try { V9.ProfileDrawer.openSection("about", { tab: tab || undefined, triggerEl: triggerRef }); } finally { openingDrawer = false; } }
+      if (!openingDrawer) { openingDrawer = true; try { if (tab) setAboutSubtab(tab); V9.ProfileDrawer.openSection(sec, { tab: sec, triggerEl: triggerRef }); } finally { openingDrawer = false; } }
     } else {
+      if (tab) setAboutSubtab(tab);
       const dlg = drawer || legacyDlg;
-      if (drawer) qsa(drawer, "[data-drawer-panel]").forEach((p) => { p.hidden = p.getAttribute?.("data-drawer-panel") !== "about"; });
+      if (drawer) qsa(drawer, "[data-drawer-panel]").forEach((p) => { p.hidden = p.getAttribute?.("data-drawer-panel") !== sec; });
       if (dlg && !dlg.open) { if (typeof dlg.showModal === "function") dlg.showModal(); else { dlg.open = true; dlg.setAttribute?.("open", ""); } }
       qsa(host || dlg, 'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')[0]?.focus?.();
     }
@@ -452,10 +457,7 @@
     if (!st.demoMode && (!st.releaseInfo || !st.releaseInfo.release_notes || st.releaseInfo.notes_truncated || st.releaseInfo._fromBootSummary)) refreshReleaseMetadata(false);
   }
 
-  function bindOnce(el, evt, handler) {
-    if (!el || typeof el !== "object" || boundEls.has(el)) return;
-    boundEls.add(el); el.addEventListener?.(evt, handler);
-  }
+  function bindOnce(el, evt, handler) { if (!el || typeof el !== "object" || boundEls.has(el)) return; boundEls.add(el); el.addEventListener?.(evt, handler); }
 
   function bindLegacyDialogChrome(dlg) {
     if (!dlg || boundEls.has(dlg)) return;
@@ -482,7 +484,7 @@
     bindOnce(getEl("v9AboutRefreshBtn"), "click", handleRefresh);
     bindOnce(getEl("v9AboutCopyCmdBtn"), "click", handleCopyCmd);
     qsa(host, "[data-v9-about-tab], [data-about-tab], [data-subtab]").forEach((b) => bindOnce(b, "click", () => setAboutSubtab(b.getAttribute?.("data-v9-about-tab") || b.getAttribute?.("data-about-tab") || b.getAttribute?.("data-subtab") || "")));
-    if (drawer) { qsa(host, "[data-v9-close-about]").forEach((b) => bindOnce(b, "click", () => closeDialog(true))); return; }
+    if (drawer) { qsa(drawer, "[data-v9-close-about]").forEach((b) => bindOnce(b, "click", () => closeDialog(true))); return; }
     if (!legacyDlg) return;
     [getEl("v9AboutCloseBtn"), ...qsa(legacyDlg, "[data-v9-close-about], [data-close-dialog]")].forEach((b) => bindOnce(b, "click", () => closeDialog(true)));
     bindLegacyDialogChrome(legacyDlg);

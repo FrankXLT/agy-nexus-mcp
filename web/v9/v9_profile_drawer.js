@@ -7,9 +7,10 @@
   const V9 = root.AgyV9;
   if (!root.V9) root.V9 = V9;
 
-  const DRAWER_SECTIONS = ["profile", "settings", "about", "newsfeed", "issue"];
-  const SETTINGS_SUBTABS = new Set(["appearance", "security", "notifications", "budget", "quota"]);
-  const SECTION_ALIASES = { health: "about", release: "about", changelog: "about", appearance: "settings", security: "settings", notifications: "settings", budget: "settings", quota: "settings" };
+  const DRAWER_SECTIONS = ["profile", "leases", "appearance", "security", "budget", "notifications", "updates", "newsfeed", "support"];
+  const SETTINGS_SUBTABS = new Set(["appearance", "security", "budget", "quota", "notifications", "timeouts", "pricing", "alerts"]);
+  const SECTION_ALIASES = { settings: "appearance", about: "updates", health: "updates", release: "updates", changelog: "updates", issue: "support", glossary: "support", account: "profile", passkeys: "profile", "active-leases": "leases", active_leases: "leases", timeouts: "security", pricing: "budget", quota: "budget", alerts: "notifications", news: "newsfeed", pulse: "newsfeed" };
+  const LEGACY_ALIASES = { appearance: "settings", security: "settings", budget: "settings", quota: "settings", notifications: "settings", timeouts: "settings", pricing: "settings", alerts: "settings", updates: "about", health: "about", release: "about", changelog: "about", support: "issue", glossary: "issue", leases: "profile" };
   const ESC_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
   const boundEvts = new WeakMap();
   let activeSection = "profile", triggerRef = null, wantRestoreFocus = true, pointerDownInside = false;
@@ -47,8 +48,11 @@
     const tabs = qsa(dlg, "[data-drawer-tab]").map((t) => String(t.getAttribute?.("data-drawer-tab") || "").trim().toLowerCase()).filter(Boolean);
     const avail = panels.length ? panels : (tabs.length ? tabs : DRAWER_SECTIONS);
     if (avail.includes(raw)) return raw;
-    const alias = SECTION_ALIASES[raw];
+    const viaHelper = typeof V9.OverlayHelpers?.resolveSectionId === "function" ? V9.OverlayHelpers.resolveSectionId(raw) : "";
+    const alias = (viaHelper && avail.includes(viaHelper)) ? viaHelper : SECTION_ALIASES[raw];
     if (alias && avail.includes(alias)) return alias;
+    const legacy = LEGACY_ALIASES[raw];
+    if (legacy && avail.includes(legacy)) return legacy;
     return avail.includes("profile") ? "profile" : (avail[0] || "profile");
   }
 
@@ -68,11 +72,7 @@
       pillEl.textContent = hasUpdate ? "Update Ready" : (ready ? "GitHub Ready" : "Standby");
       pillEl.setAttribute?.("data-state", hasUpdate ? "warn" : (ready ? "nominal" : "muted"));
     }
-    if (typeof V9.GitHubAuth?.syncUI === "function") {
-      try { V9.GitHubAuth.syncUI(); } catch (_err) {}
-    }
-    renderNewsfeedCard();
-    renderIssueCard();
+    try { V9.GitHubAuth?.syncUI?.(); } catch (_err) {}
   }
 
   function scrollTabIntoView(btn) {
@@ -84,9 +84,22 @@
     else if (right > host.scrollLeft + host.clientWidth) host.scrollLeft = Math.max(0, right - host.clientWidth);
   }
 
+  function runSectionHooks(next, opts) {
+    const safe = (fn) => { try { fn?.(); } catch (_err) {} };
+    if (next === "profile") { syncProfileHeader(); safe(() => V9.Passkeys?.syncSettingsSection?.()); }
+    else if (next === "leases") safe(() => V9.Passkeys?.syncSettingsSection?.());
+    else if (next === "appearance" || next === "budget") safe(() => { V9.Settings?.bindEvents?.(); V9.Settings?.syncUI?.(); });
+    else if (next === "security") safe(() => { V9.Settings?.bindEvents?.(); V9.Passkeys?.syncSettingsSection?.(); });
+    else if (next === "notifications") safe(() => { V9.Notifications?.syncSettingsSection?.(); V9.OverlayHelpers?.renderAutoDismissCard?.(getEl("v9NotificationsAutoDismissMount")); });
+    else if (next === "updates" || next === "about") { safe(() => { V9.AboutModal?.render?.(); if (next === "updates") { V9.Settings?.bindEvents?.(); V9.Settings?.syncUI?.(); } }); if (V9.state?.bundle) renderHealthDrawer(V9.state.bundle); }
+    else if (next === "newsfeed") renderNewsfeedCard();
+    else if (next === "support" || next === "issue") { renderIssueCard(); if (next === "support") safe(() => V9.AboutModal?.render?.()); }
+    else if (next === "settings") { safe(() => { V9.Settings?.bindEvents?.(); V9.Settings?.syncUI?.(); }); if (opts?.tab && typeof V9.Settings?.setActiveTab === "function") safe(() => V9.Settings.setActiveTab(opts.tab)); }
+  }
+
   function switchSection(sectionName, opts) {
     const dlg = getDrawer();
-    const prevSection = activeSection, next = resolveSection(sectionName, dlg);
+    const prevSection = activeSection, next = resolveSection(opts?.tab ? opts.tab : sectionName, dlg);
     activeSection = next;
     if (dlg) {
       if (prevSection && prevSection !== next) { const body = dlg.querySelector?.(".v9-drawer-body"); if (body) body.scrollTop = 0; }
@@ -95,7 +108,8 @@
         btn.setAttribute?.("aria-selected", isSel ? "true" : "false");
         btn.setAttribute?.("tabindex", isSel ? "0" : "-1");
         btn.classList?.toggle?.("is-active", isSel);
-        if (isSel) { scrollTabIntoView(btn); if (opts?.focusTab) btn.focus?.(); }
+        if (isSel) { btn.setAttribute?.("aria-current", "page"); scrollTabIntoView(btn); if (opts?.focusTab) btn.focus?.(); }
+        else btn.removeAttribute?.("aria-current");
       });
       qsa(dlg, "[data-drawer-panel]").forEach((panel) => {
         const isMatch = String(panel.getAttribute?.("data-drawer-panel") || "").trim().toLowerCase() === next;
@@ -104,20 +118,10 @@
         else panel.setAttribute?.("hidden", "");
       });
     }
-    if (next === "profile") syncProfileHeader();
-    else if (next === "settings") {
-      try { V9.Settings?.bindEvents?.(); V9.Settings?.syncUI?.(); } catch (_err) {}
-      if (opts?.tab && typeof V9.Settings?.setActiveTab === "function") {
-        try { V9.Settings.setActiveTab(opts.tab); } catch (_err) {}
-      }
-    } else if (next === "about") {
-      try { V9.AboutModal?.render?.(); } catch (_err) {}
-      if (V9.state?.bundle) renderHealthDrawer(V9.state.bundle);
-    } else if (next === "newsfeed") {
-      renderNewsfeedCard();
-    } else if (next === "issue") {
-      renderIssueCard();
-    }
+    if (next !== "leases") { try { V9.Passkeys?.stopLeaseTicker?.(); } catch (_err) {} }
+    const picker = getEl("v9OverlaySectionPicker");
+    if (picker) { if (typeof V9.OverlayHelpers?.syncPicker === "function") V9.OverlayHelpers.syncPicker(picker, next); else picker.value = next; }
+    runSectionHooks(next, opts);
     return next;
   }
 
@@ -221,7 +225,7 @@
     const mh = ch.modular_hygiene || data.modular_hygiene || data || {};
     const ph = ch.polyglot_health || data.polyglot_health || {};
     const rt = data.routing_telemetry || data.routing || {}, bk = data.backup_321 || data.backup || {};
-    const verText = asciiClean(ch.version?.status_label || ch.version?.installed || data.version || V9.state?.releaseInfo?.installed_version || "5.5.2", "5.5.2");
+    const verText = asciiClean(ch.version?.status_label || ch.version?.installed || data.version || V9.state?.releaseInfo?.installed_version || "5.6.0", "5.6.0");
     const sumText = `${Number(mh.compliant_500 ?? 0)}/${Number(mh.total_modules ?? 0)} <=500L | ${Number(mh.violations_over_650 ?? 0)} >650L | Slots ${Number(rt.active_slots ?? 0)} | Backup ${asciiClean(bk.short_sha || bk.status_label || "--", "--")}`;
     sumEls.forEach((el) => { el.textContent = sumText; });
     if (bodyEl) bodyEl.innerHTML = buildHealthMetricsHtml(mh, ph, rt, bk, verText) + buildWatchlistHtml(mh.watchlist_and_exceptions);
@@ -270,8 +274,8 @@
     const fromAbout = typeof V9.AboutModal?.resolveReleaseInfo === "function" ? V9.AboutModal.resolveReleaseInfo() : null;
     const rel = st.releaseInfo || st.bundle?.version_info || fromAbout || {};
     const ch = st.bundle?.code_health || {};
-    const verRaw = st.releaseInfo?.installed_version || st.bundle?.version_info?.installed_version || ch.version?.installed || st.bundle?.version || (fromAbout?.installed_version !== "5.0.0" ? fromAbout?.installed_version : "") || st.version || "5.5.2";
-    const ver = asciiClean(String(verRaw).replace(/^v/i, ""), "5.5.2");
+    const verRaw = st.releaseInfo?.installed_version || st.bundle?.version_info?.installed_version || ch.version?.installed || st.bundle?.version || (fromAbout?.installed_version !== "5.0.0" ? fromAbout?.installed_version : "") || st.version || "5.6.0";
+    const ver = asciiClean(String(verRaw).replace(/^v/i, ""), "5.6.0");
     const src = String(rel.source || rel.notes_source || (st.demoMode ? "demo" : "local_changelog")).toLowerCase();
     const srcLabel = src.includes("github") ? "GitHub Release" : (src.includes("demo") ? "Demo Snapshot" : "Local CHANGELOG");
     const rawNotes = String(rel.release_notes || rel.notes || fromAbout?.notes || "").trim();
@@ -292,13 +296,17 @@
     const catVer = asciiClean(sync?.local_version || sync?.diff?.updated_at || "bundled", "bundled");
     const catStatus = sync ? (effRev < upRev ? `Update available (rev ${effRev} -> ${upRev})` : `Synced (rev ${effRev})`) : "Bundled baseline (rev 1)";
     const catLine = Array.isArray(sync?.diff?.summary_lines) && sync.diff.summary_lines.length ? asciiClean(sync.diff.summary_lines[0], `Price Book ${catVer}`) : `Price Book ${catVer}`;
-    const itemsHtml = rel.highlights.map((line) => asciiClean(line, "")).filter(Boolean).map((line) => `<li>${fmtMd(line)}</li>`).join("");
+    const cleanLines = rel.highlights.map((line) => asciiClean(line, "")).filter(Boolean);
+    const split = typeof V9.OverlayHelpers?.splitProseAndTechnical === "function" ? V9.OverlayHelpers.splitProseAndTechnical(cleanLines) : { prose: cleanLines, technical: [] };
+    const itemsHtml = split.prose.map((line) => `<li>${fmtMd(line)}</li>`).join("");
+    const techHtml = split.technical.length && typeof V9.OverlayHelpers?.buildTechDetailsHtml === "function" ? V9.OverlayHelpers.buildTechDetailsHtml(split.technical) : "";
     const badgeState = rel.updateReady ? "warn" : "nominal", badgeText = rel.updateReady ? "Update Ready" : "Current";
     const html = '<div class="v9-drawer-feed-list">'
       + '<article class="v9-drawer-feed-card">'
       + `<div class="v9-drawer-card-head"><h3>Release Highlights <span class="v9-mono-num">v${esc(rel.ver)}</span></h3><span class="va-pill" data-variant="status" data-state="${badgeState}">${esc(badgeText)}</span></div>`
       + `<p class="v9-drawer-card-meta">Source: ${esc(rel.srcLabel)}</p>`
-      + `<ul class="v9-drawer-card-list">${itemsHtml}</ul>`
+      + (itemsHtml ? `<ul class="v9-drawer-card-list">${itemsHtml}</ul>` : "")
+      + techHtml
       + '</article>'
       + '<article class="v9-drawer-feed-card">'
       + '<div class="v9-drawer-card-head"><h3>Price Book Catalog</h3><span class="va-pill" data-variant="status" data-state="nominal">Active</span></div>'
@@ -344,9 +352,7 @@
   }
 
   function renderIssueCard() {
-    if (typeof V9.IssueTracker?.renderIssueHub === "function") {
-      try { return V9.IssueTracker.renderIssueHub(); } catch (_err) {}
-    }
+    if (typeof V9.IssueTracker?.renderIssueHub === "function") { try { return V9.IssueTracker.renderIssueHub(); } catch (_err) {} }
     const diag = buildIssueDiagnostics(), ver = getReleaseSnapshot().ver;
     const rowsHtml = diag.fields.map(([k, v]) => `<div class="v9-diag-row"><dt>${esc(k)}</dt><dd class="v9-mono-num" data-diag-key="${esc(k.toLowerCase().replace(/[^a-z0-9]+/g, "-"))}">${esc(v)}</dd></div>`).join("");
     const titleParam = encodeURIComponent(`[${diag.fields[0][1]}] Issue Report`);
@@ -434,7 +440,7 @@
 
   function handleTablistKeydown(dlg, ev) {
     const key = ev?.key;
-    if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(key)) return;
+    if (!["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home", "End"].includes(key)) return;
     const tabs = qsa(dlg, "[data-drawer-tab]");
     if (!tabs.length) return;
     ev.preventDefault?.();
@@ -442,7 +448,7 @@
     let idx = tabs.indexOf(ev.target);
     if (idx < 0 && active) idx = tabs.indexOf(active);
     if (idx < 0) idx = Math.max(0, tabs.findIndex((t) => String(t.getAttribute?.("data-drawer-tab") || "").toLowerCase() === activeSection));
-    const nextIdx = key === "ArrowRight" ? (idx + 1) % tabs.length : key === "ArrowLeft" ? (idx - 1 + tabs.length) % tabs.length : (key === "Home" ? 0 : tabs.length - 1);
+    const nextIdx = (key === "ArrowRight" || key === "ArrowDown") ? (idx + 1) % tabs.length : ((key === "ArrowLeft" || key === "ArrowUp") ? (idx - 1 + tabs.length) % tabs.length : (key === "Home" ? 0 : tabs.length - 1));
     const nextSection = tabs[nextIdx]?.getAttribute?.("data-drawer-tab");
     if (nextSection) switchSection(nextSection, { focusTab: true });
   }
@@ -462,8 +468,11 @@
     bindOnce(dlg, "keydown", (ev) => handleDrawerKeydown(dlg, ev));
     const tabs = qsa(dlg, "[data-drawer-tab]");
     tabs.forEach((btn) => bindOnce(btn, "click", () => switchSection(btn.getAttribute?.("data-drawer-tab"))));
-    const navHost = tabs[0]?.closest?.('[role="tablist"]') || tabs[0]?.parentElement || null;
-    if (navHost && navHost.id !== "v9SettingsTablist") bindOnce(navHost, "keydown", (ev) => handleTablistKeydown(dlg, ev));
+    const navEl = getEl("v9DrawerNavTabs"), navHost = tabs[0]?.closest?.('[role="tablist"]') || tabs[0]?.parentElement || null;
+    if (navEl) bindOnce(navEl, "keydown", (ev) => handleTablistKeydown(dlg, ev));
+    if (navHost && navHost !== navEl && navHost.id !== "v9SettingsTablist") bindOnce(navHost, "keydown", (ev) => handleTablistKeydown(dlg, ev));
+    const picker = getEl("v9OverlaySectionPicker");
+    if (picker) bindOnce(picker, "change", (ev) => switchSection(ev?.target?.value || picker.value));
     bindOnce(getEl("v9SettingsPriceBookBtn"), "click", handlePriceBookClick);
     bindOnce(getEl("v9LockBtn"), "click", () => { handleLockClick(); });
     if (typeof document !== "undefined") bindOnce(document, "keydown", (ev) => { if (ev?.key === "Escape" && isOpen() && !hasHigherOpenDialog(dlg)) { ev.preventDefault?.(); close(true); } });

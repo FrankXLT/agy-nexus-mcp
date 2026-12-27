@@ -1,0 +1,398 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* AGY-Nexus /web/v9 -- Spacious Three-Group Centered Overlay Shell, Rail, Mobile Picker & Quiet Controls */
+
+@layer views {
+  /* 1. Overlay Tokens & 4-Theme Surface Parity */
+  :root,
+  [data-theme="white"] {
+    --v9-ov-radius: var(--v9-ctrl-radius, var(--radius-sm, 6px));
+    --v9-ov-inner-radius: max(0px, calc(var(--v9-ov-radius) - 2px));
+    --v9-ov-pane-radius: var(--pane-radius, var(--radius-card, 8px));
+    --v9-ov-rail-bg: var(--v9-drawer-surface, var(--bg-panel, var(--v9-drawer-subtle, #F1F5F9)));
+    --v9-ov-backdrop: rgba(9, 13, 20, 0.56);
+    --v9-ov-shadow: 0 24px 64px rgba(15, 23, 42, 0.24), 0 2px 8px rgba(15, 23, 42, 0.08);
+  }
+  [data-theme="paper"] {
+    --v9-ov-rail-bg: var(--v9-drawer-surface, var(--bg-panel, var(--v9-canvas, #EDE9DF)));
+    --v9-ov-backdrop: rgba(28, 25, 23, 0.52);
+    --v9-ov-shadow: 0 24px 64px rgba(28, 25, 23, 0.22), 0 2px 8px rgba(28, 25, 23, 0.08);
+  }
+  [data-theme="dark-paper"] {
+    --v9-ov-rail-bg: var(--v9-drawer-surface, var(--bg-panel, var(--v9-canvas, #161513)));
+    --v9-ov-backdrop: rgba(9, 10, 12, 0.68);
+    --v9-ov-shadow: 0 28px 72px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  }
+  [data-theme="dark"] {
+    --v9-ov-rail-bg: var(--v9-drawer-surface, var(--bg-panel, var(--v9-canvas, #090D16)));
+    --v9-ov-backdrop: rgba(9, 13, 20, 0.56);
+    --v9-ov-shadow: 0 28px 72px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(148, 163, 184, 0.08);
+  }
+  [data-theme="hc-light"] {
+    --v9-ov-rail-bg: var(--v9-drawer-subtle, #E2E8F0);
+    --v9-ov-backdrop: rgba(0, 0, 0, 0.72);
+    --v9-ov-shadow: 0 10px 0 #000000;
+  }
+  [data-theme="hc-dark"] {
+    --v9-ov-rail-bg: var(--v9-drawer-subtle, #111827);
+    --v9-ov-backdrop: rgba(0, 0, 0, 0.84);
+    --v9-ov-shadow: 0 10px 0 #FFFFFF;
+  }
+  [data-corners="sharp"] dialog#v9ProfileDrawer {
+    --v9-ov-radius: 0px; --v9-ov-inner-radius: 0px; --v9-ov-pane-radius: 0px;
+  }
+  [data-corners="subtle"] dialog#v9ProfileDrawer {
+    --v9-ov-radius: var(--v9-ctrl-radius, var(--radius-sm, 6px));
+    --v9-ov-inner-radius: max(0px, calc(var(--v9-ov-radius) - 2px));
+    --v9-ov-pane-radius: var(--pane-radius, var(--radius-card, 8px));
+  }
+  [data-corners="rounded"] dialog#v9ProfileDrawer {
+    --v9-ov-radius: var(--v9-ctrl-radius, var(--radius-sm, 8px));
+    --v9-ov-inner-radius: max(0px, calc(var(--v9-ov-radius) - 2px));
+    --v9-ov-pane-radius: var(--pane-radius, var(--radius-card, 12px));
+  }
+
+  /* 2. Centered Modal Dialog Shell (>= 780px) -- No Unconditional display */
+  dialog#v9ProfileDrawer {
+    position: fixed; inset: 0; margin: auto; padding: 0;
+    inline-size: min(88vw, 1040px); block-size: min(86dvh, 780px);
+    max-inline-size: min(88dvw, 1040px); max-block-size: calc(100dvh - 32px);
+    border: 1px solid var(--v9-drawer-border, var(--border-subtle));
+    border-radius: var(--v9-ov-pane-radius);
+    background: var(--v9-drawer-bg, var(--bg-surface));
+    color: var(--v9-drawer-ink, var(--text-primary));
+    box-shadow: var(--v9-ov-shadow); overflow: hidden;
+    opacity: 0; transform: scale(0.985) translateY(8px);
+    transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), overlay 0.2s allow-discrete, display 0.2s allow-discrete;
+  }
+  :root:is([data-corners="subtle"], [data-corners="rounded"]) dialog#v9ProfileDrawer {
+    border-radius: var(--v9-ov-pane-radius); overflow: hidden;
+  }
+  dialog#v9ProfileDrawer[open] {
+    display: grid;
+    grid-template-columns: 216px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: "hdr hdr" "rail body" "foot body";
+    transform: none; opacity: 1;
+  }
+  @starting-style { dialog#v9ProfileDrawer[open] { opacity: 0; transform: scale(0.985) translateY(8px); } }
+  dialog#v9ProfileDrawer:modal { overscroll-behavior: contain; }
+  dialog#v9ProfileDrawer::backdrop {
+    background: var(--v9-ov-backdrop); backdrop-filter: blur(3px);
+    overflow: hidden; overscroll-behavior: contain;
+  }
+  dialog#v9ProfileDrawer.is-capture-tuck,
+  dialog#v9ProfileDrawer[open].is-capture-tuck,
+  html.v9-markup-tuck dialog#v9ProfileDrawer {
+    opacity: 0; pointer-events: none; visibility: hidden; transform: translateY(12px) scale(0.98);
+  }
+  dialog#v9ProfileDrawer.is-capture-tuck::backdrop,
+  html.v9-markup-tuck dialog#v9ProfileDrawer::backdrop {
+    opacity: 0; background: transparent; backdrop-filter: none; pointer-events: none;
+  }
+
+  /* 3. Grid Areas: Header, Left Rail, Shell Wrapper, Content & Footer */
+  dialog#v9ProfileDrawer > .v9-profile-header,
+  dialog#v9ProfileDrawer .v9-profile-drawer-header {
+    grid-area: hdr; position: static; min-inline-size: 0; padding: 12px 18px;
+    background: var(--v9-drawer-elevated, var(--bg-surface));
+    border-block-end: 1px solid var(--v9-drawer-border, var(--border-subtle));
+  }
+  dialog#v9ProfileDrawer .v9-overlay-shell {
+    display: grid; grid-template-columns: 216px minmax(0, 1fr);
+    min-block-size: 0; block-size: 100%; overflow: hidden;
+  }
+  dialog#v9ProfileDrawer .v9-overlay-rail-wrap {
+    display: flex; flex-direction: column; min-block-size: 0; min-inline-size: 0;
+    background: var(--v9-ov-rail-bg); overflow: hidden;
+    border-inline-end: 1px solid var(--v9-drawer-border, var(--border-subtle));
+  }
+  dialog#v9ProfileDrawer :is(#v9DrawerNavTabs, .v9-overlay-rail) {
+    grid-area: rail; position: relative; z-index: 2; display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 2px;
+    min-block-size: 0; min-inline-size: 0; block-size: auto; padding: 14px 10px; scroll-padding: 8px;
+    overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scroll-snap-type: none;
+    background: var(--v9-ov-rail-bg); border-block-end: 0;
+    border-inline-end: 1px solid var(--v9-drawer-border, var(--border-subtle));
+  }
+  dialog#v9ProfileDrawer .v9-overlay-rail-wrap > :is(#v9DrawerNavTabs, .v9-overlay-rail) {
+    flex: 1 1 auto; border-inline-end: 0;
+  }
+  dialog#v9ProfileDrawer .v9-rail-group { display: flex; flex-direction: column; gap: 2px; min-inline-size: 0; }
+  dialog#v9ProfileDrawer .v9-rail-group + .v9-rail-group { margin-block-start: 14px; }
+  dialog#v9ProfileDrawer .v9-rail-group-label {
+    margin: 0; padding: 0 8px 4px; font-family: var(--font-sans); font-size: 0.6875rem; font-weight: 700;
+    line-height: 1.25; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--v9-drawer-muted, var(--text-muted)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  dialog#v9ProfileDrawer :is(#v9DrawerNavTabs, .v9-overlay-rail) :is(.v9-rail-item, .v9-drawer-tab, [data-drawer-tab]) {
+    position: relative; flex: 0 0 auto; display: flex; align-items: center; justify-content: flex-start; gap: 8px;
+    inline-size: 100%; min-inline-size: 0; min-block-size: 30px; block-size: 30px; padding: 0 10px;
+    border: 1px solid transparent; border-radius: var(--v9-ov-radius); background: transparent;
+    color: var(--v9-drawer-secondary, var(--text-muted)); font-family: var(--font-sans);
+    font-size: var(--ts-xs, 12px); font-weight: 500; line-height: 1.2; text-align: start;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  }
+  dialog#v9ProfileDrawer :is(#v9DrawerNavTabs, .v9-overlay-rail) :is(.v9-rail-item, .v9-drawer-tab, [data-drawer-tab]):hover {
+    background: color-mix(in oklab, var(--v9-drawer-ink, var(--text-primary)) 6%, transparent);
+    color: var(--v9-drawer-ink, var(--text-primary));
+  }
+  dialog#v9ProfileDrawer :is(#v9DrawerNavTabs, .v9-overlay-rail) :is(.v9-rail-item, .v9-drawer-tab, [data-drawer-tab]):focus-visible {
+    outline: 2px solid var(--v9-drawer-accent, var(--accent-primary)); outline-offset: -2px;
+  }
+  dialog#v9ProfileDrawer :is(#v9DrawerNavTabs, .v9-overlay-rail) :is(.v9-rail-item, .v9-drawer-tab, [data-drawer-tab]):is([aria-selected="true"], .is-active) {
+    background: color-mix(in oklab, var(--v9-drawer-accent, var(--accent-primary)) 11%, transparent);
+    color: var(--v9-drawer-ink, var(--text-primary)); font-weight: 600;
+  }
+  dialog#v9ProfileDrawer :is(#v9DrawerNavTabs, .v9-overlay-rail) :is(.v9-rail-item, .v9-drawer-tab, [data-drawer-tab]):is([aria-selected="true"], .is-active)::before {
+    content: ""; position: absolute; inset-block: 5px; inset-inline-start: 0; inline-size: 2px;
+    border-radius: 1px; background: var(--v9-drawer-accent, var(--accent-primary)); pointer-events: none;
+  }
+  dialog#v9ProfileDrawer :is(#v9DrawerNavTabs, .v9-overlay-rail) :is(.v9-rail-item, .v9-drawer-tab, [data-drawer-tab]):is([aria-selected="true"], .is-active)::after {
+    content: none; display: none;
+  }
+  dialog#v9ProfileDrawer .v9-overlay-rail-footer,
+  dialog#v9ProfileDrawer .v9-profile-footer,
+  dialog#v9ProfileDrawer .v9-profile-drawer-footer {
+    grid-area: foot; position: static; margin-block-start: 0;
+    display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; gap: 8px;
+    min-inline-size: 0; padding: 10px 12px; background: var(--v9-ov-rail-bg);
+    border-block-start: 1px solid var(--v9-drawer-border, var(--border-subtle));
+    border-inline-end: 1px solid var(--v9-drawer-border, var(--border-subtle));
+  }
+  dialog#v9ProfileDrawer .v9-overlay-rail-footer { flex-shrink: 0; border-inline-end: 0; }
+  dialog#v9ProfileDrawer .v9-profile-footer:has(> #v9LockBtn.hidden:only-child) { padding: 0; border-block-start: 0; }
+  dialog#v9ProfileDrawer :is(.v9-overlay-rail-footer, .v9-profile-footer, .v9-profile-drawer-footer) #v9LockBtn {
+    inline-size: auto; min-block-size: 28px; block-size: 28px; max-block-size: 28px;
+    padding: 0 10px; border-radius: var(--v9-ov-radius);
+  }
+  dialog#v9ProfileDrawer .v9-overlay-mobile-picker { display: none; grid-area: picker; min-inline-size: 0; }
+
+  /* 4. Content Pane & Section Headings */
+  dialog#v9ProfileDrawer :is(.v9-drawer-body, .v9-profile-drawer-body) {
+    grid-area: body; min-block-size: 0; min-inline-size: 0; padding: 18px 24px; gap: 14px;
+    overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable;
+    background: var(--v9-drawer-bg, var(--bg-surface));
+  }
+  dialog#v9ProfileDrawer [data-drawer-panel] { gap: 14px; max-inline-size: 740px; inline-size: 100%; }
+  dialog#v9ProfileDrawer .v9-overlay-section-head {
+    display: flex; flex-direction: column; gap: 3px; padding-block-end: 10px; min-inline-size: 0;
+    border-block-end: 1px solid var(--v9-drawer-border, var(--border-subtle));
+  }
+  dialog#v9ProfileDrawer .v9-overlay-section-head :is(h3, .v9-overlay-section-title) {
+    margin: 0; font-size: var(--ts-base, 0.9375rem); font-weight: 700; line-height: 1.3;
+    color: var(--v9-drawer-ink, var(--text-primary));
+  }
+  dialog#v9ProfileDrawer .v9-overlay-section-head :is(p, .v9-overlay-section-desc) {
+    margin: 0; font-size: var(--ts-xs, 12px); line-height: 1.45; color: var(--v9-drawer-muted, var(--text-muted));
+  }
+
+  /* 5. Unified 28px-30px Quiet Controls (No 999px Pills Inside Overlay) */
+  dialog#v9ProfileDrawer :is(
+    #v9GhHeaderSignInBtn, .v9-gh-signin-pill, .v9-gh-btn, .v9-gh-btn--signin,
+    .v9-btn-primary, .v9-card-action-btn, .v9-nav-btn, .v9-pk-btn, .v9-lease-btn,
+    .v9-issue-subnav, .v9-issue-tab, .v9-capture-mode-bar button, .v9-input, .v9-select
+  ) {
+    border-radius: var(--v9-ov-radius); block-size: 28px; min-block-size: 28px;
+    max-block-size: 30px; height: 28px; min-height: 28px;
+  }
+  dialog#v9ProfileDrawer :is(.v9-about-link-btn, .v9-about-contrib-chip) {
+    border-radius: var(--v9-ov-radius); block-size: auto; min-block-size: 28px; padding-block: 4px;
+  }
+  dialog#v9ProfileDrawer :is(.v9-approval-pill, .v9-issue-subnav :is(button, .v9-caret-seg-btn, .v9-issue-subtab)) {
+    border-radius: var(--v9-ov-inner-radius); block-size: 24px; min-block-size: 24px;
+    max-block-size: 24px; height: 24px; min-height: 24px;
+  }
+  dialog#v9ProfileDrawer :is(.v9-update-badge, .v9-version-chip, .v9-pk-badge, .v9-notif-pill, .v9-profile-readiness) {
+    border-radius: var(--v9-ov-radius);
+  }
+  dialog#v9ProfileDrawer #v9GhHeaderSignInBtn { inline-size: auto; width: auto; padding-inline: 10px; }
+  dialog#v9ProfileDrawer .v9-gh-btn--signin {
+    inline-size: auto; width: auto; min-inline-size: 160px; max-inline-size: 100%; padding-inline: 12px;
+  }
+
+  /* 6. Lease Filter Bar & Collapsible Tech Details */
+  dialog#v9ProfileDrawer :is(#v9LeaseSubsection, .v9-pk-subsection) > * { flex: 0 0 auto; }
+  dialog#v9ProfileDrawer .v9-lease-filter-bar {
+    display: grid; grid-template-columns: minmax(110px, 1fr) auto; align-items: center;
+    gap: 8px; min-inline-size: 0; inline-size: 100%; flex: 0 0 auto;
+  }
+  dialog#v9ProfileDrawer .v9-lease-search-input {
+    inline-size: 100%; min-inline-size: 0; padding-inline: 9px;
+    font-family: var(--font-sans); font-size: var(--ts-xs, 12px);
+  }
+  dialog#v9ProfileDrawer .v9-lease-filter-group {
+    box-sizing: border-box; display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 2px; padding: 2px;
+    block-size: 30px; min-block-size: 30px; flex: 0 0 auto; max-inline-size: 100%; overflow-x: auto; overflow-y: hidden;
+    border: 1px solid var(--v9-drawer-border, var(--border-subtle)); border-radius: var(--v9-ov-radius);
+    background: var(--v9-drawer-subtle, var(--bg-canvas));
+  }
+  dialog#v9ProfileDrawer .v9-lease-filter-btn {
+    display: inline-flex; align-items: center; gap: 4px; block-size: 24px; min-block-size: 24px; padding: 0 7px;
+    border: 1px solid transparent; border-radius: var(--v9-ov-inner-radius); background: transparent;
+    color: var(--v9-drawer-muted, var(--text-muted)); font-family: var(--font-sans);
+    font-size: var(--ts-xs, 12px); font-weight: 500; white-space: nowrap; cursor: pointer;
+  }
+  dialog#v9ProfileDrawer .v9-lease-filter-btn:hover { color: var(--v9-drawer-ink, var(--text-primary)); }
+  dialog#v9ProfileDrawer .v9-lease-filter-btn:focus-visible {
+    outline: 2px solid var(--v9-drawer-accent, var(--accent-primary)); outline-offset: -2px;
+  }
+  dialog#v9ProfileDrawer .v9-lease-filter-btn:is([aria-pressed="true"], .is-active) {
+    background: var(--v9-drawer-bg, var(--bg-surface)); font-weight: 600;
+    border-color: var(--v9-drawer-border-strong, var(--border-subtle)); color: var(--v9-drawer-ink, var(--text-primary));
+  }
+  dialog#v9ProfileDrawer .v9-lease-filter-count {
+    font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+    font-size: 0.6875rem; color: var(--v9-drawer-muted, var(--text-muted));
+  }
+  dialog#v9ProfileDrawer .v9-lease-filter-count.hidden { display: none; }
+  dialog#v9ProfileDrawer :is(.v9-tech-details, #v9ChangelogDetails) {
+    margin-block-start: 4px; border: 1px solid var(--v9-drawer-border, var(--border-subtle));
+    border-radius: var(--v9-ov-radius); background: var(--v9-drawer-bg, var(--bg-surface));
+    overflow: hidden; min-inline-size: 0;
+  }
+  dialog#v9ProfileDrawer :is(.v9-tech-details, #v9ChangelogDetails) > summary {
+    display: flex; align-items: center; justify-content: flex-start; gap: 6px; min-block-size: 28px; padding: 4px 10px;
+    font-family: var(--font-sans); font-size: var(--ts-xs, 12px); font-weight: 600;
+    color: var(--v9-drawer-muted, var(--text-muted)); list-style: none; cursor: pointer; user-select: none;
+  }
+  dialog#v9ProfileDrawer #v9ChangelogDetails > summary > #v9AboutNotesSource { margin-inline-start: auto; }
+  dialog#v9ProfileDrawer :is(.v9-tech-details, #v9ChangelogDetails) > summary::-webkit-details-marker { display: none; }
+  dialog#v9ProfileDrawer :is(.v9-tech-details, #v9ChangelogDetails) > summary::before {
+    content: "+"; font-family: var(--font-mono); font-size: 0.75rem; color: var(--v9-drawer-muted, var(--text-muted));
+  }
+  dialog#v9ProfileDrawer :is(.v9-tech-details, #v9ChangelogDetails)[open] > summary::before { content: "-"; }
+  dialog#v9ProfileDrawer :is(.v9-tech-details, #v9ChangelogDetails)[open] > summary {
+    color: var(--v9-drawer-ink, var(--text-primary));
+    border-block-end: 1px solid var(--v9-drawer-border, var(--border-subtle));
+    background: var(--v9-drawer-elevated, var(--bg-panel));
+  }
+  dialog#v9ProfileDrawer :is(.v9-tech-details, #v9ChangelogDetails) > summary:focus-visible {
+    outline: 2px solid var(--v9-drawer-accent, var(--accent-primary)); outline-offset: -2px;
+  }
+  dialog#v9ProfileDrawer .v9-tech-details-list {
+    margin: 0; padding: 8px 10px; list-style: none; display: flex; flex-direction: column; gap: 4px;
+    font-family: var(--font-mono); font-size: 0.72rem; line-height: 1.45;
+    color: var(--v9-drawer-secondary, var(--text-muted));
+  }
+  dialog#v9ProfileDrawer .v9-tech-details-list code {
+    font-family: var(--font-mono); font-size: inherit; overflow-wrap: anywhere; word-break: break-word;
+  }
+  dialog#v9ProfileDrawer #v9ChangelogDetails > :not(summary) {
+    padding: 8px 10px; font-family: var(--font-mono); font-size: 0.74rem; line-height: 1.45;
+  }
+
+  /* 7. Responsive Tablet (780px-920px) & Phone (< 780px) */
+  @media (min-width: 780px) and (max-width: 920px) {
+    dialog#v9ProfileDrawer[open],
+    dialog#v9ProfileDrawer .v9-overlay-shell { grid-template-columns: 212px minmax(0, 1fr); }
+    dialog#v9ProfileDrawer .v9-rail-group-label { font-size: 0.65rem; letter-spacing: 0.04em; }
+    dialog#v9ProfileDrawer :is(.v9-drawer-body, .v9-profile-drawer-body) { padding: 14px 16px; }
+  }
+  @media (max-width: 779px) {
+    dialog#v9ProfileDrawer {
+      inline-size: 100dvw; max-inline-size: 100dvw; block-size: 100dvh; max-block-size: 100dvh;
+      margin: 0; border: 0; border-radius: 0; transform: translateY(12px);
+    }
+    :root:is([data-corners="subtle"], [data-corners="rounded"]) dialog#v9ProfileDrawer { border-radius: 0; }
+    dialog#v9ProfileDrawer[open] {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto auto minmax(0, 1fr) auto;
+      grid-template-areas: "hdr" "picker" "body" "foot";
+      transform: none;
+    }
+    dialog#v9ProfileDrawer > .v9-profile-header,
+    dialog#v9ProfileDrawer .v9-profile-drawer-header { padding: 10px 14px; }
+    dialog#v9ProfileDrawer :is(#v9DrawerNavTabs, .v9-overlay-rail, .v9-overlay-rail-wrap) { display: none; }
+    dialog#v9ProfileDrawer .v9-overlay-mobile-picker {
+      display: flex; align-items: center; gap: 8px; padding: 8px 14px; background: var(--v9-ov-rail-bg);
+      border-block-end: 1px solid var(--v9-drawer-border, var(--border-subtle));
+    }
+    dialog#v9ProfileDrawer .v9-overlay-mobile-picker-label {
+      flex: 0 0 auto; font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.05em;
+      text-transform: uppercase; color: var(--v9-drawer-muted, var(--text-muted)); white-space: nowrap;
+    }
+    dialog#v9ProfileDrawer .v9-overlay-mobile-select {
+      flex: 1 1 auto; min-inline-size: 0; inline-size: 100%; block-size: 30px; min-block-size: 30px;
+      max-block-size: 30px; padding: 0 8px; border-radius: var(--v9-ov-radius);
+      border: 1px solid var(--v9-drawer-border-strong, var(--border-subtle));
+      background: var(--v9-drawer-bg, var(--bg-surface)); color: var(--v9-drawer-ink, var(--text-primary));
+      font-family: var(--font-sans); font-size: var(--ts-xs, 12px); font-weight: 600;
+    }
+    dialog#v9ProfileDrawer :is(.v9-drawer-body, .v9-profile-drawer-body) { padding: 12px 14px; gap: 12px; }
+    dialog#v9ProfileDrawer .v9-profile-footer,
+    dialog#v9ProfileDrawer .v9-profile-drawer-footer {
+      position: sticky; inset-block-end: 0; justify-content: flex-end; border-inline-end: 0;
+      padding: 8px 14px max(8px, calc(env(safe-area-inset-bottom, 0px) + 6px));
+    }
+    dialog#v9ProfileDrawer .v9-lease-filter-bar { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+    dialog#v9ProfileDrawer .v9-lease-search-input { inline-size: 100%; min-inline-size: 0; }
+    dialog#v9ProfileDrawer .v9-lease-filter-group {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); overflow: hidden;
+      inline-size: 100%; block-size: 30px; min-block-size: 30px;
+    }
+    dialog#v9ProfileDrawer .v9-lease-filter-btn {
+      justify-content: center; padding: 0 3px; gap: 3px; min-inline-size: 0;
+      font-size: 0.6875rem; block-size: 24px; min-block-size: 24px;
+    }
+  }
+  @media (max-width: 480px) {
+    dialog#v9ProfileDrawer #v9ProfileReadinessPill { display: none; }
+    dialog#v9ProfileDrawer #v9GhHeaderSignInBtn { padding-inline: 8px; }
+    dialog#v9ProfileDrawer .v9-profile-header-actions { gap: 4px; flex-shrink: 0; }
+    dialog#v9ProfileDrawer .v9-profile-meta { min-inline-size: 0; }
+  }
+
+  /* 8. Accessibility: Reduced Motion & Forced Colors */
+  @media (prefers-reduced-motion: reduce) {
+    dialog#v9ProfileDrawer, dialog#v9ProfileDrawer *, dialog#v9ProfileDrawer::backdrop {
+      transition: none; animation: none;
+    }
+  }
+  @media (forced-colors: active) {
+    dialog#v9ProfileDrawer { border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
+    dialog#v9ProfileDrawer :is(#v9DrawerNavTabs, .v9-overlay-rail) :is(.v9-rail-item, .v9-drawer-tab, [data-drawer-tab]):is([aria-selected="true"], .is-active)::before {
+      background: Highlight;
+    }
+    dialog#v9ProfileDrawer :is(.v9-lease-filter-group, .v9-tech-details, #v9ChangelogDetails) { border-color: CanvasText; }
+  }
+}
+
+@layer utilities {
+  @media (pointer: coarse), (max-width: 640px) {
+    dialog#v9ProfileDrawer :is(#v9DrawerNavTabs, .v9-overlay-rail) :is(.v9-rail-item, .v9-drawer-tab, [data-drawer-tab]) {
+      min-block-size: 32px; block-size: 32px;
+    }
+    dialog#v9ProfileDrawer :is(#v9DrawerNavTabs, .v9-overlay-rail) :is(.v9-rail-item, .v9-drawer-tab, [data-drawer-tab])::before {
+      content: none; inset: auto;
+    }
+    dialog#v9ProfileDrawer :is(#v9DrawerNavTabs, .v9-overlay-rail) :is(.v9-rail-item, .v9-drawer-tab, [data-drawer-tab]):is([aria-selected="true"], .is-active)::before {
+      content: ""; position: absolute; inset-block: 5px; inset-inline-start: 0; inline-size: 2px;
+    }
+    dialog#v9ProfileDrawer :is(#v9DrawerNavTabs, .v9-overlay-rail) :is(.v9-rail-item, .v9-drawer-tab, [data-drawer-tab]):is([aria-selected="true"], .is-active)::after {
+      content: none; display: none;
+    }
+  }
+  @media (pointer: coarse), (max-width: 767px) {
+    dialog#v9ProfileDrawer :is(.v9-issue-subnav, .v9-input, .v9-settings-panel:not(#v9SettingsPanelSecurity) .v9-select, .v9-settings-budget-field .v9-input) {
+      border-radius: var(--v9-ov-radius);
+      block-size: 28px; min-block-size: 28px; max-block-size: 30px; height: 28px; min-height: 28px; max-height: 30px;
+    }
+    dialog#v9ProfileDrawer :is(
+      .v9-nav-btn, .v9-pk-btn, .v9-lease-btn, .v9-btn-primary, .v9-card-action-btn, .v9-copy-cmd-btn,
+      #v9AboutRefreshBtn, #v9GrantStandingLeaseBtn, #v9LockAllLeasesBtn, #v9ProfileDrawerCloseBtn,
+      #v9LockBtn, #v9GhHeaderSignInBtn, .v9-gh-btn
+    ) {
+      block-size: 28px; min-block-size: 28px; max-block-size: 30px;
+      height: 28px; min-height: 28px; max-height: 30px;
+      padding-block: 0; border-radius: var(--v9-ov-radius);
+    }
+    dialog#v9ProfileDrawer .v9-issue-subnav :is(button, .v9-caret-seg-btn, .va-tb-btn, .v9-issue-subtab) {
+      border-radius: var(--v9-ov-inner-radius);
+    }
+    dialog#v9ProfileDrawer .v9-lease-filter-group .v9-lease-filter-btn {
+      block-size: 24px; min-block-size: 24px; max-block-size: 24px;
+      height: 24px; min-height: 24px; max-height: 24px;
+      padding-block: 0; border-radius: var(--v9-ov-inner-radius);
+    }
+  }
+}

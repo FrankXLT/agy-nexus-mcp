@@ -1,16 +1,16 @@
 {
   "bundles": {
     "v9_auth_boot": {
-      "bytes": 11360,
+      "bytes": 12727,
       "ext": "js",
-      "filename": "v9_auth_boot.9fed5d12.min.js",
-      "hash": "9fed5d12",
-      "rel_path": "v9/dist/v9_auth_boot.9fed5d12.min.js",
-      "sha256": "9fed5d127e962c091bc36aaaedd37567476ff4f4fed6f76909858324941e29db",
+      "filename": "v9_auth_boot.9157c007.min.js",
+      "hash": "9157c007",
+      "rel_path": "v9/dist/v9_auth_boot.9157c007.min.js",
+      "sha256": "9157c007fd154d79357f4ea631895c57599e93e6d3dbae2543d0fd6789f90974",
       "sources": [
         "web/v9/v9_auth_boot.js"
       ],
-      "web_path": "/web/v9/dist/v9_auth_boot.9fed5d12.min.js"
+      "web_path": "/web/v9/dist/v9_auth_boot.9157c007.min.js"
     },
     "v9_gallery_tools": {
       "bytes": 29398,
@@ -26,12 +26,12 @@
       "web_path": "/web/v9/dist/v9_gallery_tools.cc494492.min.js"
     },
     "v9_studio_css": {
-      "bytes": 735308,
+      "bytes": 813245,
       "ext": "css",
-      "filename": "v9_studio_css.f7cead69.min.css",
-      "hash": "f7cead69",
-      "rel_path": "v9/dist/v9_studio_css.f7cead69.min.css",
-      "sha256": "f7cead698e509e8ba966d0a2536d70306064f647043781d8b25cb89dc55c059f",
+      "filename": "v9_studio_css.5a56fdda.min.css",
+      "hash": "5a56fdda",
+      "rel_path": "v9/dist/v9_studio_css.5a56fdda.min.css",
+      "sha256": "5a56fddab5c77e50e88216ea9e19559bd987593091244d1fef56014423442a18",
       "sources": [
         "web/v9/v9_layers.css",
         "web/v9/vendor/quiet-ui-tokens.css",
@@ -43,10 +43,14 @@
         "web/v9/v9_profile_drawer_ext.css",
         "web/v9/v9_rail.css",
         "web/v9/v9_analytics.css",
+        "web/v9/v9_workload_unified.css",
+        "web/v9/v9_plot_help.css",
         "web/v9/v9_period_grid.css",
         "web/v9/v9_quota_cards.css",
         "web/v9/v9_billing_client.css",
+        "web/v9/v9_billing_unified.css",
         "web/v9/v9_efficiency_card.css",
+        "web/v9/v9_speed_card.css",
         "web/v9/v9_live_quota.css",
         "web/v9/v9_workspace.css",
         "web/v9/v9_tables_and_rail.css",
@@ -56,23 +60,25 @@
         "web/v9/v9_settings.css",
         "web/v9/v9_passkeys.css",
         "web/v9/v9_notifications.css",
+        "web/v9/v9_overlay_shell.css",
         "web/v9/v9_workspace_notes.css",
         "web/v9/v9_git.css",
         "web/v9/v9_git_rail.css",
         "web/v9/v9_workbench_chrome.css",
         "web/v9/v9_corners.css"
       ],
-      "web_path": "/web/v9/dist/v9_studio_css.f7cead69.min.css"
+      "web_path": "/web/v9/dist/v9_studio_css.5a56fdda.min.css"
     },
     "v9_studio_js": {
-      "bytes": 1933584,
+      "bytes": 2205283,
       "ext": "js",
-      "filename": "v9_studio_js.cbea79f4.min.js",
-      "hash": "cbea79f4",
-      "rel_path": "v9/dist/v9_studio_js.cbea79f4.min.js",
-      "sha256": "cbea79f43e1021ce101bf0209226f53e28489bacafe0a33b3c7a2219beabc6a2",
+      "filename": "v9_studio_js.ee1230ff.min.js",
+      "hash": "ee1230ff",
+      "rel_path": "v9/dist/v9_studio_js.ee1230ff.min.js",
+      "sha256": "ee1230ffd88c5faecaa520198661c5c6ccd2ebc46c34f8708bab7cf40f7a521b",
       "sources": [
         "web/v9/v9_ui_shared.js",
+        "web/v9/v9_project_palette.js",
         "web/v9/v9_state.js",
         "web/v9/v9_analytics_state.js",
         "web/v9/v9_period_grid.js",
@@ -83,8 +89,10 @@
         "web/v9/v9_table_sort.js",
         "web/v9/v9_spark_bars.js",
         "web/v9/v9_caliper_bars.js",
+        "web/v9/v9_plot_help.js",
         "web/v9/v9_demo_docs.js",
         "web/v9/v9_demo_quota.js",
+        "web/v9/v9_demo_speed.js",
         "web/v9/v9_demo_recent.js",
         "web/v9/v9_demo_git.js",
         "web/v9/v9_demo_adapter.js",
@@ -94,6 +102,7 @@
         "web/v9/v9_billing_pool_chart.js",
         "web/v9/v9_billing_project_chart.js",
         "web/v9/v9_billing_client.js",
+        "web/v9/v9_billing_unified.js",
         "web/v9/v9_pacer_math.js",
         "web/v9/v9_burndown.js",
         "web/v9/v9_quota_caret.js",
@@ -105,6 +114,7 @@
         "web/v9/v9_issue_markup.js",
         "web/v9/v9_github_auth.js",
         "web/v9/v9_issue_tracker.js",
+        "web/v9/v9_overlay_helpers.js",
         "web/v9/v9_profile_drawer.js",
         "web/v9/v9_settings.js",
         "web/v9/v9_about_modal.js",
@@ -112,9 +122,14 @@
         "web/v9/v9_errors_card.js",
         "web/v9/v9_live_quota.js",
         "web/v9/v9_efficiency_card.js",
+        "web/v9/v9_speed_trends.js",
+        "web/v9/v9_speed_plot.js",
+        "web/v9/v9_speed_card.js",
         "web/v9/v9_project_view.js",
         "web/v9/v9_workload_tables.js",
         "web/v9/v9_analytics.js",
+        "web/v9/v9_workload_diff.js",
+        "web/v9/v9_workload_unified.js",
         "web/v9/v9_hierarchy.js",
         "web/v9/v9_markdown.js",
         "web/v9/v9_handoff_drawer.js",
@@ -137,7 +152,7 @@
         "web/v9/v9_git_view.js",
         "web/v9/v9_app.js"
       ],
-      "web_path": "/web/v9/dist/v9_studio_js.cbea79f4.min.js"
+      "web_path": "/web/v9/dist/v9_studio_js.ee1230ff.min.js"
     },
     "v9_vendor": {
       "bytes": 1160500,
@@ -156,5 +171,5 @@
     }
   },
   "partial": false,
-  "version": "5.5.2"
+  "version": "5.6.0"
 }

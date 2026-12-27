@@ -392,7 +392,7 @@
     const clr = (n) => { if (!n) return; hydrationMeta.delete(n); n.removeAttribute?.("data-v9-below-fold"); if (!n.dataset) n.dataset = {}; n.dataset.v9Hydrated = "0"; };
     hydrationState.bundle = null; hydrationState.io?.disconnect?.(); hydrationState.io = null; hydrationState.ioCtor = null;
     hydrationState.nodes.forEach(clr); hydrationState.nodes.clear();
-    if (typeof document !== "undefined") document.querySelectorAll?.("[data-v9-below-fold]")?.forEach(clr);
+    if (typeof document !== "undefined") document.querySelectorAll?.("[data-v9-below-fold]")?.forEach(clr); V9.SpeedCard?.reset?.(); V9.PlotHelp?.close?.(false); V9.WorkloadUnified?.reset?.();
   }
 
   function scheduleBelowFoldGroup(spec, viewB, io) {
@@ -479,6 +479,7 @@
     renderKpiCards(b); V9.LiveQuota?.render?.(b); V9.EfficiencyCard?.render?.(b);
     V9.WorkloadTables?.renderModelSection?.(b, rerenderFn); V9.WorkloadTables?.renderSubagentSection?.(b, rerenderFn);
     V9.ProjectView?.renderProjectsOrSessionsCard?.(b, actions || {});
+    V9.WorkloadUnified?.sync?.(b, rerenderFn, actions || {}); V9.SpeedCard?.render?.(b);
     syncCadenceTags(b); renderActivityByHourSection(b);
     V9.QuotaCaret?.bindCaretToggle?.(() => V9.Charts?.renderAllCharts?.((V9.state && V9.state.bundle) || b));
     hydrateBelowFoldSections(b);
@@ -488,9 +489,8 @@
     const fmt = (effRes && V9.PeriodGrid?.formatTriggerLabels) ? V9.PeriodGrid.formatTriggerLabels(baseFmt, effRes, b?.period) : baseFmt;
     const trigLabel = document.getElementById("v9PeriodTriggerLabel"), trigBtn = document.getElementById("v9PeriodPickerBtn");
     if (trigLabel) trigLabel.innerHTML = `<span class="v9-p-long">${V9.escHtml(fmt.longText)}</span><span class="v9-p-short" aria-hidden="true">${V9.escHtml(fmt.shortText)}</span>`;
-    if (trigBtn) trigBtn.title = fmt.fullTitle;
+    if (trigBtn) trigBtn.title = fmt.fullTitle; V9.PlotHelp?.attachAll?.();
   }
-
   V9.Analytics = {
     renderAnalytics, renderKpiCards, renderBootSummary,
     formatResetCountdown, formatSnapshotAge,

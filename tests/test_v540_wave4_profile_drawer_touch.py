@@ -331,12 +331,12 @@ def test_pass2a_css_scroll_chaining_and_touch_targets() -> None:
 
     pk_css = _read_css("v9_passkeys.css")
     pk_coarse = _extract_block(pk_css[pk_css.index("@layer utilities") :], "@media (pointer: coarse)")
-    assert "block-size: 24px;" in _extract_block(pk_coarse, ":is(#v9SettingsPasskeysMount, .v9-passkeys-section) :is(.v9-lease-pill, .v9-approval-pill) {")
+    assert "block-size: 24px;" in _extract_block(pk_coarse, ":is(#v9SettingsPasskeysMount, #v9ProfilePasskeysMount, #v9ActiveLeasesMount, #v9SecurityTimeoutsMount, .v9-passkeys-section) :is(.v9-lease-pill, .v9-approval-pill),")
     assert "inset: -11px 0;" in _extract_block(pk_coarse, ".v9-lease-pill::after,")
     assert "block-size: 28px;" in _extract_block(pk_coarse, ":is(dialog#v9ProfileDrawer #v9SettingsPanelSecurity,")
-    pk_btn_after = _extract_block(pk_coarse, ".v9-passkeys-section :is(.v9-nav-btn, .v9-pk-btn, .v9-lease-btn)::after,")
+    pk_btn_after = _extract_block(pk_coarse, ":is(.v9-passkeys-section, #v9SettingsPasskeysMount, #v9ProfilePasskeysMount, #v9ActiveLeasesMount, #v9SecurityTimeoutsMount) :is(.v9-nav-btn, .v9-pk-btn, .v9-lease-btn)::after,")
     assert "inset: -9px -2px;" in pk_btn_after and ".v9-pk-lease-hdr .v9-nav-btn::after" in pk_btn_after
-    assert "block-size: 34px;" in _extract_block(pk_coarse, ":is(#v9SettingsPasskeysMount, .v9-passkeys-section)\n    :is(#v9PasskeyLabelInput,")
+    assert "block-size: 34px;" in _extract_block(pk_coarse, ":is(#v9SettingsPasskeysMount, #v9ProfilePasskeysMount, #v9ActiveLeasesMount, #v9SecurityTimeoutsMount, .v9-passkeys-section)\n    :is(#v9PasskeyLabelInput,")
 
 
 def test_pass2a_node_vm_drawer_tabs_and_backdrop(tmp_path: Path) -> None:

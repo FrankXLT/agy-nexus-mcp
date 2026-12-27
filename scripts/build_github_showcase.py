@@ -98,7 +98,7 @@ def _render_session_markdown_docs(
             "## Execution Checklist\n"
             "- [x] Sync Quiet UI Studio `Analytics` tokens & zero-CDN ECharts adapters\n"
             "- [x] Reconcile `Billing Metrics`, `Per-Project Client Billing` & `Prompt Cache Savings`\n"
-            "- [x] Ship v5.5.2 Foldable Unfold-Fold-Unfold Round-Trip Scaling & Resolution Restore\n"
+            "- [x] Ship v5.5.3 Speed Card, Lease Self-Dismiss & v5.5.2 Foldable Round-Trip Scaling\n"
             "- [x] Validate responsive `Analytics` (`390px / 820px / 1440px`) and `Docs & Captures` views\n"
         ),
         "implementation_plan.md": (
@@ -321,31 +321,32 @@ def _inspect_png_privacy(png_path: Path, banned_literals: set[str], rel: str) ->
     return findings
 
 
-def _scan_text_file_privacy(
-    fp: Path, rel: str, banned_lits: set[str], live_uuids: set[str], lan_pat: re.Pattern[str], ip_pat: re.Pattern[str],
-    relay_lits: set[str] | None = None,
-) -> list[str]:
-    findings: list[str] = []
-    txt = fp.read_text(encoding="utf-8", errors="ignore")
+_UUID_LOW_RE = re.compile(r"(?=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))")
+_RELAY_TOK_RE = re.compile(r"[a-z0-9]+")
+_ALLOWED_PUBLIC_SPECS: tuple[tuple[str, bool, re.Pattern[str] | None], ...] = tuple(
+    (a, True, None) if " " in a else (a, False, re.compile((("" if a.startswith(("https://", "http://")) else r"(?<![A-Za-z0-9._-])") + re.escape(a)) if a.endswith("/") else ((r"(?<![A-Za-z0-9._-])" if (a.startswith("/") or not a.startswith(("https://", "http://", "@"))) else "") + re.escape(a) + r"(?![A-Za-z0-9_-]|\.[A-Za-z0-9._-])")))
+    for a in sorted(_ALLOWED_PUBLIC_STRINGS, key=len, reverse=True)
+)
+
+def _scan_text_file_privacy(fp: Path, rel: str, banned_lits: set[str], live_uuids: set[str], lan_pat: re.Pattern[str], ip_pat: re.Pattern[str], relay_lits: set[str] | None = None) -> list[str]:
+    findings, txt = [], fp.read_text(encoding="utf-8", errors="ignore")
     if fp.suffix.lower() in _PACING_SCAN_EXTS:
         raw_low = txt.lower()
         findings.extend(f"{rel}: disallowed quota-pacing term `{term}`" for term in _BANNED_PACING_TERMS if term in raw_low)
     sanitized = txt
-    for allow in sorted(_ALLOWED_PUBLIC_STRINGS, key=len, reverse=True):
-        if " " in allow:
-            sanitized = sanitized.replace(allow, " ")
-        elif allow.endswith("/"):
-            lead = "" if allow.startswith(("https://", "http://")) else r"(?<![A-Za-z0-9._-])"
-            sanitized = re.sub(rf"{lead}{re.escape(allow)}", " ", sanitized)
-        else:
-            lead = r"(?<![A-Za-z0-9._-])" if (allow.startswith("/") or not allow.startswith(("https://", "http://", "@"))) else ""
-            sanitized = re.sub(rf"{lead}{re.escape(allow)}(?![A-Za-z0-9_-]|\.[A-Za-z0-9._-])", " ", sanitized)
+    for allow, is_plain, pat in _ALLOWED_PUBLIC_SPECS:
+        if allow in sanitized: sanitized = sanitized.replace(allow, " ") if is_plain else pat.sub(" ", sanitized)  # type: ignore[union-attr]
     low = sanitized.lower()
     findings.extend(f"{rel}: disallowed .lan domain `{m}`" for m in lan_pat.findall(sanitized))
     findings.extend(f"{rel}: private IP `{m}`" for m in ip_pat.findall(sanitized) if m not in {"10.0.0.10", "172.17.0.1"})
-    findings.extend(f"{rel}: matched banned host/secret literal" for lit in banned_lits if re.search(rf"(?<![a-z0-9]){re.escape(lit)}(?![a-z0-9])", low))
-    findings.extend(f"{rel}: leaked live relay prose literal" for lit in (relay_lits or ()) if lit in low)
-    findings.extend(f"{rel}: un-aliased live UUID `{u[:8]}...`" for u in live_uuids if u in low)
+    findings.extend(f"{rel}: matched banned host/secret literal" for lit in banned_lits if lit in low and re.search(rf"(?<![a-z0-9]){re.escape(lit)}(?![a-z0-9])", low))
+    if relay_lits:
+        if len(relay_lits) > 8 and len(low) >= 4096:
+            tok_set = set(_RELAY_TOK_RE.findall(low))
+            relay_cands = [lit for lit in relay_lits if all(m.group(0) in tok_set for m in _RELAY_TOK_RE.finditer(lit) if m.start() > 0 and m.end() < len(lit))]
+        else: relay_cands = list(relay_lits)
+        findings.extend(f"{rel}: leaked live relay prose literal" for lit in relay_cands if lit in low)
+    if live_uuids: findings.extend(f"{rel}: un-aliased live UUID `{u[:8]}...`" for u in (set(_UUID_LOW_RE.findall(low)) & live_uuids))
     for tok in set(re.findall(r"[A-Za-z0-9][A-Za-z0-9._+-]{2,}", sanitized)):
         for part in [tok] + [p for p in re.split(r"[-._/+]", tok) if len(p) >= 5]:
             if _h12(part) in _BANNED_HASHES:

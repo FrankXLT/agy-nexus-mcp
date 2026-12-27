@@ -416,10 +416,10 @@
 
 @layer utilities {
   .v9-lease-pill-group, .v9-approval-pills { overflow: visible; }
-  [data-form-factor="touch"] :is(#v9SettingsPasskeysMount, .v9-passkeys-section) :is(.v9-lease-pill, .v9-approval-pill) {
+  [data-form-factor="touch"] :is(#v9SettingsPasskeysMount, #v9ProfilePasskeysMount, #v9ActiveLeasesMount, #v9SecurityTimeoutsMount, .v9-passkeys-section) :is(.v9-lease-pill, .v9-approval-pill) {
     min-block-size: 24px; block-size: 24px;
   }
-  [data-form-factor="touch"] :is(dialog#v9ProfileDrawer #v9SettingsPanelSecurity, dialog#v9SettingsDialog, #v9SettingsPasskeysMount, .v9-passkeys-section)
+  [data-form-factor="touch"] :is(dialog#v9ProfileDrawer #v9SettingsPanelSecurity, dialog#v9SettingsDialog, #v9SettingsPasskeysMount, #v9ProfilePasskeysMount, #v9ActiveLeasesMount, #v9SecurityTimeoutsMount, .v9-passkeys-section)
   :is(.v9-nav-btn, .v9-pk-btn, .v9-lease-btn, .v9-lease-quick-grant button):not(#v9ProfileDrawerCloseBtn):not(#v9LockBtn) {
     min-block-size: 28px; block-size: 28px;
   }
@@ -428,17 +428,17 @@
     :is(#v9AuthOverlay, #v9PasskeyUnlockRow) :is(.v9-passkey-unlock-btn, .v9-passkey-cta) {
       min-block-size: 28px; block-size: 28px;
     }
-    :is(#v9SettingsPasskeysMount, .v9-passkeys-section) :is(.v9-lease-pill, .v9-approval-pill) {
+    :is(#v9SettingsPasskeysMount, #v9ProfilePasskeysMount, #v9ActiveLeasesMount, #v9SecurityTimeoutsMount, .v9-passkeys-section) :is(.v9-lease-pill, .v9-approval-pill) {
       min-block-size: 24px; block-size: 24px;
     }
-    :is(#v9SettingsPasskeysMount, .v9-passkeys-section)
+    :is(#v9SettingsPasskeysMount, #v9ProfilePasskeysMount, #v9ActiveLeasesMount, #v9SecurityTimeoutsMount, .v9-passkeys-section)
     :is(#v9PasskeyLabelInput, .v9-input, input:not(.v9-switch):not([type="checkbox"]), .v9-select:not(.hidden), select:not(.hidden)) {
       inline-size: auto; min-block-size: 28px; block-size: 28px; min-inline-size: 0; font-size: var(--ts-sm);
     }
     #v9PasskeyLabelInput, .v9-pk-register-row .v9-input { flex: 1 1 130px; }
     .v9-lease-quick-grant .v9-select, .v9-lease-quick-grant select,
     .v9-lease-quick-grant .v9-input, .v9-lease-quick-grant input { flex: 1 1 84px; }
-    :is(dialog#v9ProfileDrawer #v9SettingsPanelSecurity, dialog#v9SettingsDialog, #v9SettingsPasskeysMount, .v9-passkeys-section)
+    :is(dialog#v9ProfileDrawer #v9SettingsPanelSecurity, dialog#v9SettingsDialog, #v9SettingsPasskeysMount, #v9ProfilePasskeysMount, #v9ActiveLeasesMount, #v9SecurityTimeoutsMount, .v9-passkeys-section)
     :is(.v9-nav-btn, .v9-pk-btn, .v9-lease-btn, .v9-lease-quick-grant button):not(#v9ProfileDrawerCloseBtn):not(#v9LockBtn) {
       flex: 0 0 auto; inline-size: auto; min-inline-size: 0; min-block-size: 28px; block-size: 28px;
       padding: 0 0.5rem; white-space: nowrap;
@@ -454,7 +454,7 @@
     .v9-lease-ctrl-lbl, .v9-lease-edit-lbl { min-inline-size: 2rem; }
     .v9-lease-pill-group { inline-size: auto; max-inline-size: 100%; }
     .v9-lease-pill { padding: 0 0.28rem; font-size: var(--ts-xs); max-inline-size: 100%; }
-    :is(#v9SettingsPasskeysMount, .v9-passkeys-section) .v9-lease-controls :is(.v9-nav-btn, .v9-lease-btn) {
+    :is(#v9SettingsPasskeysMount, #v9ProfilePasskeysMount, #v9ActiveLeasesMount, #v9SecurityTimeoutsMount, .v9-passkeys-section) .v9-lease-controls :is(.v9-nav-btn, .v9-lease-btn) {
       padding: 0 0.42rem; font-size: var(--ts-xs);
     }
   }
@@ -464,33 +464,27 @@
   }
 
   @media (pointer: coarse) {
-    :is(#v9SettingsPasskeysMount, .v9-passkeys-section) :is(.v9-lease-pill, .v9-approval-pill) {
+    :is(#v9SettingsPasskeysMount, #v9ProfilePasskeysMount, #v9ActiveLeasesMount, #v9SecurityTimeoutsMount, .v9-passkeys-section) :is(.v9-lease-pill, .v9-approval-pill),
+    .v9-lease-pill, .v9-lease-default-pill-row .v9-approval-pill {
       position: relative; min-block-size: 24px; block-size: 24px;
     }
-    :is(dialog#v9ProfileDrawer #v9SettingsPanelSecurity, dialog#v9SettingsDialog, #v9SettingsPasskeysMount, .v9-passkeys-section)
-    :is(.v9-nav-btn, .v9-pk-btn, .v9-lease-btn, .v9-lease-quick-grant button):not(#v9ProfileDrawerCloseBtn):not(#v9LockBtn) {
+    :is(dialog#v9ProfileDrawer #v9SettingsPanelSecurity, dialog#v9SettingsDialog, #v9SettingsPasskeysMount, #v9ProfilePasskeysMount, #v9ActiveLeasesMount, #v9SecurityTimeoutsMount, .v9-passkeys-section)
+    :is(.v9-nav-btn, .v9-pk-btn, .v9-lease-btn, .v9-lease-quick-grant button):not(#v9ProfileDrawerCloseBtn):not(#v9LockBtn),
+    .v9-pk-actions .v9-nav-btn, .v9-lease-controls .v9-nav-btn, .v9-pk-register-row .v9-nav-btn, .v9-pk-lease-hdr .v9-nav-btn, .v9-lease-quick-grant :is(.v9-nav-btn, button) {
       position: relative; inline-size: auto; min-inline-size: 0; min-block-size: 28px; block-size: 28px;
     }
-    :is(#v9SettingsPasskeysMount, .v9-passkeys-section)
+    :is(#v9SettingsPasskeysMount, #v9ProfilePasskeysMount, #v9ActiveLeasesMount, #v9SecurityTimeoutsMount, .v9-passkeys-section)
     :is(.v9-nav-btn, .v9-pk-btn, .v9-lease-btn, .v9-lease-quick-grant button, .v9-lease-pill, .v9-approval-pill, .v9-switch, .v9-toggle-row) {
       touch-action: manipulation;
     }
-    :is(#v9SettingsPasskeysMount, .v9-passkeys-section)
+    :is(#v9SettingsPasskeysMount, #v9ProfilePasskeysMount, #v9ActiveLeasesMount, #v9SecurityTimeoutsMount, .v9-passkeys-section)
     :is(#v9PasskeyLabelInput, .v9-input, input:not(.v9-switch):not([type="checkbox"]), .v9-select:not(.hidden), select:not(.hidden)) {
       min-block-size: 34px; block-size: 34px;
     }
-    .v9-lease-pill::after,
-    .v9-lease-default-pill-row .v9-approval-pill::after {
-      content: ""; position: absolute; inset: -11px 0;
-    }
-    .v9-passkeys-section :is(.v9-nav-btn, .v9-pk-btn, .v9-lease-btn)::after,
-    #v9SettingsPasskeysMount :is(.v9-nav-btn, .v9-pk-btn, .v9-lease-btn)::after,
-    .v9-pk-actions .v9-nav-btn::after,
-    .v9-lease-controls .v9-nav-btn::after,
-    .v9-pk-register-row .v9-nav-btn::after,
-    .v9-pk-lease-hdr .v9-nav-btn::after,
-    .v9-lease-quick-grant .v9-nav-btn::after,
-    .v9-lease-quick-grant button::after {
+    .v9-lease-pill::after, .v9-lease-default-pill-row .v9-approval-pill::after { content: ""; position: absolute; inset: -11px 0; }
+    :is(.v9-passkeys-section, #v9SettingsPasskeysMount, #v9ProfilePasskeysMount, #v9ActiveLeasesMount, #v9SecurityTimeoutsMount) :is(.v9-nav-btn, .v9-pk-btn, .v9-lease-btn)::after,
+    .v9-pk-actions .v9-nav-btn::after, .v9-lease-controls .v9-nav-btn::after, .v9-pk-register-row .v9-nav-btn::after,
+    .v9-pk-lease-hdr .v9-nav-btn::after, .v9-lease-quick-grant :is(.v9-nav-btn, button)::after {
       content: ""; position: absolute; inset: -9px -2px;
     }
   }

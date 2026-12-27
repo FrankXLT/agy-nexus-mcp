@@ -158,10 +158,16 @@ def test_v543_12_role_roster_and_hydrogen_restoration() -> None:
     assert role_aliases.CANONICAL_11_ROLES == role_aliases.CANONICAL_12_ROLES
     assert role_aliases.SUBAGENT_10_ROLES == role_aliases.SUBAGENT_11_ROLES
 
-    for role in ("gemini-surgeon", "repo-scout", "test-auditor"):
+    for role in ("gemini-surgeon", "test-auditor"):
         spec = role_aliases.CANONICAL_ROLE_SPECS[role]
         assert spec["default_model_key"] == "hydrogen"
         assert spec["targetModel"] == "Gemini 4 Hydrogen"
+
+    scout = role_aliases.CANONICAL_ROLE_SPECS["repo-scout"]
+    assert scout["default_model_key"] == "helium"
+    assert scout["targetModel"] == "Gemini Helium"
+    assert scout["effort"] == "Medium"
+    assert scout["tool_class"] == "RO+Ex"
 
     proto = role_aliases.CANONICAL_ROLE_SPECS["rapid-prototyper"]
     assert proto["default_model_key"] == "helium"
@@ -173,11 +179,14 @@ def test_v543_12_role_roster_and_hydrogen_restoration() -> None:
     assert proto["shell_free"] is False
 
     proto_md = (ROOT_DIR / "agents" / "rapid-prototyper.md").read_text(encoding="utf-8")
-    for token in ("Strong-Spec Guardrail Contract", "390px", "860px", "1440px", "New Worktree ON"):
+    for token in ("Strong-Spec Guardrail Contract", "390px", "860px", "1440px", "Keep Worktree OFF"):
         assert token in proto_md
-    for agent_name in ("gemini-surgeon.md", "repo-scout.md", "test-auditor.md"):
+    for agent_name in ("gemini-surgeon.md", "test-auditor.md"):
         agent_md = (ROOT_DIR / "agents" / agent_name).read_text(encoding="utf-8")
         assert 'targetModel: "Gemini 4 Hydrogen"' in agent_md
+    scout_md = (ROOT_DIR / "agents" / "repo-scout.md").read_text(encoding="utf-8")
+    assert 'targetModel: "Gemini Helium"' in scout_md
+    assert 'difficultyLevel: "Medium"' in scout_md
 
 
 def test_v543_wildcard_role_rollup_and_slot_map() -> None:
@@ -386,9 +395,21 @@ def test_v543_run_advisor_and_strong_spec_guardrail() -> None:
         )
         assert p_setup["model"] == "Gemini Helium"
         assert p_setup["surgeon_role"] == "rapid-prototyper"
-        assert p_setup["worktree_recommendation"] == "New Worktree ON"
+        assert p_setup["worktree_recommendation"] == "Keep Worktree OFF"
+        assert p_setup["requires_worktree"] is False
+        assert p_setup["worktree_optional"] is True
+        assert p_setup["standalone_scratch_allowed"] is True
         assert p_setup["is_prototype"] is True
         assert p_setup["guardrail_contract"] == "strong_spec_quiet_ui_connectivity"
+
+    p_parallel = run_advisor.choose_recommended_setup(
+        quota_info=healthy_quota,
+        title="Explore layout composition",
+        branch="develop",
+        handoff_mode="prototype",
+        parallel_writer_active=True,
+    )
+    assert p_parallel["worktree_recommendation"] == "New Worktree ON"
 
     for fn_call in (
         lambda **kw: handoff_templates.build_execution_lifecycle_footer("plan", kw.get("hm", "feature_update"), "UI layout exploration", target_agent_role=kw.get("role", "")),
@@ -406,13 +427,13 @@ def test_v543_run_advisor_and_strong_spec_guardrail() -> None:
 
 
 def test_v543_version_metadata() -> None:
-    """Verify Release 5.5.2 version metadata parity across package, pyproject.toml, and server.json."""
-    assert agy_nexus.__version__ == "5.5.2"
+    """Verify Release 5.6.0 version metadata parity across package, pyproject.toml, and server.json."""
+    assert agy_nexus.__version__ == "5.6.0"
     pyproject_text = (ROOT_DIR / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "5.5.2"' in pyproject_text
+    assert 'version = "5.6.0"' in pyproject_text
     server_meta = json.loads((ROOT_DIR / "server.json").read_text(encoding="utf-8"))
-    assert server_meta["version"] == "5.5.2"
-    assert server_meta["packages"][0]["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:5.5.2"
+    assert server_meta["version"] == "5.6.0"
+    assert server_meta["packages"][0]["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:5.6.0"
 
 
 def test_v543_sentinel_p1_regressions(tmp_path: Path, _isolate_v543_env: dict[str, Path]) -> None:

@@ -17,6 +17,7 @@ from agy_nexus.digest_evidence import record_file_edit, record_step_mcp_calls
 from agy_nexus.file_lock import LOCK_EX, LOCK_UN, flock
 from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.model_pricing import (classify_model_key, classify_model_key_status, compute_step_cost_micros, get_canonical_model_keys, get_placeholder_map, get_pool_target_split, get_target_allocation_map, split_estimated_tokens)
+from agy_nexus.speed_telemetry import finalize_turn_state, step_turn_state
 from agy_nexus.wire_schemas import build_protocol_handshakes, resolve_schema_data_dir
 
 CACHE_VERSION = 12
@@ -287,7 +288,7 @@ def _resolve_fallback_model_for_step(active_conv_mk: str, main_mk: str, main_swi
     if jm == "pro": return ("carbon" if day_s >= "2026-12-01" else "argon"), True
     if active_conv_mk: return active_conv_mk, True
     if jm and jm not in ("auto", "default", "inherit", "none", "null") and (res := classify_model_key_status(jm, jr))[1]: return res
-    return (main_mk if (main_mk and main_switch_date and day_s >= main_switch_date) else "hydrogen"), True
+    return (main_mk if (main_mk and main_switch_date and day_s >= main_switch_date) else "hydrogen"), False
 
 def _extract_tool_and_subagent_calls(obj: dict[str, Any], cur_mk: str, day_s: str, d_tools: dict[str, int], d_models: dict[str, dict[str, int]], m_counts: dict[str, int]) -> tuple[int, int]:
     """Compute tool-call character count and count subagent spawns for one transcript row."""
@@ -418,7 +419,7 @@ def _scan_single_transcript(t_path: Path, mtime: float, fsize: int, main_mk: str
             obj = json.loads(line); created_raw = str(obj.get("created_at") or "")
             day_s, s1, slot_s = to_1h_slot(created_raw, mtime); step_ts = _parse_iso_ts(created_raw, mtime)
             if str(obj.get("type") or "").strip() in ("SYSTEM_MESSAGE", "USER_INPUT") and cur_turn and cur_turn["steps"] > 0:
-                sub_turns.append(cur_turn); cur_turn = None
+                sub_turns.append(finalize_turn_state(cur_turn)); cur_turn = None
             t_files, diff_l = extract_step_edit_metrics(obj); c_txt = str(obj.get("content") or "")
             if t_files: d_touched_sets.setdefault(day_s, set()).update(t_files)
             if diff_l: d_diff_lines[day_s] = d_diff_lines.get(day_s, 0) + diff_l
@@ -427,23 +428,22 @@ def _scan_single_transcript(t_path: Path, mtime: float, fsize: int, main_mk: str
             _track_step_rework(obj, c_txt, rw, day_s=day_s, day_file_edits=day_file_edits, day_mcp_calls=day_mcp_calls)
             _record_day_rework(day_rw, day_s, rw, prev_rw, rw["_step_files"])
             if "Model Selection" in c_txt and (m_hits := MODEL_CHANGE_RE.findall(c_txt)):
-                active_conv_mk, sel_ok = classify_model_key_status(raw_sel := m_hits[-1].strip(), "")
-                if not sel_ok: record_unmapped_model_hit(unmapped, raw_sel, 0, created_raw or day_s, day_s)
-            raw_m = str(obj.get("model") or "").strip()
+                sel_mk, sel_ok = classify_model_key_status(raw_sel := m_hits[-1].strip(), "")
+                if sel_ok: active_conv_mk = sel_mk
+                else: record_unmapped_model_hit(unmapped, raw_sel, 0, created_raw or day_s, day_s)
+            raw_m, jm_mapped = str(obj.get("model") or "").strip(), False
             if raw_m:
                 cur_mk, raw_m_ok = classify_model_key_status(raw_m, "")
                 if not raw_m_ok and (job_info or {}).get("model"):
-                    jm_mk, jm_ok = _resolve_fallback_model_for_step(active_conv_mk, main_mk, main_switch_date, day_s, job_info)
-                    if jm_ok: cur_mk = jm_mk
+                    jm_mk, jm_mapped = _resolve_fallback_model_for_step(active_conv_mk, main_mk, main_switch_date, day_s, job_info)
+                    if jm_mapped: cur_mk = jm_mk
             else: cur_mk, raw_m_ok = _resolve_fallback_model_for_step(active_conv_mk, main_mk, main_switch_date, day_s, job_info)
-            last_mod_seen = cur_mk if (raw_m_ok or not last_mod_seen) else last_mod_seen
+            if (eff_exp := bool(raw_m_ok or jm_mapped)): last_mod_seen = cur_mk
             d_steps[day_s], slot_steps[slot_s], s1_steps[s1] = d_steps.get(day_s, 0) + 1, slot_steps.get(slot_s, 0) + 1, s1_steps.get(s1, 0) + 1
             extra_chars, subs_added = _extract_tool_and_subagent_calls(obj, cur_mk, day_s, d_tools, d_models, m_counts); subs_cnt += subs_added
             is_planner, est_tok, u_in, c_in, out_t, step_cost, step_fore = _compute_step_tokens_and_cost(obj, cur_mk, day_s, len(c_txt) + len(str(obj.get("thinking") or "")) + extra_chars, bg_dir)
             if raw_m and not raw_m_ok: record_unmapped_model_hit(unmapped, raw_m, est_tok, created_raw or day_s, day_s)
-            if cur_turn is None: cur_turn = {"date": day_s, "ts": step_ts, "steps": 0, "tokens": 0, "cost_micros": 0}
-            cur_turn["date"], cur_turn["ts"] = day_s, max(cur_turn["ts"], step_ts)
-            cur_turn["steps"] += 1; cur_turn["tokens"] += est_tok; cur_turn["cost_micros"] += step_cost
+            cur_turn = step_turn_state(cur_turn, day_s, step_ts, cur_mk, raw_m, is_planner, est_tok, step_cost, rw, prev_rw, model_explicit=eff_exp, u_in=(u_in if is_planner else 0), c_in=(c_in if is_planner else 0))
             d_tokens[day_s], s1_toks[s1], d_cost[day_s], s1_cost[s1] = d_tokens.get(day_s, 0) + est_tok, s1_toks.get(s1, 0) + est_tok, d_cost.get(day_s, 0) + step_cost, s1_cost.get(s1, 0) + step_cost
             s1_models.setdefault(s1, {})[cur_mk] = s1_models.get(s1, {}).get(cur_mk, 0) + 1
             if is_planner:
@@ -461,14 +461,13 @@ def _scan_single_transcript(t_path: Path, mtime: float, fsize: int, main_mk: str
                 sp_cur = d_msplits.setdefault(day_s, {}).setdefault(cur_mk, [0, 0, 0]); sp_cur[0], sp_cur[1], sp_cur[2] = sp_cur[0] + u_in, sp_cur[1] + c_in, sp_cur[2] + out_t
             elif active_plan_mk: _attr_non_planner(active_plan_mk, day_s, s1, est_tok)
             else: pending_pre.append((day_s, s1, est_tok))
-
-    if cur_turn and cur_turn["steps"] > 0: sub_turns.append(cur_turn)
+    if cur_turn and cur_turn["steps"] > 0: sub_turns.append(finalize_turn_state(cur_turn))
     if pending_pre:
         jm_raw = str((job_info or {}).get("model") or "").strip()
         fb_mk = ("hydrogen" if jm_raw.lower() in ("flash", "flash_lite") else ("carbon" if jm_raw.lower() == "pro" else (classify_model_key(jm_raw, "") if classify_model_key_status(jm_raw, "")[1] else "hydrogen"))) if jm_raw else "hydrogen"
         for p_ds, p_s1, p_tk in pending_pre: _attr_non_planner(fb_mk, p_ds, p_s1, p_tk)
     day_rw_out = {ds: {"edit_ops": r["edit_ops"], "unique_files_edited": len(r["_hashes"]), "rework_loops": r["rework_loops"], "read_bytes": r["read_bytes"], "failed_tool_steps": r["failed_tool_steps"], "gross_edited_lines": r["gross_edited_lines"], "surviving_edited_lines": r["surviving_edited_lines"], "file_hashes": sorted(r["_hashes"])} for ds, r in day_rw.items()}
-    return {"scan_v": 2, "mtime": mtime, "size": fsize, "job_model": str((job_info or {}).get("model") or ""), "sub_turns": sub_turns, "day_steps": d_steps, "day_tools": d_tools, "day_tokens": d_tokens, "day_cost_micros": d_cost, "day_touched_files": {ds: len(ps) for ds, ps in d_touched_sets.items()}, "day_diff_lines": d_diff_lines, "day_file_edits": day_file_edits, "day_mcp_calls": day_mcp_calls, "slot_steps": slot_steps, "slot_1h_steps": s1_steps, "slot_1h_tokens": s1_toks, "slot_1h_cost_micros": s1_cost, "slot_1h_planner_splits": s1_psplits, "slot_1h_models": s1_models, "slot_1h_model_tokens": s1_mtoks, "slot_1h_model_cost_micros": s1_mcost, "day_models": d_models, "explicit_day_models": exp_models, "unmapped_models": unmapped, "day_model_tokens": d_mtoks, "day_model_cost_micros": d_mcost, "day_model_forecast_micros": d_mfore, "day_model_token_splits": d_msplits, "model_counts": m_counts, "model_tokens": m_tokens, "model_cost_micros": m_cost, "model_forecast_micros": m_fore, "token_breakdown": tok_split, "subagents_spawned": subs_cnt, "last_conv_model": active_conv_mk or last_mod_seen, "rework_counters": {"edit_ops": rw["edit_ops"], "unique_files_edited": len(rw["edited_files"]), "rework_loops": rw["rework_loops"], "read_bytes": rw["read_bytes"], "failed_tool_steps": rw["failed_tool_steps"], "gross_edited_lines": rw["gross_edited_lines"]}, "surviving_edited_lines": rw["surviving_total"], "day_rework": day_rw_out}
+    return {"scan_v": 5, "mtime": mtime, "size": fsize, "job_model": str((job_info or {}).get("model") or ""), "sub_turns": sub_turns, "day_steps": d_steps, "day_tools": d_tools, "day_tokens": d_tokens, "day_cost_micros": d_cost, "day_touched_files": {ds: len(ps) for ds, ps in d_touched_sets.items()}, "day_diff_lines": d_diff_lines, "day_file_edits": day_file_edits, "day_mcp_calls": day_mcp_calls, "slot_steps": slot_steps, "slot_1h_steps": s1_steps, "slot_1h_tokens": s1_toks, "slot_1h_cost_micros": s1_cost, "slot_1h_planner_splits": s1_psplits, "slot_1h_models": s1_models, "slot_1h_model_tokens": s1_mtoks, "slot_1h_model_cost_micros": s1_mcost, "day_models": d_models, "explicit_day_models": exp_models, "unmapped_models": unmapped, "day_model_tokens": d_mtoks, "day_model_cost_micros": d_mcost, "day_model_forecast_micros": d_mfore, "day_model_token_splits": d_msplits, "model_counts": m_counts, "model_tokens": m_tokens, "model_cost_micros": m_cost, "model_forecast_micros": m_fore, "token_breakdown": tok_split, "subagents_spawned": subs_cnt, "last_conv_model": active_conv_mk or last_mod_seen, "rework_counters": {"edit_ops": rw["edit_ops"], "unique_files_edited": len(rw["edited_files"]), "rework_loops": rw["rework_loops"], "read_bytes": rw["read_bytes"], "failed_tool_steps": rw["failed_tool_steps"], "gross_edited_lines": rw["gross_edited_lines"]}, "surviving_edited_lines": rw["surviving_total"], "day_rework": day_rw_out}
 
 def scan_transcript_stats(brain_dir: Path, bg_dir: Path | None = None) -> dict[str, Any]:
     cache_file, cache = ((bg_dir / "nexus_stats_cache.json") if bg_dir else None), {"cache_version": CACHE_VERSION, "conversations": {}}
@@ -485,7 +484,7 @@ def scan_transcript_stats(brain_dir: Path, bg_dir: Path | None = None) -> dict[s
         try:
             st = t_path.stat()
             mtime, fsize, job_info, cached = round(st.st_mtime, 2), st.st_size, job_map.get(entry.name) or {}, conv_cache.get(entry.name)
-            if cached and cached.get("mtime") == mtime and cached.get("size") == fsize and str(cached.get("job_model") or "") == job_info.get("model", "") and cached.get("scan_v") == 2 and all(k in cached for k in ("sub_turns", "day_rework", "surviving_edited_lines", "day_file_edits", "day_mcp_calls")): continue
+            if cached and cached.get("mtime") == mtime and cached.get("size") == fsize and str(cached.get("job_model") or "") == job_info.get("model", "") and cached.get("scan_v") == 5 and all(k in cached for k in ("sub_turns", "day_rework", "surviving_edited_lines", "day_file_edits", "day_mcp_calls")): continue
             conv_cache[entry.name], updated = _scan_single_transcript(t_path, mtime, fsize, main_mk, main_switch_date, bg_dir, job_info=job_info), True
         except Exception: continue
     if updated and bg_dir and cache_file:

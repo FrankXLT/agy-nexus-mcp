@@ -124,23 +124,49 @@ def _run_node_cjs(tmp_path: Path, filename: str, script_body: str) -> dict[str, 
 # --- 1. Four-Tab Settings DOM & Clean Labels ---
 
 
+def _descendant_ids(node: dict[str, Any]) -> set[str]:
+    out: set[str] = set()
+    for ch in node["children"]:
+        if ch["attrs"].get("id"):
+            out.add(ch["attrs"]["id"])
+        out.update(_descendant_ids(ch))
+    return out
+
+
 def test_v48b2_settings_four_tabs_dom_and_css() -> None:
     html_text = (V9_DIR / "index.html").read_text(encoding="utf-8")
     parser = _TagCollector()
     parser.feed(html_text)
     by_id = {el["attrs"]["id"]: el for el in parser.elements if el["attrs"].get("id")}
-    tablist = by_id["v9SettingsTablist"]
-    assert tablist["attrs"].get("role") == "tablist"
-    tabs = [c for c in tablist["children"] if c["attrs"].get("role") == "tab"]
-    assert [re.sub(r"\s+", " ", t["text"]).strip() for t in tabs] == ["Appearance", "Security", "Notifications", "Budget & System"]
+    assert "v9SettingsTablist" not in by_id
+    tablist = by_id["v9DrawerNavTabs"]
+    assert tablist["attrs"].get("role") == "tablist" and tablist["attrs"].get("aria-orientation") == "vertical"
+    groups = [c for c in tablist["children"] if "v9-rail-group" in c["attrs"].get("class", "").split()]
+    picker = by_id["v9OverlaySectionPicker"]
+    optgroups = [c for c in picker["children"] if c["tag"] == "optgroup"]
+    assert len(groups) == 3 and len(optgroups) == 3
+    tabs: list[dict[str, Any]] = []
+    grouped_pairs: list[tuple[str, list[tuple[str, str]]]] = []
+    for grp in groups:
+        grp_label = next(c["text"] for c in grp["children"] if "v9-rail-group-label" in c["attrs"].get("class", "").split()).strip()
+        grp_tabs = [c for c in grp["children"] if c["tag"] == "button" and c["attrs"].get("role") == "tab"]
+        tabs.extend(grp_tabs)
+        grouped_pairs.append((grp_label, [(t["attrs"].get("data-drawer-tab", ""), re.sub(r"\s+", " ", t["text"]).strip()) for t in grp_tabs]))
+    assert [g[0] for g in grouped_pairs] == ["Account and Access", "Settings", "System and Community"]
+    assert len(tabs) == 9
+    picker_pairs = [(og["attrs"].get("label", ""), [(opt["attrs"].get("value", ""), re.sub(r"\s+", " ", opt["text"]).strip()) for opt in og["children"] if opt["tag"] == "option"]) for og in optgroups]
+    assert grouped_pairs == picker_pairs
     for idx, tab in enumerate(tabs):
         panel = by_id[tab["attrs"].get("aria-controls", "")]
+        is_profile = idx == 0 and tab["attrs"].get("data-drawer-tab") == "profile"
         assert panel["attrs"].get("role") == "tabpanel" and panel["attrs"].get("aria-labelledby") == tab["attrs"]["id"]
-        assert tab["attrs"].get("aria-selected") == ("true" if idx == 0 else "false") and tab["attrs"].get("tabindex") == ("0" if idx == 0 else "-1")
-        assert ("hidden" in panel["attrs"]) is (idx != 0)
+        assert tab["attrs"].get("aria-selected") == ("true" if is_profile else "false") and tab["attrs"].get("tabindex") == ("0" if is_profile else "-1")
+        assert ("hidden" in panel["attrs"]) is (not is_profile)
+    assert "v9SettingsUpdateCheck" in _descendant_ids(by_id["v9DrawerPanelAbout"])
+    assert "v9SettingsUpdateCheck" not in _descendant_ids(by_id["v9SettingsPanelBudget"])
     s_idx = html_text.index('<dialog id="v9ProfileDrawer"')
     dlg_slice = html_text[s_idx:html_text.index("</dialog>", s_idx)]
-    assert 'id="v9DrawerPanelSettings"' in dlg_slice and 'id="v9SettingsTablist"' in dlg_slice
+    assert 'id="v9DrawerNavTabs"' in dlg_slice and 'id="v9SettingsTablist"' not in dlg_slice
     assert "v9-dialog-ftr" not in dlg_slice and "v9SettingsDoneBtn" not in dlg_slice
     assert "(d2)" not in dlg_slice and "(d3)" not in dlg_slice and "v9SettingsBudgetSaved" in by_id
     assert "v9TabRelay" not in by_id and "v9TabWorkspace" not in by_id

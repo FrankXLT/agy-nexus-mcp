@@ -466,7 +466,7 @@
     const pBd = proj?.pool_breakdown || raw.project_billing.pool_breakdown || { google_usd: pCost, partner_usd: 0, api_usd: projApiUsd, google_pct: pCost + projApiUsd > 0 ? roundUsd((pCost / (pCost + projApiUsd)) * 100, 1) : 100, partner_pct: 0, api_pct: pCost + projApiUsd > 0 ? roundUsd((projApiUsd / (pCost + projApiUsd)) * 100, 1) : 0, total_usd: roundUsd(pCost + projApiUsd, 2) };
     Object.assign(raw.project_billing, { model_rate_card: cloneJson(scopedRateCard), market_value_usd: scopedMktUsd, api_retail_value_usd: scopedMktUsd, direct_api_usd: projApiUsd, pool_breakdown: cloneJson(pBd), daily_cost_by_pool: cloneJson(scopedPool), ...(scopedDcm ? { daily_cost_by_model: cloneJson(scopedDcm) } : {}) });
     Object.assign(raw.project_scope, { pool_breakdown: cloneJson(pBd), google_pct: Number(pBd.google_pct || 0), partner_pct: Number(pBd.partner_pct || 0), api_pct: Number(pBd.api_pct || 0), daily_cost_by_pool: cloneJson(scopedPool), billing: cloneJson(raw.project_billing) });
-    if (V9.DemoGit?.decorateHierarchyWithGit) V9.DemoGit.decorateHierarchyWithGit(raw.project_hierarchy, raw.project_scope);
+    if (V9.DemoGit?.decorateHierarchyWithGit) V9.DemoGit.decorateHierarchyWithGit(raw.project_hierarchy, raw.project_scope); delete raw.speed_first_pass; if (window.V9DemoRecent?.decorateSpeed) window.V9DemoRecent.decorateSpeed(raw);
     return raw;
   }
   const DEMO_GH_AVATAR = "https://avatars.githubusercontent.com/u/583231?v=4", DEMO_REPO_BASE = "https://github.com/FrankXLT/agy-nexus-mcp", demoIsoAgo = (h) => new Date(Date.now() - Number(h || 0) * 3600000).toISOString(); let demoGhSignedIn = false;

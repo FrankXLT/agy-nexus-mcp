@@ -4,6 +4,34 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.6.0] — 2026-12-27
+
+### Added
+- **Unified Workload Over Time & Billing Daily Cost Cards (`web/v9/v9_workload_unified.{css,js}`, `web/v9/v9_billing_unified.{css,js}`, `src/agy_nexus/difficulty_telemetry.py`, demo fallback)**: Consolidated upper `#v9ModelCard`, `#v9SubCard`, and `#v9ProjCard` and lower Billing Daily Cost cards under shared `Models | Subagents | Projects` (`Sessions` when scoped) collapsible top-right entity switchers with locked DOM order preserved and `~2,400px` vertical scroll reclaimed; added under-plot `Difficulty: Combined | Split L-M-H` stepping (`H 100%`, `M 68%`, `L 38%` + SVG `decal` hatch), 1-to-1 row expansion, circular info popovers, and transient restart retry resilience.
+- **Linked `Span -> 7d -> 5h` Solo Trend Circles (`src/agy_nexus/speed_horizons.py`, `web/v9/v9_speed_trends.js`)**: Tapping any row or center-ring across all `#v9SpeedCard` views, difficulty modes, and all 4 Plot Purpose presets overlays linked `Span -> 7d -> 5h` solo trend circles.
+- **Spacious Three-Group User Profile Overlay (`web/v9/v9_overlay_shell.css`, `web/v9/v9_overlay_helpers.js`, `web/v9/v9_profile_drawer.js`, `web/v9/index.html`)**: Replaced the narrow right-half slide-over drawer and nested tab bar with a centered `min(88vw, 1040px)` overlay (`100dvw × 100dvh` full-screen sheet + single picker `< 780px`), one left sidebar rail organized into **Account and Access** (`Profile and Passkeys`, `Active Leases`), **Settings** (`Appearance`, `Security and Timeouts`, `Budget and Pricing`, `Notifications`), and **System and Community** (`Updates and Health`, `Newsfeed` with `Technical Details` disclosure, `Support and Glossary`), unified `28–30px` quiet controls, `Lock Studio` in the footer, and zero duplicate Updates controls in Budget.
+
+### Changed
+- **Efficiency Map Card & Locked `0%–100%` Vertical Axis (`web/v9/v9_speed_card.{js,css}`, `web/v9/v9_speed_plot.js`, `web/v9/v9_plot_help.js`)**: Renamed `#v9SpeedCard` across all entity views (`Models`, `Subagents`, `Projects`, scoped `Sessions`) and Plot Help headings to **Efficiency Map** with `390px` header clearance; locked vertical axis strictly to `0%–100%` across all 4 Plot Purpose presets (`First-Pass Speed`, `Cache Efficiency`, `7d Code Survival`, `Rework Drag`) and entity views; added top-12 project swatches + Fill-vs-Ring difficulty geometry (`H` solid, `M` hollow solid ring, `L` hollow dashed ring; Recency `95%/45%/16%`).
+
+### Fixed
+- **Pixel Fold Coarse-Pointer Rail Touch Isolation & Filter Bar (`web/v9/v9_passkeys.css`, `web/v9/v9_overlay_shell.css`)**: Scoped `#v9ProfilePasskeysMount`, `#v9ActiveLeasesMount`, and `#v9SecurityTimeoutsMount` in `@media (pointer: coarse)` / touch rules with `position: relative` directly on buttons/pills and `position: relative; z-index: 2` on the left rail so `Revoke::after` can no longer cover rail taps; aligned the Active Leases filter group (`30px` height / `24px` buttons, `overflow-x: auto; overflow-y: hidden`).
+- **Approval Page `401` Passkey Re-Prompt & Superseded Fallback (`web/approve.html`)**: Handled `401` on initial request load and approve/deny submit by returning to the Passkey sign-in gate with `"Session expired."` and an authoritative `/web/api/auth/status` refresh guarded by a generation counter (`rt`), reloading pending requests after sign-in, restoring `100dvb` height, and offering an explicit **Review Active** button (`#altB`) when `?lease_request=<id>` points to a superseded request (`14,567 B` raw / `15,293 B` boot-injected).
+- **Release 5.6.0 Rollup (`v5.5.3`–`v5.6.0`, Tickets `#219`–`#228`)**: Ships together with the `v5.5.3` foundation below (Price Book CI ordering & JSON budget exemption, Helium `repo-scout` + standalone `rapid-prototyper` routing, 5-model daily telemetry & prompt cache hit counters, lease/SW notification self-dismiss, and faster zero-leak showcase scanning).
+
+## [5.5.3] — 2026-12-26
+
+### Added
+- **Overwatch Speed & First-Pass Success Card (`#v9SpeedCard`, `src/agy_nexus/speed_{helpers,telemetry}.py`, `web/v9/v9_{speed_card,speed_plot,demo_speed}.js`, `web/v9/v9_speed_card.css`)**: Placed directly above `#v9WireCard` with `Subagent` <-> `Model` toggle, single-row 4-preset **Plot Purpose** toolbar (`First-Pass Speed`, `Cache Efficiency`, `7d Code Survival`, `Rework Drag`) with muted mono in-grid Y/X captions and active-column highlight, `True Scatter: Age` continuous time-bucketed slices / `Spread Bars` (small `r=7`/`8` `L`/`M`/`H` effort rings + p25–p75 whiskers with `3px` caps) / `Off`, Y-axis outlier guard (`runs<=2` pinned low), `Deprecated (N)` card-blended muted gray toggle (`argon`, `flash_3_8`, `gpt_oss_120b` hidden by default), `Show All`, popover tooltip with **Cache Hit Rate**, sortable 9-column table (`Cache %` + `Rework` + `75–100%` First-Pass Clean bar), footer legend, and tap-row-to-solo.
+
+### Changed
+- **Five-Model Daily-Count Telemetry, Cache Hit Counters & Helium Routing (`src/agy_nexus/telemetry_scanner.py`, `src/agy_nexus/fleet_index.py`, `src/agy_nexus/role_aliases.py`, `src/agy_nexus/run_advisor.py`, `src/agy_nexus/handoff_templates.py`, `agents/`)**: Upgraded transcript scan (`CACHE_VERSION=12`, `scan_v=5`) to capture per-turn prompt `in_tok`/`cache_tok` (`schema_version=2` `cache_pct`, quartiles, per-slice `ch`), preserve retired pre-Dec-1 model keys under `deprecated`/`sunset_date`, and resolve non-subagent main-chat turns in `Models` view across all five active models; routed `repo-scout` to **Gemini Helium Medium** (`3–10` files, `20–50` steps; escalating `10+`-file audits to `lead-architect`) and unlocked `rapid-prototyper` for standalone scratch UI prototypes and isolated test files (`Keep Worktree OFF` allowed; Strong-Spec Guardrail Contract preserved).
+
+### Fixed
+- **Price Book Sync CI Ordering & Structured JSON Ceiling Exemption (`.github/workflows/catalog-sync.yml`, `src/agy_nexus/hygiene.py`, `tests/test_v545_target_guide_rebalance.py`)**: Switched CI install to `-e .`, ordered `--validate-strict --require-jsonschema`, `--render-docs`, `--render-docs --check`, allowlist, symlink, and `antigravity_ide` lock checks ahead of `pytest`, exempted `src/agy_nexus/data/*.json` and `schemas/*.json` from the 500-line code ceiling (`MAX_CATALOG_BYTES <= 256 KB`), and added `tests/test_v553_catalog_sync_order_and_json_budget.py`.
+- **Approved-Lease Notification Bar & Web Push SW Self-Dismiss (`src/agy_nexus/{lease_requests,relay_bus,notifications_web_api,web_push}.py`, `web/v9/v9_notifications.js`, `web/sw.js`)**: Tagged lease notices (`nexus-<request_id>`), auto-dismissed resolved/expired requests across store sweeps, SSE (`sseLeaseSeq` race guard), notifications API, and Service Worker (`getNotifications` + `closeLeaseNotifications` + `nexus:lease_resolved`), and added `tests/test_v554_speed_card_and_helium_routing.py` and `tests/test_v555_lease_dismiss_and_speed_polish.py`.
+- **Showcase Privacy Scanner Performance (`scripts/build_github_showcase.py`, `scripts/showcase_digest_scrub.py`)**: Precompiled allowlist specs with literal containment guards, switched live UUID checks to single-pass regex set intersection, added zero-false-negative interior-token relay prefiltering, and deduplicated/memoized `find_personal_identifier_leaks` hashing for fast deterministic CI builds (`0` privacy or copy leaks).
+
 ## [5.5.2] — 2026-12-23
 
 Thanks to `@PersimmonYY` for Issue `#30` & PR `#31`.
@@ -395,51 +423,4 @@ Rolls up pull requests 4 through 6 and Steps 1 through 5B on `develop`.
 - **Workflow Baseline, Tests & PWA Sync (`docs/WORKFLOWS.md`, `docs/DEPLOYMENT.md`, `web/`, `tests/test_v408_ghcr_stdio_and_registry.py`)**:
   - Added `Workflow 7: WF-07 — Public GHCR Container, Stdio Mode & MCP Registry OIDC Publishing` and Common Terms (`GHCR OCI Package`, `MCP Registry Manifest`, `Stdio Container Mode`) to `docs/WORKFLOWS.md`, bumped `4.0.8` (`agy-nexus-v4.0.8`), and verified full `pytest` + `--self-test` + Docker `--stdio` smoke suite.
 
-## [4.0.7] — 2026-11-23
-
-### Added & Improved
-- **4-Gate `WF-XX` & Common Terms Workflow Engine (`docs/WORKFLOWS.md`, `workflow_baseline.py`, `workflow_gate.py`, `handoff.py`, `tools_praxis.py`, `tools_session.py`, `virtual_uris.py`, `config.py`)**:
-  - Added a `Common Terms Glossary` and explicit `WF-01..WF-06` flow headings in `docs/WORKFLOWS.md` without banned terminology, and upgraded `discover_project_workflows` + `format_workflow_baseline_for_wire` so `load_session_into_gemini` and `workflow:baseline` always return `workflow_status` (`READY` vs `MISSING_BASELINE`), the complete `WF-01..WF-NN` index, and `Common Terms` within `< 20 KB` wire caps.
-  - Added `workflow_ids`, `workflow_delta`, and `user_terms` parameters to `send_handoff_and_resume`, enforced all 4 plain-language workflow pre-flight gates (`NEEDS_WORKFLOW_SPEC`, `WORKFLOW_BOOTSTRAP_REQUIRED`, `HANDOFF_REJECTED_PLAIN_LANGUAGE` + `WF-XX` binding checks) while preventing `allow_chained_publish=True` from bypassing non-closeout checks, and auto-injected matched `WF-XX` sections + `Common Terms` into `scratch/gemini_research_handoff.md`.
-  - Persisted `workflow_ids`, `workflow_delta`, and `docs/WORKFLOWS.md` baseline fingerprints onto staged tickets (`handoff_queue.py`) and gated `praxis_update_handoff(status="COMPLETED")` with `WORKFLOW_DOC_NOT_UPDATED` whenever `docs/WORKFLOWS.md` is left untouched on `bootstrap` / `add_new` / `update_existing` tickets.
-- **Thicker Mobile/Tablet Topbar, Hourly Error-Bar Legend & Dedicated Table Legends (`web/v9/`)**:
-  - Upgraded `< 680px` folded topbar ergonomics in `v9_shell.css` (`40px` Row 1 targets with `>= 40px` menu button / `18px` icon / `13px` tabs; `36px` Row 2 buttons with `>= 36px` `<`/`>` steppers; `6px` row gap; `8px 12px` padding; `0` horizontal overflow at `390px`) and expanded `680px–1099px` tablet topbar to `56px` with `36px` controls.
-  - Fixed `buildCadenceWhiskerOption` (`v9_billing.js`) ECharts legend icons and `itemStyle.color` to match Teal `Min–Max Range` I-beams, Blue `Active Avg` horizontal tick/dash, and Purple `Last 24h` circles across all 4 themes.
-  - Added reactive `V9.SparkBars.renderTableLegend(kind, metric)` `.v9-table-legend` swatch bars directly above Model Workload, Subagent Workload, Top Projects, and Project Sessions tables (`v9_spark_bars.js`, `v9_tables_and_rail.css`, `v9_analytics.js`, `v9_project_view.js`, `index.html`), clarified Subagent per-run text as `<avg> avg · <max> max`, and cleaned chart header subtitles.
-- **Opt-In Gemini Linux VM Screenshot Audit (`config.py`, `media.py`, `retirement.py`, `tools_session.py`, `tools_media.py`, `docs/DEPLOYMENT.md`)**:
-  - Added Rule 6 (`OPT-IN GEMINI VM VISUAL AUDIT`) in `mcp.instructions` and `VISUAL_INSPECTION_HINT` across `load_session_into_gemini` and `inspect_visual_artifacts` so Gemini always presents clickable 7-day `signed_url` links at zero extra token cost first and prompts via `<ElicitationsGroup>` (`Have Gemini audit screenshots in VM (uses extra tokens)`) before pulling images with the `Google-Agent` User-Agent.
-  - Updated `docs/DEPLOYMENT.md` (Section 4 Step 2.3) and `docs/WORKFLOWS.md` (`WF-04`) to permit trailing query strings (`(\?.*)?`) on `/web/media/` for Gemini mobile `?hl=en-US` links over split-DNS.
-- **Docs, Tests & PWA Sync**: Bumped `4.0.7` (`agy-nexus-v4.0.7`), added `tests/test_v407_workflow_gates_and_mobile_legends.py`, updated `test_v404` & version parity tests, and refreshed showcase snapshots, `docs/assets/*.png`, and verified responsive visuals (`390x844`, `820x1080`, `900x1000`, `1440x900`).
-
-## [4.0.6] — 2026-11-23
-
-### Added & Improved
-- **Enforce `@Agy Nexus Mcp` 1-Tap `<FollowUp>` / `<ElicitationsGroup>` Reply Chips Across All Tools & Lifecycles**:
-  - Added `REPLY_PROMPT_GUIDANCE` in `src/agy_nexus/config.py`, upgraded `FastMCP` Rule 5 with explicit `<FollowUp label="..." query="@Agy Nexus Mcp ..." />` and `<ElicitationsGroup>` XML syntax + required `@Agy Nexus Mcp ` prefix and exact `conversation_id` / `handoff_id` / `project_name` embedding, and updated `LOCKED_RESPONSE` with next-turn `@Agy Nexus Mcp` guidance.
-  - Upgraded `build_suggested_actions()` (`src/agy_nexus/retirement.py`) to accept `handoff_id`, support the `retired` state (prioritized before `step_count >= 900`), prefix all `options` and `query` attributes with `@Agy Nexus Mcp `, embed `conv_id`/`handoff_id`/`target`, and emit `html.escape(..., quote=True)` `followup_xml` strings.
-  - Wired `handoff_id=hid` and `REPLY_PROMPT_GUIDANCE` into `src/agy_nexus/handoff.py`, attached lifecycle `suggested_actions` inside `load_session_into_gemini` (`tools_session.py`), and appended `REPLY_PROMPT_GUIDANCE` across `unlock_sessions`, `list_saved_sessions`, `ask_workspace_readonly`, `inspect_git_diff`, `inspect_visual_artifacts`, `get_session_tree`, `list_models_and_agents`, and `manage_background_run`.
-- **Docs, Tests & PWA Sync**: Preserved Workflows 1–6 and documented 1-tap reply-chip guidance in `docs/WORKFLOWS.md` (`v4.0.6`), bumped PWA/SW (`agy-nexus-v4.0.6`), added `tests/test_v406_reply_prompt_guidance.py`, and refreshed `demo_snapshot.js` + `README.md`.
-
-## [4.0.5] — 2026-11-23
-
-### Fixed
-- **Workspace Gallery `All` (`Select All`) Scoped Strictly to Session Captures (`web/v9/v9_gallery.js`)**:
-  - Tracked `currentSessionItems` separately from `currentVisualItems` so clicking **`All`** (`#v9GalAllBtn`) selects only active session captures (`sessionCaps`) and never silently selects collapsed **`Shared Repo Assets`** (`#v9RepoAssetsDrawer`) or inflates `"N selected"` / `PNGs` / `Contact Sheet` / `Download ZIP` exports.
-  - Updated `#v9GalAllBtn` label & disabled logic so selecting all session captures immediately flips the button to **`Clear`**, and a `0`-capture session disables **`All`** unless clearing manually selected repo assets.
-  - Isolated `Shift+Click` (`handleShiftSelect`) and drag/touch gestures (`bindGalleryGestures`) strictly per grid (`#v9GalGrid` vs `#v9RepoAssetsGrid`) so selection ranges never cross between session captures and shared repo assets.
-- **Docs, Tests & PWA Sync**: Updated Workflow 4 & Workflow 6 (`CACHE_NAME = "agy-nexus-v4.0.5"`, `?v=4.0.5`) in `docs/WORKFLOWS.md`, added Node VM & API regression tests (`tests/test_v405_gallery_select_all_scope.py`), and refreshed `demo_snapshot.js`, `README.md`, and `build/gh-pages/` (`0` leaks).
-
-## [4.0.4] — 2026-11-23
-
-### Option A Hybrid Range Whiskers & Target/Seam Caret Bars + Subagent Step-Cap Alerts
-- **Per-Run Outlier, Active-Day Range & Trailing 24h Backend Telemetry (`src/agy_nexus/stats_metrics.py`, `cost_ledger.py`, `stats_aggregator.py`, `stats_series.py`, `project_stats.py`, `stats.py`)**:
-  - Computed exact active-day `min_daily_*`, `avg_daily_*`, `max_daily_*` (`Steps`, `Tokens`, `$ Cost`) and trailing 24-hour (`last_24h_*` + `has_last_24h`) activity across live and archived ledgers (`l24_slots`), plus session `is_retired` status from `RETIRED.json`.
-  - Added per-run subagent distributions (`min_steps_per_run`, `avg_steps_per_run`, `max_steps_per_run`, `min/avg/max_tokens_per_run`, `min/avg/max_cost_per_run`, `last_run_*`, `over_120_runs`) and 24h model `last_24h_steps`/`tokens`/`cost_usd` metrics.
-- **Hybrid Range Whiskers & Target/Seam Caret Bars (`web/v9/v9_spark_bars.js`, `v9_tables_and_rail.css`, `v9_analytics.js`, `v9_project_view.js`, `v9_demo_adapter.js`)**:
-  - **`Top Projects (Daily)`**: Active-Day Range Whisker (`Min..Peak Day` stem, `│` crossbar at `Active-Day Avg`, `●` dot at `Last 24h` — hollow muted dot when idle in an active window, omitted in closed windows) scaled to highest table peak, reactive to `[Steps | Tokens | $ Cost]`, and sortable via `V9.TableSort`.
-  - **`Subagent Workload`**: Per-Run Outlier Whisker (`Min/run..Max/run`, `│` at `Avg/run`, `●` at `Latest Run` / `Last 24h`) with amber `2.5x` burn outlier badges and fault `>120` step-cap warnings when runs exceed `120` steps (`max_steps_per_run > 120` / `over_120_runs > 0`).
-  - **`Model Workload`**: Target Guide `│` + `Last 24h ▾` Caret Bar with reactive `Actual %` & `Guide / Delta` across `Steps`, `Tokens`, and `$ Cost`.
-  - **`Project Sessions (Daily)`**: `320│ / 700▾` Context-Seam Caret Bar in `Steps` mode (highlighting `500+` warning / `700+` rollover alert on unretired sessions vs. muted `RET` on `RETIRED` sessions) and `Project Avg │ + Last 24h ▾` burn bar in `Tokens` / `$ Cost` modes.
-- **Packaging, PWA & Docs**: Registered `v9_spark_bars.js` in `PWA_ASSETS` (`src/agy_nexus/web_routes.py`), `web/sw.js` (`CACHE_NAME = "agy-nexus-v4.0.4"`, `?v=4.0.4`), updated Workflow 6 in `docs/WORKFLOWS.md`, refreshed `demo_snapshot.js`, `README.md`, `docs/assets/`, and `build/gh-pages/` (`0` leaks).
-
-> Older releases (`v1.0.0` – `v4.0.3`) are archived in [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md).
+> Older releases (`v1.0.0` – `v4.0.7`) are archived in [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md).

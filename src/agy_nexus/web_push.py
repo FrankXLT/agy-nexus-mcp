@@ -424,9 +424,12 @@ def _build_compact_payload(payload: dict[str, Any]) -> str:
         "id": str(raw.get("id") or ""),
         "data": data_obj,
     }
+    if compact["event"] == "lease_approval" and (req_id := str(data_obj.get("request_id") or "").strip()) and re.fullmatch(r"lreq_[A-Za-z0-9_-]+", req_id):
+        compact["tag"] = tag = f"nexus-{req_id}"
+        data_obj["tag"] = tag
     if len((encoded := json.dumps(compact, separators=(",", ":"), ensure_ascii=False)).encode("utf-8")) <= MAX_PAYLOAD_BYTES:
         return encoded
-    keep_keys = ("request_id", "match_code", "default_duration_hours", "default_revisit_seconds", "scope", "standing", "request_kind", "discovery", "requested_query")
+    keep_keys = ("request_id", "match_code", "default_duration_hours", "default_revisit_seconds", "scope", "standing", "request_kind", "discovery", "requested_query", "tag")
     compact["data"] = {k: v for k, v in data_obj.items() if k in keep_keys}
     if len((encoded := json.dumps(compact, separators=(",", ":"), ensure_ascii=False)).encode("utf-8")) <= MAX_PAYLOAD_BYTES:
         return encoded

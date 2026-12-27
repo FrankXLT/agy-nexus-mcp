@@ -89,15 +89,29 @@ async def _read_post_json(receive: Any, send: Any, method: str) -> dict[str, Any
     return await _read_json_or_error(receive, send, method)
 
 
+def _active_notices_and_leases() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Sweep resolved lease notices against pending lease requests and return active notices and pending leases."""
+    if hasattr(lease_requests, "list_pending_and_statuses"):
+        pending, statuses = lease_requests.list_pending_and_statuses()
+    else:
+        pending = lease_requests.list_pending_lease_requests()
+        statuses = lease_requests.get_request_statuses() if hasattr(lease_requests, "get_request_statuses") else None
+    active_ids = {str(r.get("request_id") or "").strip() for r in pending if r.get("request_id")}
+    if hasattr(relay_bus, "sweep_resolved_lease_notices"):
+        relay_bus.sweep_resolved_lease_notices(active_ids, known_statuses=statuses)
+    return relay_bus.list_notices(limit=40), pending
+
+
 def _load_notifications_config() -> dict[str, Any]:
     """Assemble full notification preferences, push, webhook, notice, and lease-request state."""
+    notices, pending = _active_notices_and_leases()
     return {
         "ok": True,
         "triggers": relay_bus.get_notification_prefs(),
         "push": {"public_key": web_push.get_vapid_public_key(), "subscriptions": web_push.list_subscriptions()},
         "webhook": webhook_notifier.get_webhook_config(),
-        "notices": relay_bus.list_notices(limit=40),
-        "pending_lease_requests": lease_requests.list_pending_lease_requests(),
+        "notices": notices,
+        "pending_lease_requests": pending,
     }
 
 
@@ -129,10 +143,13 @@ def _subscribe_sync(sub: Any, user_agent: str, label: str) -> dict[str, Any]:
 
 def _load_sse_snapshot() -> dict[str, Any]:
     """Load initial SSE snapshot frame payload."""
+    server_ts = time.time()
+    notices, pending = _active_notices_and_leases()
     return {
         "frame_v": 1,
-        "notices": relay_bus.list_notices(limit=40),
-        "pending_lease_requests": lease_requests.list_pending_lease_requests(),
+        "server_ts": server_ts,
+        "notices": notices,
+        "pending_lease_requests": pending,
         "lease_defaults": session_leases.get_lease_defaults(),
     }
 
@@ -267,11 +284,24 @@ async def _handle_notifications_routes(api_path: str, scope: Mapping[str, Any] |
         if body.get("all") is True:
             await _send_json(send, 200, await anyio.to_thread.run_sync(relay_bus.dismiss_all_notices), method=method)
             return True
-        if not (nid := str(body.get("notice_id") or "").strip()):
-            await _send_json(send, 400, {"ok": False, "code": "NOTICE_ID_REQUIRED", "error": "notice_id or all=true is required."}, method=method)
+        for field in ("notice_id", "dedupe_key", "request_id"):
+            val = body.get(field)
+            if val is not None and (not isinstance(val, str) or len(val) > 120):
+                await _send_json(send, 400, {"ok": False, "code": "INVALID_DISMISS_PARAM", "error": f"{field} must be a string <= 120 characters."}, method=method)
+                return True
+        if nid := (body.get("notice_id") or "").strip():
+            res = await anyio.to_thread.run_sync(relay_bus.dismiss_notice, nid)
+            await _send_json(send, 200 if res.get("ok") else 404, res, method=method)
             return True
-        res = await anyio.to_thread.run_sync(relay_bus.dismiss_notice, nid)
-        await _send_json(send, 200 if res.get("ok") else 404, res, method=method)
+        if (dkey := (body.get("dedupe_key") or "").strip()) and hasattr(relay_bus, "dismiss_notice_by_dedupe_key"):
+            res = await anyio.to_thread.run_sync(relay_bus.dismiss_notice_by_dedupe_key, dkey)
+            await _send_json(send, 200, res, method=method)
+            return True
+        if (rid := (body.get("request_id") or "").strip()) and hasattr(relay_bus, "dismiss_notice_by_dedupe_key"):
+            res = await anyio.to_thread.run_sync(functools.partial(relay_bus.dismiss_notice_by_dedupe_key, rid, lease_only=True))
+            await _send_json(send, 200, res, method=method)
+            return True
+        await _send_json(send, 400, {"ok": False, "code": "NOTICE_ID_REQUIRED", "error": "notice_id, dedupe_key, request_id, or all=true is required."}, method=method)
         return True
     if api_path == "/web/api/notifications/webhook/test":
         if await _read_post_json(receive, send, method) is None:
@@ -323,7 +353,11 @@ async def _handle_lease_requests_routes(api_path: str, method: str, receive: Any
         except ValueError as exc:
             await _send_json(send, 400, {"ok": False, "error": str(exc)}, method=method)
             return True
-        await _send_json(send, 200 if res.get("ok") else 404, res, method=method)
+        status = 200 if res.get("ok") else {
+            "REQUEST_NOT_FOUND": 404, "REQUEST_ALREADY_RESOLVED": 409, "REQUEST_EXPIRED": 409,
+            "LEASE_INVALID_PROJECT_SLUG": 400, "PROJECT_BOOTSTRAP_FAILED": 502,
+        }.get(str(res.get("code") or ""), 400)
+        await _send_json(send, status, res, method=method)
         return True
     return False
 

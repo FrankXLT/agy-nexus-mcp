@@ -157,13 +157,13 @@
   }
 
   function mountModelCaretToggle(tbody) {
+    const stack = document.getElementById("v9DailyStack"), toggle = document.getElementById("v9ModelCaretToggle");
+    if (stack?.classList?.contains?.("is-wlu-unified") || toggle?.closest?.(".v9-wlu-bridge") || parOf(toggle)?.classList?.contains?.("v9-wlu-bridge")) return;
     const card = (tbody && tbody.closest && tbody.closest("#v9ModelCard")) || document.getElementById("v9ModelCard");
     const head = card && card.querySelector ? card.querySelector(".v9-card-head") : null;
     if (!head || typeof head.appendChild !== "function") return;
-    const grp = head.querySelector ? head.querySelector(".v9-analytics-bar-grp") : null;
-    const subEl = document.getElementById("v9ModelPlotSub");
+    const grp = head.querySelector ? head.querySelector(".v9-analytics-bar-grp") : null, subEl = document.getElementById("v9ModelPlotSub");
     if (grp && subEl && parOf(subEl) !== grp) moveInto(grp, subEl);
-    const toggle = document.getElementById("v9ModelCaretToggle");
     if (toggle && (parOf(toggle) !== head || (head.children && head.children[head.children.length - 1] !== toggle))) moveInto(head, toggle);
   }
 

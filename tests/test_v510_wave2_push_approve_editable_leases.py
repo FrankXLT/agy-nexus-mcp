@@ -1129,7 +1129,7 @@ function makeNode(tag, id, attrs = {}, byId = null) {
 
   appBtn.dispatchEvent({ type: "click" });
   await new Promise((r) => setTimeout(r, 10));
-  assert.equal(fetchCalls.length, 1);
+  assert.equal(fetchCalls.length, 2);
   assert.equal(fetchCalls[0].url, "/web/api/leases/requests/lreq_modal1/respond");
   assert.deepEqual(fetchCalls[0].body, {
     action: "approve",
@@ -1138,6 +1138,8 @@ function makeNode(tag, id, attrs = {}, byId = null) {
     revisit_seconds: 7200,
     standing: false,
   });
+  assert.equal(fetchCalls[1].url, "/web/api/notifications/dismiss");
+  assert.deepEqual(fetchCalls[1].body, { request_id: "lreq_modal1" });
   assert.equal(dlg.open, false);
 
   // visibilitychange triggers throttled pending check

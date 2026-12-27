@@ -6,7 +6,8 @@
     "topbar_required_ids": ["v9ProfileBtn"],
     "profile_drawer_id": "v9ProfileDrawer",
     "profile_drawer_required_ids": [
-      "v9SettingsTablist",
+      "v9DrawerNavTabs",
+      "v9OverlaySectionPicker",
       "v9SettingsPanelAppearance",
       "v9SettingsPanelSecurity",
       "v9SettingsPanelNotifications",

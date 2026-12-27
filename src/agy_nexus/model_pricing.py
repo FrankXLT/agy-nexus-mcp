@@ -203,8 +203,8 @@ def classify_model_key_status(raw_model: str, agent_name: str = "") -> tuple[str
     bundle = _catalog_bundle()
     raw_s = (raw_model or "").strip()
     raw_up = raw_s.upper()
-    if (ph_entry := bundle.placeholder_map.get(raw_up)) is not None:
-        return ph_entry["model_key"], True
+    if (ph_entry := bundle.placeholder_map.get(raw_up)) is not None: return ph_entry["model_key"], True
+    if raw_up.startswith("M") and raw_up[1:].isdigit() and raw_up[1:].isascii() and (ph_entry := bundle.placeholder_map.get(f"MODEL_PLACEHOLDER_{raw_up}")) is not None: return ph_entry["model_key"], True
     raw_low = raw_s.lower()
     if raw_low in bundle.specs_map:
         return raw_low, True

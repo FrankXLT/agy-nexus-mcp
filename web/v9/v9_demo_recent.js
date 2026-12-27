@@ -413,6 +413,10 @@
     (Array.isArray(es.active_run_errors?.samples) ? es.active_run_errors.samples : []).forEach((s) => normRow(s, ["model_label"]));
   }
 
+  function decorateSpeed(payload) {
+    return (typeof window !== "undefined" && (window.V9DemoSpeed || window.AgyV9?.DemoSpeed)?.decorateSpeed || ((p) => p))(payload);
+  }
+
   function decorate(payload) {
     if (!payload || typeof payload !== "object") return payload;
     const isLive = resolveLiveFlag(payload);
@@ -425,10 +429,11 @@
     buildDemoModelBreakdown(payload);
     decorateWireTelemetry(payload);
     normalizeCanonicalModels(payload);
+    decorateSpeed(payload);
     return payload;
   }
 
-  const api = { decorate, decorateInsights, scopeInsights };
+  const api = { decorate, decorateInsights, scopeInsights, decorateSpeed };
   if (typeof window !== "undefined") {
     window.V9DemoRecent = api;
     window.AgyV9 = window.AgyV9 || {};

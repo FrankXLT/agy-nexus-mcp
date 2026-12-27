@@ -31,7 +31,7 @@ Serve as the primary high-throughput workhorse for **everyday implementation, me
 - Cohesive module splits (`<= 500 lines`/file, ceiling `650 lines`, functions `<= 100 lines`)
 - Unit-test fixture expansions and CRUD/boilerplate wiring
 
-Leave fast Gemini Helium first-pass prototyping (layout exploration, spacing rhythm, draft micro-copy in isolated worktrees) to `rapid-prototyper`, and leave intricate SVG/ECharts geometry, complex multi-viewport grid math, and deep concurrency/state-machine modules to `gemini-specialist`.
+Leave fast Gemini Helium first-pass prototyping (layout exploration, spacing rhythm, draft micro-copy in standalone scratch UI prototypes, new isolated test files, or optional worktrees) to `rapid-prototyper`, and leave intricate SVG/ECharts geometry, complex multi-viewport grid math, and deep concurrency/state-machine modules to `gemini-specialist`.
 
 ### Execution Protocol & Step Budget (`<= 120` Steps)
 1. **AST-First Scoped Read**: Inspect ONLY assigned `OWNED_FILES`—pull single-symbol AST slices first via `polyglot_outline(..., symbol=...)` / `symbol:<path>#<sym>` (`agy-praxis-mcp` / `serena`) before `view_file(StartLine=..., EndLine=...)` or full-file reads; avoid scanning unrelated directories.

@@ -1,14 +1,14 @@
-const CACHE_NAME = "agy-nexus-v5.5.2";
+const CACHE_NAME = "agy-nexus-v5.6.0";
 const SHELL_ASSETS = [
   /* AGY_SW_ASSETS_START */
-  "/web/v9/dist/v9_studio_css.f7cead69.min.css?v=5.5.2",
-  "/web/v9/dist/v9_auth_boot.9fed5d12.min.js?v=5.5.2",
-  "/web/v9/dist/v9_vendor.6e33bb74.min.js?v=5.5.2",
-  "/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.5.2",
-  "/web/v9/dist/v9_studio_js.cbea79f4.min.js?v=5.5.2",
-  "/web/demo_snapshot.js?v=5.5.2",
-  "/web/gallery_page.css?v=5.5.2",
-  "/web/gallery_page.js?v=5.5.2",
+  "/web/v9/dist/v9_studio_css.5a56fdda.min.css?v=5.6.0",
+  "/web/v9/dist/v9_auth_boot.9157c007.min.js?v=5.6.0",
+  "/web/v9/dist/v9_vendor.6e33bb74.min.js?v=5.6.0",
+  "/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.6.0",
+  "/web/v9/dist/v9_studio_js.ee1230ff.min.js?v=5.6.0",
+  "/web/demo_snapshot.js?v=5.6.0",
+  "/web/gallery_page.css?v=5.6.0",
+  "/web/gallery_page.js?v=5.6.0",
   "/web/manifest.webmanifest",
   "/web/icon.svg",
   "/web/icon-192.png",
@@ -22,11 +22,11 @@ const SHELL_ASSETS = [
 ];
 const SHELL_NAMES = new Set([
   /* AGY_SW_NAMES_START */
-  "v9/dist/v9_studio_css.f7cead69.min.css",
-  "v9/dist/v9_auth_boot.9fed5d12.min.js",
+  "v9/dist/v9_studio_css.5a56fdda.min.css",
+  "v9/dist/v9_auth_boot.9157c007.min.js",
   "v9/dist/v9_vendor.6e33bb74.min.js",
   "v9/dist/v9_gallery_tools.cc494492.min.js",
-  "v9/dist/v9_studio_js.cbea79f4.min.js",
+  "v9/dist/v9_studio_js.ee1230ff.min.js",
   "demo_snapshot.js",
   "gallery_page.css",
   "gallery_page.js",
@@ -167,17 +167,28 @@ function resolveSafeTargetUrl(data) {
   return webBase;
 }
 
+const RESOLVED_404_CODES = new Set([
+  "REQUEST_NOT_FOUND",
+  "REQUEST_ALREADY_RESOLVED",
+  "REQUEST_EXPIRED",
+]);
+const SAFE_LEASE_REQ_RE = /^lreq_[A-Za-z0-9_-]+$/;
+const SAFE_LEASE_TAG_RE = /^nexus-lreq_[A-Za-z0-9_-]+$/;
+
+function isWebClientUrl(rawUrl) {
+  if (typeof rawUrl !== "string" || !rawUrl) return false;
+  try {
+    const wb = getWebBase();
+    const u = new URL(rawUrl);
+    return u.origin === self.location.origin && (u.pathname === wb || u.pathname.startsWith(wb + "/") || u.pathname === "/web" || u.pathname.startsWith("/web/"));
+  } catch (_e) {
+    return false;
+  }
+}
+
 async function focusOrOpenWindow(targetUrl, msg) {
-  const webBase = getWebBase();
   const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  const webClient = list.find((c) => {
-    try {
-      const u = new URL(c.url);
-      return u.origin === self.location.origin && (u.pathname === webBase || u.pathname.startsWith(webBase + "/") || u.pathname.startsWith("/web"));
-    } catch (_e) {
-      return false;
-    }
-  });
+  const webClient = list.find((c) => c && isWebClientUrl(c.url));
   if (webClient) {
     if (typeof webClient.focus === "function") await webClient.focus().catch(() => {});
     if (msg && typeof webClient.postMessage === "function") webClient.postMessage(msg);
@@ -208,11 +219,14 @@ self.addEventListener("push", (event) => {
   const body = String(
     payload.body || (isLease ? [data.caller_project, data.session_title, data.match_code ? "Code: " + data.match_code : ""].filter(Boolean).join(" | ") : "")
   );
+  const leaseReqId = isLease && data.request_id != null ? String(data.request_id).trim() : "";
+  const leaseTag = leaseReqId && SAFE_LEASE_REQ_RE.test(leaseReqId) ? "nexus-" + leaseReqId : "";
+  const fallbackTag = isLease ? "" : (payload.tag || data.tag || ("nexus-" + (data.request_id || data.notice_id || data.event || payload.event || "notice")));
   const options = {
     body,
     icon: webBase + "/icon-192.png",
     badge: webBase + "/icon-192.png",
-    tag: data.tag || payload.tag || ("nexus-" + (data.request_id || data.notice_id || data.event || payload.event || "notice")),
+    tag: leaseTag || fallbackTag || "nexus-lease",
     requireInteraction: isLease,
     data: payload.data || payload,
   };
@@ -241,34 +255,96 @@ function buildLeaseActionBody(action, data) {
   return body;
 }
 
+async function closeLeaseNotifications(requestId, explicitTag) {
+  const rawRid = requestId != null ? String(requestId).trim() : "";
+  const rid = SAFE_LEASE_REQ_RE.test(rawRid) ? rawRid : "";
+  const rawTag = typeof explicitTag === "string" ? explicitTag.trim() : "";
+  const tag = SAFE_LEASE_TAG_RE.test(rawTag) ? rawTag : "";
+  const tags = new Set();
+  if (tag) tags.add(tag);
+  if (rid) tags.add("nexus-" + rid);
+  if (!tags.size && !rid) return 0;
+  if (!self.registration || typeof self.registration.getNotifications !== "function") return 0;
+  try {
+    const list = await self.registration.getNotifications();
+    let closed = 0;
+    for (const n of Array.isArray(list) ? list : []) {
+      if (!n || typeof n.close !== "function") continue;
+      const nTag = typeof n.tag === "string" ? n.tag : "";
+      const nRid = n.data && n.data.request_id != null ? String(n.data.request_id) : "";
+      if ((nTag && tags.has(nTag)) || (rid && nRid === rid)) {
+        n.close();
+        closed += 1;
+      }
+    }
+    return closed;
+  } catch (_e) {
+    return 0;
+  }
+}
+
+self.addEventListener("message", (event) => {
+  if (!event) return;
+  if (event.origin !== self.location.origin) return;
+  if (!event.source || !isWebClientUrl(event.source.url)) return;
+  const msg = event.data;
+  if (!msg || typeof msg !== "object") return;
+  if (msg.type !== "nexus:close_notification" && msg.type !== "nexus:lease_resolved") return;
+  const rawRid = typeof msg.request_id === "string" ? msg.request_id.trim() : "";
+  const rid = SAFE_LEASE_REQ_RE.test(rawRid) ? rawRid : "";
+  const canonTag = rid ? "nexus-" + rid : "";
+  const rawTag = typeof msg.tag === "string" ? msg.tag.trim() : "";
+  const safeTag = SAFE_LEASE_TAG_RE.test(rawTag) && (!canonTag || rawTag === canonTag) ? rawTag : "";
+  if (!canonTag && !safeTag) return;
+  const p = closeLeaseNotifications(rid, safeTag);
+  if (typeof event.waitUntil === "function") event.waitUntil(p);
+});
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const webBase = getWebBase();
   const action = event.action || "";
   const data = (event.notification && event.notification.data && typeof event.notification.data === "object") ? event.notification.data : {};
+  const notifTag = event.notification && typeof event.notification.tag === "string" ? event.notification.tag : "";
   const targetUrl = resolveSafeTargetUrl(data);
   event.waitUntil((async () => {
-    const reqBody = data.request_id ? buildLeaseActionBody(action, data) : null;
+    const safeRid = data.request_id != null && SAFE_LEASE_REQ_RE.test(String(data.request_id).trim()) ? String(data.request_id).trim() : "";
+    const reqBody = safeRid ? buildLeaseActionBody(action, data) : null;
     if (reqBody) {
-      let ok = false;
+      let respOk = false;
+      let resolved = false;
       try {
-        const resp = await fetch(webBase + "/api/leases/requests/" + encodeURIComponent(data.request_id) + "/respond", {
+        const resp = await fetch(webBase + "/api/leases/requests/" + encodeURIComponent(safeRid) + "/respond", {
           method: "POST",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(reqBody),
         });
-        ok = Boolean(resp && resp.ok);
+        respOk = Boolean(resp && resp.ok);
+        if (resp && (resp.ok || resp.status === 409 || resp.status === 410)) {
+          resolved = true;
+        } else if (resp && resp.status === 404) {
+          const body = typeof resp.json === "function" ? await resp.json().catch(() => ({})) : {};
+          resolved = Boolean(body && RESOLVED_404_CODES.has(body.code));
+        }
       } catch (_e) {
-        ok = false;
+        respOk = false;
+        resolved = false;
       }
-      if (ok) {
+      if (resolved) {
+        await closeLeaseNotifications(safeRid, SAFE_LEASE_TAG_RE.test(notifTag) ? notifTag : "");
         const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-        const msg = { type: "nexus:lease_resolved", request_id: data.request_id, status: action === "deny" ? "DENIED" : "APPROVED" };
-        list.forEach((c) => { if (typeof c.postMessage === "function") c.postMessage(msg); });
+        const msg = {
+          type: "nexus:lease_resolved",
+          request_id: safeRid,
+          status: respOk ? (action === "deny" ? "DENIED" : "APPROVED") : "RESOLVED",
+        };
+        list.forEach((c) => {
+          if (c && c.url && isWebClientUrl(c.url) && typeof c.postMessage === "function") c.postMessage(msg);
+        });
         return;
       }
-      await focusOrOpenWindow(targetUrl, { type: "nexus:open_lease_request", request_id: data.request_id, payload: data });
+      await focusOrOpenWindow(targetUrl, { type: "nexus:open_lease_request", request_id: safeRid, payload: data });
       return;
     }
     await focusOrOpenWindow(targetUrl, { type: "nexus:notification_click", payload: data });

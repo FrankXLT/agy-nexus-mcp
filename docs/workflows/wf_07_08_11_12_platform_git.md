@@ -27,17 +27,17 @@ Companion runbook to [WORKFLOWS.md](../WORKFLOWS.md) covering GHCR/stdio/OIDC pu
 ---
 
 <a id="wf-08"></a>
-## WF-08 — Shared Price Book Sync, Subagent Model Adjudication & Unmapped Barcode Alerts (`v4.1.0 / v5.0.0 / v5.2.1 / v5.3.1 / v5.4.5`)
+## WF-08 — Shared Price Book Sync, Subagent Model Adjudication & Unmapped Barcode Alerts (`v4.1.0 / v5.0.0 / v5.2.1 / v5.3.1 / v5.4.5 / v5.5.3`)
 
 ### Two-File Price Book, Security Validator & Override Lifecycle
-- **Two-File Ground Truth (`v4.1.0` / `v5.4.5`)**:
+- **Two-File Ground Truth (`v4.1.0` / `v5.4.5` / `v5.5.3`)**:
   - `src/agy_nexus/data/model_catalog.json` stores `catalog_revision` (`4`, `2026-12-21`) + `updated_at` and separates `public_api` specs (`262,144` curated output floor) from locked `antigravity_ide` tier metadata (Hydrogen-first `target_pct`: `45/20/20/5` Google & `7/3` Partner on `ultra-20x`, `38/17/15/5` & `17/8` on `ultra-5x`, preserving `90/10` and `75/25`).
-  - `src/agy_nexus/data/cost_ledger.json` stores `rate_epochs` compiled deterministically into `docs/PRICING_HISTORY.md` (`scripts/catalog_sync.py --render-docs`), documented in `src/agy_nexus/data/README.md` and `.github/WORKFLOWS_GOVERNANCE.md`.
+  - `src/agy_nexus/data/cost_ledger.json` stores `rate_epochs` compiled deterministically into `docs/PRICING_HISTORY.md` (`scripts/catalog_sync.py --render-docs`), documented in `src/agy_nexus/data/README.md` and `.github/WORKFLOWS_GOVERNANCE.md`. Structured Price Book JSONs under `src/agy_nexus/data/` (and `schemas/`) are exempt from the 500-line source ceiling and governed by the `<= 256 KB` byte cap (`MAX_CATALOG_BYTES`).
 - **Defense-in-Depth Validator (`catalog_validator.py`)**:
   - Enforces Draft 2020-12 JSON schemas (`additionalProperties: false`, `0 <= rate <= 500_000_000`), `<= 256 KB` stored cap (`16 MiB` temporary `models.dev` feed cap), `NaN`/`Infinity`/duplicate-key checks, anti-XSS/bidi/Markdown-injection checks, and `https://`-only vendor host allowlisting across `--validate-strict`, CI, `accept_catalog_override`, and `load_model_catalog`.
-- **Topbar Bell Upsert & Branch-Aware PR Sync**:
+- **Topbar Bell Upsert & Branch-Aware PR Sync (`v5.5.3`)**:
   - Unlocked `/web` resolves `upstream_branch` strictly in `{"main", "develop"}` (`AGY_CATALOG_BRANCH` -> local `develop` -> fail-closed `"main"`), showing updates inside `#v9NoticeBtn` (`[Preview Diff]` `#v9CatalogDiffDialog`, `[Accept Update]` `0600` `catalog_override.json`, `[Reset Override]`, auto-retiring when bundled `catalog_revision >= override.catalog_revision`).
-  - `.github/workflows/catalog-sync.yml` runs on Node 24 actions (`actions/*@v6`), updating `bot/catalog-sync` or `bot/catalog-sync-develop` strictly on allowed paths.
+  - `.github/workflows/catalog-sync.yml` runs on Node 24 actions (`actions/*@v6`), installs `-e .`, executes `--render-docs`, `--validate-strict --require-jsonschema`, `--render-docs --check`, and path-allowlist/symlink/`antigravity_ide` lock checks before `pytest`, and updates `bot/catalog-sync` or `bot/catalog-sync-develop` strictly on allowed paths.
 
 ### Subagent Adjudication, Epochs, Capacity Billing & OAW Pulse Sync
 - **Intended-vs.-Actual Adjudication & `is_registered`**:

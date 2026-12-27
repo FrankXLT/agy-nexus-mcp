@@ -314,14 +314,14 @@ async def get_or_serve_stats_bytes(
     fresh_entry: dict[str, Any] | None = None
     stale_entry: dict[str, Any] | None = None
     with _SWR_LOCK:
-        gen_before = _SWR_CACHE_GEN
-        entry = None if bypass_cache else _SWR_CACHE.get(cache_key)
-        if entry is not None:
+        gen_before, has_warm = _SWR_CACHE_GEN, False
+        if (entry := _SWR_CACHE.get(cache_key)) is not None:
             age = time.monotonic() - float(entry["built_mono"])
-            if age < stats_ttl:
-                _SWR_CACHE.pop(cache_key, None); _SWR_CACHE[cache_key] = entry; fresh_entry = entry
-            elif stats_ttl > 0.0 and age < _SWR_STALE_MAX_AGE_S and is_unpatched_build_fn:
-                _SWR_CACHE.pop(cache_key, None); _SWR_CACHE[cache_key] = entry; stale_entry = entry
+            is_fresh = age < stats_ttl
+            if (has_warm := is_fresh or (stats_ttl > 0.0 and age < _SWR_STALE_MAX_AGE_S and is_unpatched_build_fn)) and not bypass_cache:
+                _SWR_CACHE.pop(cache_key, None); _SWR_CACHE[cache_key] = entry
+                if is_fresh: fresh_entry = entry
+                else: stale_entry = entry
 
     now_ep = time.time()
     if fresh_entry is not None:
@@ -336,7 +336,7 @@ async def get_or_serve_stats_bytes(
         _schedule_bg_refresh(cache_key, build_fn, build_kwargs, gen_before)
         return resp_b
 
-    loop, flight_key, is_owner = asyncio.get_running_loop(), (cache_key, bool(bypass_cache)), False
+    loop, flight_key, is_owner = asyncio.get_running_loop(), (cache_key, bool(bypass_cache and has_warm)), False
     with _IN_FLIGHT_LOCK:
         loop_flights = _LOOP_IN_FLIGHT.setdefault(loop, {})
         fut = loop_flights.get(flight_key)

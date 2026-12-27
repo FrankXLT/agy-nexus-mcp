@@ -1,6 +1,6 @@
 # Tools, Roles & Price Book
 
-Complete technical reference for **AGY-Nexus MCP (`v5.5.2`)**: all **28 MCP tools** across both doorways, the **12 synced subagent roles**, runtime environment variables and state paths, HTTP/ASGI ports and endpoints, the active US subscription & API rate book, and terminal telemetry formats.
+Complete technical reference for **AGY-Nexus MCP (`v5.6.0`)**: all **28 MCP tools** across both doorways, the **12 synced subagent roles**, runtime environment variables and state paths, HTTP/ASGI ports and endpoints, the active US subscription & API rate book, and terminal telemetry formats.
 
 ---
 
@@ -59,7 +59,7 @@ AGY-Nexus separates remote observation from local execution across two isolated 
 | :--- | :--- | :--- |
 | `ask_workspace_readonly` (`file_subpath`) | `path/to/file.py`, `outline:<file>`, `symbol:<file>#<sym>`, `workflow:baseline`, `transcript:latest`, `brain:<artifact>`, `image:<target>` | Supports comma-separated batching up to `12` items; enforces home-project lease boundaries (`LEASE_SCOPE_MISMATCH` outside scope). |
 | `manage_background_run` (`action`) | `status`, `tail`, `stop`, `list`, `api_run`, `stats`, `telemetry`, `models`, `sessions`, `export_notebook` | `stats` supports `period` (`last_7d`, `last_30d`, `last_90d`, `mtd`, `qtd`, `ytd`) and `style` (`default`, `quick`, `rich`); `api_run`, `stop`, and `export_notebook` require `read_handoff`. |
-| `send_handoff_and_resume` (`handoff_mode`) | `feature_update`, `new_project`, `bug_or_visual_fix`, `prototype`, `release_closeout` | `execution_mode='auto'` selects Tier 1 fast path or Tier 2 full multi-agent plan + dual-review; `prototype` routes to `rapid-prototyper` (`Gemini Helium`) in an isolated worktree; supports `execution_target='background_api_run'` and `resume_headless=False`. |
+| `send_handoff_and_resume` (`handoff_mode`) | `feature_update`, `new_project`, `bug_or_visual_fix`, `prototype`, `release_closeout` | `execution_mode='auto'` selects Tier 1 fast path or Tier 2 full multi-agent plan + dual-review; `prototype` routes to `rapid-prototyper` (`Gemini Helium`) for standalone scratch UI prototypes and new isolated test files (`Keep Worktree OFF` allowed when standalone; isolated worktree optional unless editing shared tracked files or running parallel writers); supports `execution_target='background_api_run'` and `resume_headless=False`. |
 | `list_relay_headers` (`scope`) | `all`, `group`, `<group-tag>` (with or without `@`), `directed`, `gemini`, or `<project>` | `praxis_handoff_inbox` surfaces pending directed Project Notes (`rly-NNNN`) IDs so IDE sessions read only targeted entries. |
 
 ---
@@ -72,22 +72,22 @@ All 12 canonical definitions live in [`agents/`](../agents/README.md) and sync t
 | :--- | :---: | :--- | :---: | :--- | :--- |
 | `swarm-orchestrator` | `inherit` | Gemini 4 Carbon | Medium | Main Agent | Thin `< 250`-step Dual-Tab coordinator and wave router. |
 | `lead-architect` | `pro` | Gemini 4 Carbon | High | `RO+Ex` | 1M+ context blueprinting, schema design, and `OWNED_FILES` partitioning. |
-| `repo-scout` | `flash` | Gemini 4 Hydrogen | Low | `RO+Ex` | Directory mapping, AST symbol slicing, and fast grep scans. |
+| `repo-scout` | `flash` | Gemini Helium | Medium | `RO+Ex` | Bounded `3–10`-file read-only searches (`20–50` steps), AST symbol slicing, and directory mapping (escalate `10+`-file architectural audits to `lead-architect` on Carbon High). |
 | `test-auditor` | `flash` | Gemini 4 Hydrogen | Low | `RO+Ex` | Single closeout pass: bounded `pytest`, `--self-test`, showcase check, visual matrix, Strong-Spec prototype audits. |
 | `gemini-surgeon` | `flash` | Gemini 4 Hydrogen | High | `RW+Ex` | Default everyday HTML, CSS, DOM wiring, API routes, Python modules, tests, docs, and `<= 500L` splits. |
 | `gemini-specialist` | `pro` | Gemini 4 Neon | Medium | `RW+Ex` | Intricate SVG/ECharts geometry, multi-viewport grid math, and deep concurrency/state-machine modules (`1–2` files). |
-| `rapid-prototyper` | `flash` | Gemini Helium | High | `RW+Ex` | Isolated worktree first-pass prototyping under Strong-Spec Guardrail Contract prior to Carbon + Hydrogen/Neon promotion. |
+| `rapid-prototyper` | `flash` | Gemini Helium | High | `RW+Ex` | Unlocked first-pass prototyping for standalone scratch UI prototypes and new isolated test files (`Keep Worktree OFF` allowed when standalone; isolated worktree optional unless editing shared tracked files or running parallel writers) under Strong-Spec Guardrail Contract prior to Carbon + Hydrogen/Neon promotion. |
 | `partner-specialist` | `pro` | Claude Sonnet 5.5 | Medium | `RW+Ex` | Explicit-binding Strike-2 escalation fixes (`< 3k` token briefs) and primary implementer under `SHIFT_PARTNER`. |
 | `partner-backup` | `flash` | Claude Sonnet 5.5 | Medium | `RO+Ex` | Queries `quota-router.sh` for Partner Pool / Gemini Helium failover routing. |
 | `primary-sentinel` | `pro` | Gemini 4 Carbon | High | `RO` (shell-free) | Explicit-binding Mode A intra-Google security, auth, and contract gate (`0%` Partner cost). |
 | `secondary-sentinel` | `pro` | Gemini 4 Neon | High | `RO` (shell-free) | Diff-scoped race condition, resource leak, and 6-point invariant auditor. |
 | `partner-sentinel` | `pro` | Claude Sonnet 5.5 | High | `RO` (shell-free) | Explicit-binding Mode B cross-family auth, crypto, and `/dual-review` security gate. |
 
-> **Legacy & Wildcard Alias Rollup:** For historical telemetry and backward compatibility (`src/agy_nexus/role_aliases.py`), superseded template names (`argon-architect`, `flash-scout`, `flash-auditor`, `flash-surgeon`/`hydrogen-surgeon`, `neon-surgeon`/`argon-surgeon`, `claude-specialist`, `pool-failover`, `carbon-sentinel`, `argon-sentinel`, `claude-sentinel`), wildcard tokens (`research`, `*-sentinel`, `*-surgeon`), and `s1_sub_*` variants roll up deterministically into the canonical 12-role roster while keeping `Gemini 4 Hydrogen` (`gemini-surgeon`) and `Gemini Helium` (`rapid-prototyper`) distinct (see [`agents/README.md`](../agents/README.md)).
+> **Legacy & Wildcard Alias Rollup:** For historical telemetry and backward compatibility (`src/agy_nexus/role_aliases.py`), superseded template names (`argon-architect`, `flash-scout`, `flash-auditor`, `flash-surgeon`/`hydrogen-surgeon`, `neon-surgeon`/`argon-surgeon`, `claude-specialist`, `pool-failover`, `carbon-sentinel`, `argon-sentinel`, `claude-sentinel`), wildcard tokens (`research`, `*-sentinel`, `*-surgeon`), and `s1_sub_*` variants roll up deterministically into the canonical 12-role roster while keeping `Gemini 4 Hydrogen` (`gemini-surgeon`, `test-auditor`) and `Gemini Helium` (`repo-scout`, `rapid-prototyper`) distinct (see [`agents/README.md`](../agents/README.md)).
 
 ### Routing & Verification Discipline
 
-- **Hydrogen-First Everyday Routing + Guardrailed Helium Prototyping**: Everyday HTML, CSS, DOM wiring, API routes, tests, docs, and cohesive `<= 500`-line Python modules (`1–2` owned files/dispatch) route to `gemini-surgeon` (`Gemini 4 Hydrogen`), keeping `gemini-specialist` (`Gemini 4 Neon`) reserved for intricate SVG/ECharts geometry, multi-viewport grid math, or deep concurrency/state-machine modules. `rapid-prototyper` (`Gemini Helium`) runs strictly in an isolated worktree (`prototype` mode) under the **Strong-Spec Guardrail Contract** (`test-auditor` audit before `lead-architect` + `gemini-surgeon`/`gemini-specialist` promotion).
+- **Hydrogen-First Everyday Routing + Helium Scout & Unlocked Standalone Prototyping**: Everyday HTML, CSS, DOM wiring, API routes, tests, docs, and cohesive `<= 500`-line Python modules (`1–2` owned files/dispatch) route to `gemini-surgeon` (`Gemini 4 Hydrogen`), keeping `gemini-specialist` (`Gemini 4 Neon`) reserved for intricate SVG/ECharts geometry, multi-viewport grid math, or deep concurrency/state-machine modules. `repo-scout` runs on `Gemini Helium` (`Medium` effort) for bounded `3–10`-file read-only searches (`20–50` steps), escalating `10+`-file architectural audits to `lead-architect` (`Carbon High`). `rapid-prototyper` (`Gemini Helium`, `High` effort, `prototype` mode) is unlocked for standalone scratch UI prototypes and new isolated test files even when isolated worktrees are disabled (`Keep Worktree OFF` allowed when standalone; isolated worktree optional unless editing shared tracked files or running parallel writers), while preserving the **Strong-Spec Guardrail Contract** (`test-auditor` audit before `lead-architect` + `gemini-surgeon`/`gemini-specialist` promotion).
 - **Shell-Free Sentinels & Explicit Bindings**: `primary-sentinel`, `secondary-sentinel`, and `partner-sentinel` run without shell access (`<= 60` steps), auditing `review_diff.patch` (`praxis_review_bundle`) and `Lstart-Lend` symbol spans (`polyglot_outline`) only. `partner-specialist`, `primary-sentinel`, and `partner-sentinel` declare `modelBinding: explicit` (`model: pro` for Antigravity YAML loader compliance).
 - **Tab Affinity & Dual-Review**: Mode A (`primary-sentinel` + `secondary-sentinel`) executes at `0%` Partner usage in Gemini-pinned Tab 1; Mode B (`partner-sentinel` + `secondary-sentinel`) and `partner-specialist` target Claude Sonnet 5.5 in Tab 2.
 
@@ -151,7 +151,7 @@ All 12 canonical definitions live in [`agents/`](../agents/README.md) and sync t
 | `:8765` (HTTP/ASGI) | `/github-webhook-sync` | Webhook secret verification | Optional GitHub webhook sync proxy. |
 | Static (`web/site/` -> `/site/`) | `./`, `./demo/`, `./docs/` (`build/gh-pages/`) | Zero-leak static build (`scan_showcase_privacy`) | Three-route public project site (Overview, Interactive Demo, Docs Hub). |
 | `:8098` (Loopback) | `POST /agentapi`, `GET /health` | `X-Bridge-Token` + `HOST_BRIDGE_ALLOWED_CIDRS` | Host Companion for Language Server discovery, `60s` quota polling, and wakeups. |
-| `--stdio` (`0` ports) | `ghcr.io/frankxlt/agy-nexus-mcp:5.5.2 --stdio` | `nxl_` lease for private tools (`tools_praxis --stdio` local) | Zero-stdout JSON-RPC subprocess mode for local IDEs and MCP Inspector. |
+| `--stdio` (`0` ports) | `ghcr.io/frankxlt/agy-nexus-mcp:5.6.0 --stdio` | `nxl_` lease for private tools (`tools_praxis --stdio` local) | Zero-stdout JSON-RPC subprocess mode for local IDEs and MCP Inspector. |
 
 ### Host Companion Actions & CLI Entrypoints
 
@@ -211,7 +211,7 @@ Terminal MCP callers (`get_session_tree` and `manage_background_run`) emit fixed
 
 ```text
 ╔══════════════════════════════════════════════════════════════════════════╗
-║ AGY-NEXUS v5.5.2 // PROJECT -> CHAT -> SESSION ID HIERARCHY (COPY-READY) ║
+║ AGY-NEXUS v5.6.0 // PROJECT -> CHAT -> SESSION ID HIERARCHY (COPY-READY) ║
 ╠══════════════════════════════════════════════════════════════════════════╣
 ║ SLOTS: 3 | STAGED: 0 | IN-WORK: 3 | PINNED: 24 | TTL: 119.5m             ║
 ║ 3-2-1 BACKUP: a83e7f8 (SYNCED ✓ · 23763.1 KB · 2h ago)                   ║
@@ -240,7 +240,7 @@ Terminal MCP callers (`get_session_tree` and `manage_background_run`) emit fixed
 
 ```text
 ════════════════════════════════════════╤═══════════════════════════════
-AGY-NEXUS v5.5.2 // 91d (Dec 2 ◄── Sep  ┆ Up to Date (v5.5.2)
+AGY-NEXUS v5.6.0 // 91d (Dec 2 ◄── Sep  ┆ Up to Date (v5.6.0)
 ════════════════════════════════════════╪═══════════════════════════════
 GOOGLE 20x :  90.4% [████████┼█] HEALTHY┆ 0x 429s | Ultra-20x (T:>=90%)
 PARTNER 1x :   9.6% [░┼░░░░░░░░] OK     ┆ 88.0% Wk Left | Lim <=14.3%/d
@@ -261,7 +261,7 @@ Sonnet 5.5  [█░░░░░░░░░░░░░]  8.2%   8,232   1.4B   
 
 ```text
 ════════════════════════════════════════
-AGY-NEXUS v5.5.2 // 91d (Dec 2 ◄── Sep
+AGY-NEXUS v5.6.0 // 91d (Dec 2 ◄── Sep
 ════════════════════════════════════════
 G-20x:  90% [████████┼█] OK | 0x 429s
 P-1x :  10% [░┼░░░░░░░░] OK | 88% WkLft
