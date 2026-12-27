@@ -45,7 +45,7 @@ jobs:
       - name: Install test dependencies
         run: |
           python3 -m pip install --upgrade pip
-          pip install --no-cache-dir . pytest pytest-asyncio jsonschema
+          pip install --no-cache-dir -e . pytest pytest-asyncio jsonschema
 
       - name: Run fail-closed numeric Price Book sync
         run: |
@@ -94,8 +94,10 @@ jobs:
 
       - name: Validate schema, docs sync, path allowlist, and full pytest suite before opening PR
         run: |
-          pytest
           python3 scripts/catalog_sync.py --validate-strict --require-jsonschema
+          if [ -s "$RUNNER_TEMP/catalog_sync_summary.json" ] && python3 -c 'import json, os; from pathlib import Path; raise SystemExit(0 if json.loads((Path(os.environ["RUNNER_TEMP"]) / "catalog_sync_summary.json").read_text(encoding="utf-8")).get("changed") is True else 1)'; then
+            python3 scripts/catalog_sync.py --render-docs
+          fi
           python3 scripts/catalog_sync.py --render-docs --check
           python3 - <<'PY'
           import subprocess, sys
@@ -118,6 +120,7 @@ jobs:
               raise SystemExit(f"Blocked locked antigravity_ide change: {ide_diffs}")
           print("catalog-sync path allowlist OK:", paths)
           PY
+          pytest
 
       - name: Push or update single reusable branch-aware Price Book PR
         env:

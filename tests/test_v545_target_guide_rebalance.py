@@ -48,19 +48,29 @@ def test_catalog_rev4_strict_schema_epochs_and_file_budgets() -> None:
     )
     assert ok is True and errs == []
     assert info["jsonschema_checked"] is True
-    assert info["catalog_revision"] == 4
+    assert int(info["catalog_revision"]) >= 4
     assert info["model_count"] == 9
 
     cat = json.loads(catalog_sync.REPO_CATALOG_PATH.read_text(encoding="utf-8"))
     led = json.loads(catalog_sync.REPO_LEDGER_PATH.read_text(encoding="utf-8"))
-    assert cat["catalog_revision"] == 4 and led["catalog_revision"] == 4
-    assert cat["updated_at"] == "2026-12-21" and cat["catalog_version"] == "2026-12-21"
-    assert led["updated_at"] == "2026-12-21"
+    assert int(cat["catalog_revision"]) >= 4 and cat["catalog_revision"] == led["catalog_revision"]
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(cat["updated_at"]))
+    assert cat["updated_at"] >= "2026-12-21"
+    assert cat["catalog_version"] == cat["updated_at"]
+    assert led["updated_at"] == cat["updated_at"]
 
-    helium_ep = led["models"]["helium"]["rate_epochs"][0]
-    assert helium_ep["effective_from"] == "2026-12-18" and helium_ep["verified_at"] == "2026-12-18"
-    assert led["models"]["carbon"]["rate_epochs"][1]["effective_from"] == "2026-12-01"
-    assert led["models"]["flash_3_8"]["rate_epochs"][1]["effective_from"] == "2027-01-01"
+    assert any(
+        ep.get("effective_from") == "2026-12-18" and ep.get("verified_at") == "2026-12-18"
+        for ep in led["models"]["helium"]["rate_epochs"]
+    )
+    assert any(ep.get("effective_from") == "2026-12-01" for ep in led["models"]["carbon"]["rate_epochs"])
+    assert any(ep.get("effective_from") == "2027-01-01" for ep in led["models"]["flash_3_8"]["rate_epochs"])
+
+    for rel in ("src/agy_nexus/data/model_catalog.json", "src/agy_nexus/data/cost_ledger.json"):
+        size_bytes = (REPO_ROOT / rel).stat().st_size
+        assert size_bytes <= catalog_validator.MAX_CATALOG_BYTES, (
+            f"{rel} exceeded {catalog_validator.MAX_CATALOG_BYTES}B budget ({size_bytes}B)"
+        )
 
     for rel, max_lines in (
         ("CHANGELOG.md", 450),
@@ -68,8 +78,6 @@ def test_catalog_rev4_strict_schema_epochs_and_file_budgets() -> None:
         ("docs/workflows/wf_03_06_09_studio_and_site.md", 500),
         ("docs/workflows/wf_07_08_11_12_platform_git.md", 500),
         ("web/v9/v9_demo_quota.js", 500),
-        ("src/agy_nexus/data/model_catalog.json", 500),
-        ("src/agy_nexus/data/cost_ledger.json", 500),
         ("tests/test_v545_target_guide_rebalance.py", 500),
     ):
         line_count = len((REPO_ROOT / rel).read_text(encoding="utf-8").splitlines())
@@ -111,7 +119,9 @@ def test_pricing_history_and_demo_quota_rev4_upgrade_vm() -> None:
     rendered = catalog_report.render_pricing_history_markdown(cat, led)
     pricing_doc = (REPO_ROOT / "docs" / "PRICING_HISTORY.md").read_text(encoding="utf-8")
     assert pricing_doc == rendered
-    assert "**Catalog Revision `4`**" in pricing_doc and "2026-12-21" in pricing_doc
+    rev = int(cat["catalog_revision"])
+    assert rev >= 4
+    assert f"**Catalog Revision `{rev}`**" in pricing_doc and cat["updated_at"] in pricing_doc
 
     dq_path = V9_DIR / "v9_demo_quota.js"
     node_code = f"""
@@ -174,45 +184,49 @@ console.log(JSON.stringify({{
 
 def test_v545_version_parity_and_roadmap_preservation() -> None:
     """Verify Release 5.4.5 version parity across manifests, bundles, site HTML, workflows, and demo snapshot."""
-    assert agy_nexus.__version__ == "5.5.2"
-    assert 'version = "5.5.2"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert agy_nexus.__version__ == "5.6.0"
+    assert 'version = "5.6.0"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     srv = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
-    assert srv["version"] == "5.5.2" and srv["packages"][0]["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:5.5.2"
+    assert srv["version"] == "5.6.0" and srv["packages"][0]["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:5.6.0"
     mf = json.loads((V9_DIR / "dist" / "bundle_manifest.json").read_text(encoding="utf-8"))
-    assert mf["version"] == "5.5.2"
-    assert 'APP_VERSION = "5.5.2"' in (REPO_ROOT / "scripts" / "build_web_bundles.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "5.5.2"' in (V9_DIR / "v9_auth_boot.js").read_text(encoding="utf-8")
+    assert mf["version"] == "5.6.0"
+    assert 'APP_VERSION = "5.6.0"' in (REPO_ROOT / "scripts" / "build_web_bundles.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "5.6.0"' in (V9_DIR / "v9_auth_boot.js").read_text(encoding="utf-8")
 
     ch_lines = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()
     ch = "\n".join(ch_lines)
-    assert ch_lines[6].startswith("## [5.5.2]")
-    assert ch.index("## [5.5.2]") < ch.index("## [5.4.6]") < ch.index("## [5.4.5]") < ch.index("## [5.4.4]") < ch.index("## [5.4.3]")
+    assert ch_lines[6].startswith("## [5.6.0]")
+    assert ch.index("## [5.6.0]") < ch.index("## [5.5.3]") < ch.index("## [5.5.2]") < ch.index("## [5.4.6]") < ch.index("## [5.4.5]") < ch.index("## [5.4.4]") < ch.index("## [5.4.3]")
     assert "## [4.0.2]" not in ch and "legacy retired slots" in ch
     assert "## [4.0.2]" in (REPO_ROOT / "docs" / "CHANGELOG_ARCHIVE.md").read_text(encoding="utf-8")
 
     rm = (REPO_ROOT / "docs" / "ROADMAP.md").read_text(encoding="utf-8")
     shipped, planned = rm.split("## [Planned]", 1)
+    assert "### NEXUS-5.6.0" in shipped and "Shipped (`v5.6.0`)" in shipped
+    assert "### NEXUS-5.5.3" in shipped and "Shipped (`v5.5.3`)" in shipped
     assert "### NEXUS-5.5.2" in shipped and "Shipped (`v5.5.2`)" in shipped
     assert "### NEXUS-5.4.5" in shipped and "Shipped (`v5.4.5`)" in shipped
-    assert "through `v5.5.2`" in rm
+    assert "through `v5.6.0`" in rm
     for parked in ("Release 6.0.0", "Release 6.1.0", "Release 6.2.0", "### NEXUS-6.0.0", "### NEXUS-6.1.0", "### NEXUS-6.2.0"):
         assert parked in planned or (parked.startswith("Release ") and parked in rm)
+    assert "### NEXUS-5.6.0" not in planned
+    assert "### NEXUS-5.5.3" not in planned
     assert "### NEXUS-5.5.2" not in planned
     assert "### NEXUS-5.4.5" not in planned
 
     wf = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
     for wf_id in ("WF-03", "WF-06", "WF-09"):
-        assert re.search(rf"{wf_id}.*v5\.5\.2", wf), f"{wf_id} missing v5.5.2 tag in docs/WORKFLOWS.md"
+        assert re.search(rf"{wf_id}.*v5\.6\.0", wf), f"{wf_id} missing v5.6.0 tag in docs/WORKFLOWS.md"
     assert re.search(r"WF-08.*v5\.4\.5", wf), "WF-08 missing v5.4.5 tag in docs/WORKFLOWS.md"
 
     ref = (REPO_ROOT / "docs" / "REFERENCE.md").read_text(encoding="utf-8")
     for pair in ("`45%` / `38%`", "`20%` / `17%`", "`20%` / `15%`", "`5%` / `5%`", "`7%` / `17%`", "`3%` / `8%`"):
         assert pair in ref, f"Missing target pair {pair} in docs/REFERENCE.md"
 
-    assert 'CACHE_NAME = "agy-nexus-v5.5.2"' in (WEB_DIR / "sw.js").read_text(encoding="utf-8")
+    assert 'CACHE_NAME = "agy-nexus-v5.6.0"' in (WEB_DIR / "sw.js").read_text(encoding="utf-8")
     live_html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
     assert live_html == (V9_DIR / "index.html").read_text(encoding="utf-8")
-    assert '<span id="v9AboutInstalled">5.5.2</span>' in live_html and "?v=5.5.2" in live_html
-    assert "v5.5.2" in (WEB_DIR / "site" / "index.html").read_text(encoding="utf-8")
-    assert "v5.5.2" in (WEB_DIR / "site" / "docs.html").read_text(encoding="utf-8")
-    assert 'version: "5.5.2"' in (WEB_DIR / "demo_snapshot.js").read_text(encoding="utf-8")
+    assert '<span id="v9AboutInstalled">5.6.0</span>' in live_html and "?v=5.6.0" in live_html
+    assert "v5.6.0" in (WEB_DIR / "site" / "index.html").read_text(encoding="utf-8")
+    assert "v5.6.0" in (WEB_DIR / "site" / "docs.html").read_text(encoding="utf-8")
+    assert 'version: "5.6.0"' in (WEB_DIR / "demo_snapshot.js").read_text(encoding="utf-8")

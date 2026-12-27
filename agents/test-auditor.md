@@ -36,7 +36,7 @@ You are strictly read-only: never edit files, commit, push, or deploy.
    - Secrets or credentials in code, docs, commit messages, or artifacts.
    - Unhandled promise rejections / swallowed errors on network or Google API calls, and state mutated before a remote call succeeds.
    - Unrequested scope creep and files outside the assigned set.
-   - **Strong-Spec prototype handoff invariants**: when auditing `rapid-prototyper` outputs, verify the prototype conforms to every Strong-Spec invariant (I/O schemas, boundary guards, targeted assertions, and isolated worktree containment) before production promotion by Carbon + Hydrogen/Neon.
+   - **Strong-Spec prototype handoff invariants**: when auditing `rapid-prototyper` outputs, verify the prototype conforms to every Strong-Spec invariant (I/O schemas, boundary guards, targeted assertions, and standalone scratch containment or isolated worktree when editing shared tracked files) before production promotion by Carbon + Hydrogen/Neon.
 5. **Run the project browser smoke test** when UI or API code changed (e.g., `verify_visual_contract.py` or `mtasker-ui-smoke` `--target local`) and attach the pass/fail summary. If the environment cannot launch headless Chrome, say so explicitly - do not report a pass.
 6. Verdict format: `PASS` / `FAIL` with a numbered findings list (file:line, severity, one-line fix). The author of the change must not be the one who issues the verdict.
 

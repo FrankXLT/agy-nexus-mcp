@@ -50,6 +50,7 @@ When standing up or modifying this project, enforce the following rules automati
 _SAFE_ENV_SUFFIXES: tuple[str, ...] = (".env.example", ".env.sample", ".env.template", ".env.dist")
 _SAFE_ENV_TEMPLATES: frozenset[str] = frozenset(_SAFE_ENV_SUFFIXES)
 _BATCH_PREFIX_RE = re.compile(r"^\d+_(?:\d+_)?")
+_STRUCTURED_DATA_JSON_RE = re.compile(r"^(?:src/)?agy_nexus/data/(?:schemas/)?[A-Za-z0-9][A-Za-z0-9_.-]*\.json$")
 _SENSITIVE_FILENAMES: frozenset[str] = frozenset({
     ".env", "credentials.json", "credentials.yaml", "credentials.yml", "secrets.json", "secrets.yaml", "secrets.yml",
     "token.json", "session_state.json", "antigravity_state.pbtxt", "session_leases.json", "session_leases.lock",
@@ -88,6 +89,14 @@ def is_sensitive_filename(filename: str) -> bool:
     stripped = _BATCH_PREFIX_RE.sub("", low)
     return _is_sensitive_basename(low) or (bool(stripped) and stripped != low and _is_sensitive_basename(stripped))
 
+def is_structured_data_json(path: str | Path) -> bool:
+    """Return True for structured Price Book or schema JSON files under `src/agy_nexus/data/`."""
+    raw = str(path or "")
+    if not raw or any(c in raw for c in ("\x00", "\r", "\n")):
+        return False
+    norm = raw.strip().replace("\\", "/")
+    if norm.startswith("./"): norm = norm[2:]
+    return bool(norm and ".." not in norm.split("/") and not is_sensitive_filename(norm) and _STRUCTURED_DATA_JSON_RE.match(norm))
 
 def parse_inline_line_spec(raw_sub: str) -> tuple[str, int, int, int]:
     """
@@ -189,10 +198,11 @@ def slice_file_content(
             f"Pass start_line={next_st}, end_line={next_en} (or file_subpath='{clean_path}:{next_st}-{next_en}') via a sequential follow-up call if needed—never in parallel."
         )
     if ENFORCE_MODULAR_HYGIENE and total_lines > HARD_MAX_FILE_LINES:
-        result["modularity_advisory"] = (
-            f"File has {total_lines} lines (exceeds {HARD_MAX_FILE_LINES}-line modular ceiling). "
-            f"If modifying this area, extract new logic into a cohesive module (<= {TARGET_FILE_LINES} lines)."
-        )
+        if not is_structured_data_json(clean_path) or len(full_text.encode("utf-8")) > 262_144:
+            result["modularity_advisory"] = (
+                f"File has {total_lines} lines (exceeds {HARD_MAX_FILE_LINES}-line modular ceiling). "
+                f"If modifying this area, extract new logic into a cohesive module (<= {TARGET_FILE_LINES} lines)."
+            )
     return result
 
 
@@ -446,17 +456,8 @@ def compact_payload_to_wire_budget(payload: dict[str, Any], serializer: Any = No
 def resolve_package_resource_dir(dirname: str, anchor_file: str | Path | None = None) -> Path:
     """Resolve repo/wheel bundled directories (e.g. 'agents', 'web') across source-tree and site-packages installs."""
     base = Path(anchor_file).resolve() if anchor_file else Path(__file__).resolve()
-    candidates: list[Path] = []
-    if len(base.parents) >= 3:
-        candidates.append(base.parents[2] / dirname)
-    if len(base.parents) >= 2:
-        candidates.append(base.parents[1] / dirname)
-    candidates.append(Path.cwd() / dirname)
-    candidates.append(Path("/app") / dirname)
-    for cand in candidates:
-        if cand.is_dir():
-            return cand
-    return candidates[0]
+    candidates = [*(base.parents[i] / dirname for i in (2, 1) if len(base.parents) > i), Path.cwd() / dirname, Path("/app") / dirname]
+    return next((c for c in candidates if c.is_dir()), candidates[0])
 
 
 def resolve_package_root(pkg_dir: Path | None = None) -> Path:

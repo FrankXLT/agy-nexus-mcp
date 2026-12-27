@@ -26,12 +26,18 @@
 
   function resolveSlate() {
     const fb = isDark() ? "#94A3B8" : "#64748B";
+    if (typeof V9.ProjectPalette?.slateColor === "function") return safeCol(V9.ProjectPalette.slateColor(), fb);
+    if (typeof V9.ProjectPalette?.resolveProjectColor === "function") return safeCol(V9.ProjectPalette.resolveProjectColor(null, "__other__"), fb);
     return typeof V9.UiShared?.slateColor === "function" ? safeCol(V9.UiShared.slateColor(), fb) : safeCol(readCss("--v9-sunset-muted", readCss("--text-muted", fb)), fb);
   }
   function resolveColor(rowOrPid, bundle, rowsFb) {
     const src = isBundleLike(bundle) ? bundle : (Array.isArray(rowsFb) && rowsFb.length ? rowsFb : (bundle?.project_scope ? [bundle.project_scope] : bundle));
+    const isObj = Boolean(rowOrPid && typeof rowOrPid === "object");
+    const pid = String(isObj ? (rowOrPid.project_id ?? rowOrPid.id ?? "") : (rowOrPid ?? "")).trim();
+    if (typeof V9.ProjectPalette?.resolveProjectColor === "function") {
+      return safeCol(V9.ProjectPalette.resolveProjectColor(src, pid, { row: isObj ? rowOrPid : null, extraRows: rowsFb }));
+    }
     if (typeof V9.UiShared?.resolveProjectColor === "function") return safeCol(V9.UiShared.resolveProjectColor(rowOrPid, src));
-    const pid = String(rowOrPid && typeof rowOrPid === "object" ? (rowOrPid.project_id ?? rowOrPid.id ?? "") : (rowOrPid ?? "")).trim();
     if (!pid || OTHER_IDS.has(pid) || rowOrPid?.is_other || rowOrPid?.is_rollup) return resolveSlate();
     const raw = Array.isArray(src) ? src : (src?.project_hierarchy?.top_projects || src?.home_billing?.project_cost_rows || src?.home_billing?.daily_cost_by_project?.series || src?.daily_cost_by_project?.series || src?.series || []);
     const ranked = raw.filter((it) => { const id = String(it?.project_id ?? it?.id ?? "").trim(); return id && !OTHER_IDS.has(id) && !it?.is_rollup && !it?.is_other; });
@@ -170,6 +176,17 @@
     const res = packParsedSeries(srcDates, [Object.assign({}, hit, { project_id: pid, label, data: rawData })], null, cadSrc, bundle, projectsRows, [], plotWidth);
     return res.totalUsd > 0 ? res : Object.assign(empty, { dates: res.dates, stepHours: res.stepHours, cadenceLabel: res.cadenceLabel, effRes: res.effRes || "", subDayAvail: res.subDayAvail });
   }
+  function rankChartItems(items, bundle, extraRows, tieCmp) {
+    const rankMap = typeof V9.ProjectPalette?.rankProjects === "function" ? V9.ProjectPalette.rankProjects(bundle, extraRows) : null;
+    if (rankMap && typeof rankMap.get === "function" && rankMap.size > 0) {
+      return items.slice().sort((a, b) => {
+        const ra = rankMap.has(a.project_id) ? rankMap.get(a.project_id) : 1e9;
+        const rb = rankMap.has(b.project_id) ? rankMap.get(b.project_id) : 1e9;
+        return (ra - rb) || (b.total - a.total) || tieCmp(a, b);
+      });
+    }
+    return items.slice().sort((a, b) => (b.total - a.total) || tieCmp(a, b));
+  }
   function resolveFallbackFromHierarchy(bundle, projectsRows, effTopN, plotWidth = 0) {
     const pHier = bundle?.project_hierarchy && typeof bundle.project_hierarchy === "object" ? bundle.project_hierarchy : {};
     const rowsIn = Array.isArray(projectsRows) && projectsRows.length ? projectsRows : (Array.isArray(bundle?.home_billing?.project_cost_rows) ? bundle.home_billing.project_cost_rows : []);
@@ -179,12 +196,13 @@
     const addId = (id) => { const k = String(id || "").trim(); if (k && !OTHER_IDS.has(k) && !ids.includes(k)) ids.push(k); };
     (pHier.top_projects || []).forEach((p) => { if (p?.project_id && !p.is_rollup) { hierMap.set(String(p.project_id), p); addId(p.project_id); } });
     rowsIn.forEach((r) => { if (r?.project_id && !r.is_rollup) { rowMap.set(String(r.project_id), r); addId(r.project_id); } });
-    const items = ids.map((pid) => {
+    const rawItems = ids.map((pid) => {
       const hp = hierMap.get(pid), r = rowMap.get(pid), arr = Array.isArray(hp?.cost_series) && hp.cost_series.length ? hp.cost_series : (Array.isArray(hp?.daily_costs) && hp.daily_costs.length ? hp.daily_costs : null);
       const rawData = arr ? Array.from({ length: n }, (_, i) => Math.max(0, num(arr[i], 0))) : alloc(resolveMarketUsd(r, hp));
       const total = round2(rawData.reduce((a, v) => a + v, 0));
       return total > 0 ? { project_id: pid, label: String(r?.project_name || r?.label || hp?.project_name || hp?.label || pid), color_slot: r?.color_slot ?? hp?.color_slot, data: rawData, total } : null;
-    }).filter(Boolean).sort((a, b) => b.total - a.total || a.label.localeCompare(b.label));
+    }).filter(Boolean);
+    const items = rankChartItems(rawItems, bundle, rowsIn, (a, b) => a.label.localeCompare(b.label));
     const top = items.slice(0, effTopN), tail = items.slice(effTopN), oh = pHier.other_projects && typeof pHier.other_projects === "object" ? pHier.other_projects : null;
     const ohSeries = Array.isArray(oh?.cost_series) ? Array.from({ length: n }, (_, i) => Math.max(0, num(oh.cost_series[i], 0))) : alloc(resolveMarketUsd(oh));
     const otherData = Array.from({ length: n }, (_, i) => round4(ohSeries[i] + tail.reduce((s, t) => s + t.data[i], 0)));
@@ -200,12 +218,13 @@
     const hasHierCost = Boolean(pHier && hasHourly(pHier.dates) && ((Array.isArray(pHier.top_projects) && pHier.top_projects.some((p) => Array.isArray(p?.cost_series) && p.cost_series.length)) || (Array.isArray(pHier.other_projects?.cost_series) && pHier.other_projects.cost_series.length)));
     if (wantsSubDay && !hasHourly(dcp.dates) && hasHierCost) return resolveFallbackFromHierarchy(bundle, projectsRows, effTopN, plotWidth);
     const rawDates = dcp.dates.map((d) => String(d || "")), n = rawDates.length, rollups = [];
-    const valid = dcp.series.filter((s) => s && s.project_id && Array.isArray(s.data)).map((s, idx) => {
+    const rawValid = dcp.series.filter((s) => s && s.project_id && Array.isArray(s.data)).map((s, idx) => {
       const pid = String(s.project_id).trim(), data = Array.from({ length: n }, (_, i) => Math.max(0, num(s.data[i], 0))), total = data.reduce((a, v) => a + v, 0);
       if (total <= 0) return null;
       if (OTHER_IDS.has(pid) || s.is_rollup || s.is_other) { rollups.push(data); return null; }
       return { project_id: pid, label: String(s.label || pid), color_slot: s.color_slot, data, total, idx };
-    }).filter(Boolean).sort((a, b) => (b.total - a.total) || (a.idx - b.idx));
+    }).filter(Boolean);
+    const valid = rankChartItems(rawValid, bundle, Array.isArray(projectsRows) && projectsRows.length ? projectsRows : dcp.series, (a, b) => a.idx - b.idx);
     const top = valid.slice(0, effTopN), tail = valid.slice(effTopN), rawOther = Array.isArray(dcp.other_series?.data) ? dcp.other_series.data : [];
     const otherData = Array.from({ length: n }, (_, i) => round4(Math.max(0, num(rawOther[i], 0)) + tail.reduce((s, t) => s + t.data[i], 0) + rollups.reduce((s, a) => s + a[i], 0)));
     return packParsedSeries(rawDates, top, otherData, dcp, bundle, projectsRows, tail.map((t) => t.project_id), plotWidth);

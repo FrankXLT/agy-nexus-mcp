@@ -185,13 +185,16 @@
     const avgStepsTxt = avgD > 0 && avgD < 10 ? avgD.toFixed(1) : V9.fmtNum(avgD), actSess = Number(p.active_sessions_count != null ? p.active_sessions_count : (p.sessions || []).length), totSess = Number(p.total_sessions || (p.sessions || []).length || actSess);
     return { p, origIdx, pid, pct, metricVal, avgStepsTxt, actSess, totSess, ageTs: TS ? TS.recencyEpoch(p, nowRef) : Number(p.last_updated_ts || 0), ageLabel: TS ? TS.getAgeLabel(p) : (p.relative_age || "recent") };
   }
-  function renderTopProjectRow(entry, b, metric, isLive, SB, scaleMax, extraCls) {
+  function resolveProjGray() {
+    if (typeof V9.ProjectPalette?.grayscaleColor === "function") return V9.ProjectPalette.grayscaleColor();
+    const ta = typeof document !== "undefined" ? String(document.documentElement?.getAttribute?.("data-theme") || document.body?.getAttribute?.("data-theme") || "") : "";
+    return (ta === "dark" || ta === "dark-paper" || V9.state?.theme === "dark" || V9.state?.theme === "dark-paper") ? "#94a3b8" : "#64748b";
+  }
+  function renderTopProjectRow(entry, b, metric, isLive, SB, scaleMax, extraCls, activeList) {
     const { p, origIdx, pid, pct, avgStepsTxt, actSess, totSess, ageLabel } = entry;
     const isOtherChild = typeof extraCls === "string" && extraCls.split(/\s+/).includes("v9-proj-other-child");
-    const themeAttr = typeof document !== "undefined" ? String(document.documentElement?.getAttribute?.("data-theme") || document.body?.getAttribute?.("data-theme") || "") : "";
-    const isDark = themeAttr === "dark" || themeAttr === "dark-paper" || V9.state?.theme === "dark" || V9.state?.theme === "dark-paper";
-    const resolvedColor = V9.UiShared?.resolveProjectColor ? V9.UiShared.resolveProjectColor(p, b) : (typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(p.color_slot != null ? p.color_slot : origIdx) : "#2563EB");
-    const color = isOtherChild ? (isDark ? "#94a3b8" : "#64748b") : resolvedColor;
+    const resolvedColor = V9.ProjectPalette?.resolveProjectColor ? V9.ProjectPalette.resolveProjectColor(b, pid, p, activeList) : (V9.UiShared?.resolveProjectColor ? V9.UiShared.resolveProjectColor(p, b) : (typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(p.color_slot != null ? p.color_slot : origIdx) : "#2563EB"));
+    const color = isOtherChild ? resolveProjGray() : resolvedColor;
     const CB = V9.CaliperBars || SB, latestSid = latestProjectSessionId(p), barHtml = buildCaliperBar(p, pct, p.target_pct, metric, isLive, color, `${avgStepsTxt}/d avg`, scaleMax, CB || SB);
     const pname = p.project_name || pid, escPid = esc(pid), escName = esc(pname), canWs = Boolean(latestSid || actSess > 0 || totSess > 0);
     const metricVal = metric === "tokens" ? V9.fmtNum(p.window_tokens || 0) : V9.fmtNum(p.window_steps || 0);
@@ -231,7 +234,7 @@
     return { count, subEntries, agg };
   }
   function renderOtherProjectsRow(otherData, metric, isLive, SB, scaleMax, isExp) {
-    const slateCol = V9.UiShared?.slateColor ? V9.UiShared.slateColor() : "#64748B", agg = otherData.agg;
+    const slateCol = resolveProjGray(), agg = otherData.agg;
     const barHtml = buildCaliperBar({ last_5h: { steps_pct: agg.p5, tokens_pct: agg.p5, live: isLive }, last_7d: { steps_pct: agg.p7, tokens_pct: agg.p7, live: isLive } }, agg.sharePct, null, metric, isLive, slateCol, "", scaleMax, V9.CaliperBars || SB);
     return `<tr class="va-row-compact v9-proj-rollup-row" data-proj-rollup="other"><td><div class="v9-tbl-name-wrap"><span class="v9-swatch-dot" style="background:${esc(safeCol(slateCol))}"></span><button type="button" class="v9-proj-rollup-btn v9-sub-rollup-btn" aria-expanded="${isExp ? "true" : "false"}">${isExp ? "\u25be" : "\u25b8"} Other Projects (${otherData.count})</button></div></td>`
       + `<td class="num v9-mono-num">\u2014</td><td class="v9-col-secondary num">${agg.totSess > 0 ? `${agg.actSess} / ${agg.totSess}` : "\u2014"}</td><td class="v9-bar-cell v9-col-share-caliper">${barHtml}</td><td class="num v9-mono-num">${V9.fmtNum(metric === "tokens" ? agg.tokens : agg.steps)}</td><td class="v9-col-actions-sticky"></td></tr>`;
@@ -268,8 +271,10 @@
     const otherData = collectOtherProjectsData(b, topRows, sorted.slice(10), metric, fleetDenom, TS, SB, nowRef, dates, stepH);
     const scalePts = (isExp ? topRows.concat(otherData.subEntries) : topRows).map((e) => { const cal = resolveRowShares(e.p, metric, isLive, SB); return { sharePct: e.pct, targetPct: e.p.target_pct, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7 }; });
     if (otherData.count > 0) scalePts.push({ sharePct: otherData.agg.sharePct, last5hPct: otherData.agg.p5, last7dPct: otherData.agg.p7 });
-    const scaleMax = computeScaleMax(scalePts), htmlParts = topRows.map((entry) => renderTopProjectRow(entry, b, metric, isLive, SB, scaleMax, ""));
-    if (otherData.count > 0) { htmlParts.push(renderOtherProjectsRow(otherData, metric, isLive, SB, scaleMax, isExp)); if (isExp) otherData.subEntries.forEach((entry) => htmlParts.push(renderTopProjectRow(entry, b, metric, isLive, SB, scaleMax, "v9-proj-other-child"))); }
+    const rawOth = h.other_projects, othKids = Array.isArray(rawOth) ? rawOth : (Array.isArray(rawOth?.projects) ? rawOth.projects : []);
+    const activeList = [...active, ...othKids.filter((p) => p && !p.is_rollup)];
+    const scaleMax = computeScaleMax(scalePts), htmlParts = topRows.map((entry) => renderTopProjectRow(entry, b, metric, isLive, SB, scaleMax, "", activeList));
+    if (otherData.count > 0) { htmlParts.push(renderOtherProjectsRow(otherData, metric, isLive, SB, scaleMax, isExp)); if (isExp) otherData.subEntries.forEach((entry) => htmlParts.push(renderTopProjectRow(entry, b, metric, isLive, SB, scaleMax, "v9-proj-other-child", activeList))); }
     const metricLbl = metric === "tokens" ? "Tokens" : "Steps";
     const th = TS ? `${TS.thHtml("projects", "name", "Project", { type: "text" })}${TS.thHtml("projects", "age", "Age", { cls: "num" })}${TS.thHtml("projects", "sessions", "Sessions", { cls: "v9-col-secondary num" })}${shareThHtml(TS, "projects", "Share", scaleMax)}${TS.thHtml("projects", metric, metricLbl, { cls: "num" })}<th scope="col" class="v9-col-actions-sticky">Actions</th>` : `<th>Project</th><th class="num">Age</th><th class="v9-col-secondary num">Sessions</th>${shareThHtml(null, "projects", "Share", scaleMax)}<th class="num">${metricLbl}</th><th scope="col" class="v9-col-actions-sticky">Actions</th>`;
     const legendHtml = V9.UiShared?.renderTableFooterLegend ? V9.UiShared.renderTableFooterLegend("projects", metric) : (SB?.renderTableLegend ? SB.renderTableLegend("projects", metric, { bundle: b }) : "");

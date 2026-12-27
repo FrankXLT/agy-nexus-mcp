@@ -137,6 +137,7 @@ def _alias_wt_match(m: re.Match[str], dp: Any) -> str:
 def _scrub_str(val: str, dp: Any, scrub_dyn_ws_fn: Any, alias_mcp_fn: Any = None, short_id_map: dict[str, str] | None = None) -> str:
     """Scrub workspace/worktree paths, private tokens, UUIDs, short IDs, MCP aliases, and dynamic workspace aliases from text."""
     s = _WS_PATH_RE.sub(lambda m: m.group(1) + dp.alias_repo(m.group(2)), _WT_PATH_RE.sub(lambda m: _alias_wt_match(m, dp), val))
+    s = re.sub(r"ghcr\.io/v2/[^/\s\"'\\]+/", "ghcr.io/v2/example-org/", s, flags=re.I)
     if alias_mcp_fn is not None: s = _MCP_TOOL_RE.sub(lambda m: f"mcp__{_alias_mcp(alias_mcp_fn, m.group(1), dp)}__", s)
     out = str(scrub_dyn_ws_fn(dp.scrub_text(s), dp))
     if isinstance(mcp_map := getattr(dp, "_mcp_aliases", None), dict) and mcp_map:
@@ -339,7 +340,7 @@ def depersonalize_run_advisor(raw_ra: Any, dp: Any, scrub_dyn_ws_fn: Any, scrub_
 
 def build_demo_notices(version_str: str = "") -> list[dict[str, Any]]:
     """Return a 1-element depersonalized sample build_status notice list."""
-    ver = str(version_str or "").strip().lstrip("v") or "5.5.2"
+    ver = str(version_str or "").strip().lstrip("v") or "5.6.0"
     return [{"frame_v": 1, "id": "ntc_demo_build", "event": "build_status", "severity": "info", "title": "Overwatch Studio Ready", "body": f"Synced v{ver} demo telemetry, factual Efficiency tiles, and scoped ledger.", "url": "/web#analytics", "dismissed": False, "data": {"trigger_source": "demo"}}]
 
 
@@ -388,45 +389,83 @@ def find_personal_identifier_leaks(text: str) -> list[str]:
         return []
     seen: set[str] = set()
     leaks: list[str] = []
+    sha_seen: set[str] = set()
+    host_hit = False
 
     def _add(code: str) -> None:
         if code not in seen:
             seen.add(code)
             leaks.append(code)
 
-    def _check_sub(ss: int, se: int) -> None:
-        h12 = _sha12(text[ss:se])
+    def _check_tok(tok: str) -> bool:
+        nonlocal host_hit
+        tl = tok.lower()
+        if tl in sha_seen:
+            return False
+        sha_seen.add(tl)
+        h12 = _sha12(tl)
         if h12 in _PERSONAL_REPO_HASHES_12:
             _add(f"banned_personal_repo:{h12}")
         if h12 == _PERSONAL_HOST_HASH_12:
-            prev_ok = ss == 0 or not _HOST_BOUNDARY_PREV_RE.match(text[ss - 1])
-            if not (prev_ok and _ALLOWED_HOST_SUFFIX_RE.match(text, se)):
-                _add(f"banned_personal_host:{h12}")
+            host_hit = True
+            return True
+        return False
 
-    for m in _PERSONAL_UUID_SCAN_RE.finditer(text):
-        h12 = _sha12(m.group(0))
+    for raw_u in set(_PERSONAL_UUID_SCAN_RE.findall(text)):
+        h12 = _sha12(raw_u)
         if h12 in _PERSONAL_UUID_HASHES_12:
             _add(f"banned_personal_uuid:{h12}")
 
-    for sm in _PERSONAL_SPAN_SCAN_RE.finditer(text):
-        span_start, span_end = sm.start(), sm.end()
-        pos = span_start
+    host_cands: set[str] = set()
+    for span in set(_PERSONAL_SPAN_SCAN_RE.findall(text)):
+        if "." not in span and "-" not in span and "_" not in span:
+            if _check_tok(span):
+                host_cands.add(span.lower())
+            continue
+        pos, span_end = 0, len(span)
         while pos < span_end:
-            nxt = text.find("_", pos, span_end)
+            nxt = span.find("_", pos, span_end)
             c_end = span_end if nxt == -1 else nxt
             if pos < c_end:
                 seen_sub: set[tuple[int, int]] = set()
-                for ds, de in _iter_delim_windows(text, pos, c_end, "."):
-                    for ss, se in _iter_delim_windows(text, ds, de, "-"):
+                for ds, de in _iter_delim_windows(span, pos, c_end, "."):
+                    for ss, se in _iter_delim_windows(span, ds, de, "-"):
                         if se - ss >= 6 and (ss, se) not in seen_sub:
                             seen_sub.add((ss, se))
-                            _check_sub(ss, se)
-                if "-" in text[pos:c_end] and "." in text[pos:c_end]:
-                    for ss, se in _iter_delim_windows(text, pos, c_end, "-"):
+                            if _check_tok(span[ss:se]):
+                                host_cands.add(span[ss:se].lower())
+                if "-" in span[pos:c_end] and "." in span[pos:c_end]:
+                    for ss, se in _iter_delim_windows(span, pos, c_end, "-"):
                         if se - ss >= 6 and (ss, se) not in seen_sub:
                             seen_sub.add((ss, se))
-                            _check_sub(ss, se)
+                            if _check_tok(span[ss:se]):
+                                host_cands.add(span[ss:se].lower())
             pos = (c_end + 1) if nxt != -1 else span_end
+
+    if host_hit:
+        host_code = f"banned_personal_host:{_PERSONAL_HOST_HASH_12}"
+        for sm in _PERSONAL_SPAN_SCAN_RE.finditer(text):
+            if host_code in seen: break
+            if not any(h in text[sm.start():sm.end()].lower() for h in host_cands): continue
+            pos, span_end = sm.start(), sm.end()
+            while pos < span_end and host_code not in seen:
+                nxt = text.find("_", pos, span_end)
+                c_end = span_end if nxt == -1 else nxt
+                if pos < c_end:
+                    seen_sub = set()
+                    for ds, de in _iter_delim_windows(text, pos, c_end, "."):
+                        for ss, se in _iter_delim_windows(text, ds, de, "-"):
+                            if se - ss >= 6 and (ss, se) not in seen_sub and text[ss:se].lower() in host_cands:
+                                seen_sub.add((ss, se))
+                                prev_ok = ss == 0 or not _HOST_BOUNDARY_PREV_RE.match(text[ss - 1])
+                                if not (prev_ok and _ALLOWED_HOST_SUFFIX_RE.match(text, se)): _add(host_code)
+                    if "-" in text[pos:c_end] and "." in text[pos:c_end]:
+                        for ss, se in _iter_delim_windows(text, pos, c_end, "-"):
+                            if se - ss >= 6 and (ss, se) not in seen_sub and text[ss:se].lower() in host_cands:
+                                seen_sub.add((ss, se))
+                                prev_ok = ss == 0 or not _HOST_BOUNDARY_PREV_RE.match(text[ss - 1])
+                                if not (prev_ok and _ALLOWED_HOST_SUFFIX_RE.match(text, se)): _add(host_code)
+                pos = (c_end + 1) if nxt != -1 else span_end
     return leaks
 
 

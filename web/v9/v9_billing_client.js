@@ -18,8 +18,7 @@
   const fmtNum = (n) => (typeof V9.fmtNum === "function" ? V9.fmtNum(n) : Math.round(num(n, 0)).toLocaleString());
   const fmtTok = (v) => {
     if (typeof V9.fmtTok === "function") return V9.fmtTok(v);
-    const n = num(v, 0), a = Math.abs(n);
-    return a === 0 ? "0" : (a >= 1e9 ? `${(n / 1e9).toFixed(2).replace(/\.00$/, "")}B` : (a >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M` : (a >= 1e3 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, "")}K` : String(Math.round(n)))));
+    const n = num(v, 0), a = Math.abs(n); return a === 0 ? "0" : (a >= 1e9 ? `${(n / 1e9).toFixed(2).replace(/\.00$/, "")}B` : (a >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M` : (a >= 1e3 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, "")}K` : String(Math.round(n)))));
   };
   const fmtUsd2 = (v) => `$${round2(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, fmtPct = (v) => round1(v).toFixed(1);
   const fmtSignedUsd2 = (v) => { const n = round2(v); return Math.abs(n) < 0.005 ? fmtUsd2(0) : `${n >= 0 ? "+" : "-"}${fmtUsd2(Math.abs(n))}`; };
@@ -30,10 +29,8 @@
 
   function resolveSpanTag(bundle) {
     const src = bundle && bundle.period ? bundle : (V9.state?.bundle || bundle || {});
-    if (typeof V9.getActiveSpanTag === "function") {
-      const tag = String(V9.getActiveSpanTag(src) || "").trim();
-      if (tag && tag !== "Span") return tag;
-    }
+    const tag = typeof V9.getActiveSpanTag === "function" ? String(V9.getActiveSpanTag(src) || "").trim() : "";
+    if (tag && tag !== "Span") return tag;
     const p = (src && src.period) || {}, tf = String(p.timeframe || V9.state?.timeframe || "").toLowerCase(), hm = String(p.horizon_mode || V9.state?.mode || "").toLowerCase();
     if (hm === "rolling") return tf === "week" ? "7d" : (tf === "quarter" ? "90d" : (tf === "year" ? "52w" : "30d"));
     return tf === "week" ? "WTD" : (tf === "quarter" ? "QTD" : (tf === "year" ? "YTD" : "MTD"));
@@ -57,8 +54,7 @@
   function toggleSort(tid, key, defDir) {
     const cur = getSort(tid);
     if (cur.key === key) cur.dir = cur.dir === "asc" ? "desc" : "asc"; else { cur.key = key; cur.dir = defDir === "asc" ? "asc" : "desc"; }
-    sortState[tid] = cur;
-    return cur;
+    return (sortState[tid] = cur);
   }
   function sortRows(rows, tid, extractors) {
     const list = Array.isArray(rows) ? rows.slice() : [], cur = getSort(tid), spec = extractors?.[cur.key], getVal = typeof spec === "function" ? spec : spec?.get;
@@ -324,6 +320,10 @@
   }
 
   function resolveProjColor(rowOrId, bundle) {
+    if (typeof V9.ProjectPalette?.resolveProjectColor === "function") {
+      const isObj = Boolean(rowOrId && typeof rowOrId === "object"), pid = isObj ? String(rowOrId.project_id ?? rowOrId.id ?? "").trim() : String(rowOrId ?? "").trim();
+      return safeCol(V9.ProjectPalette.resolveProjectColor(bundle, pid, { row: isObj ? rowOrId : null }));
+    }
     if (typeof V9.UiShared?.resolveProjectColor === "function") return safeCol(V9.UiShared.resolveProjectColor(rowOrId, bundle));
     return typeof rowOrId === "string" ? "#64748B" : safeCol(typeof V9.getProjectPoolColor === "function" ? V9.getProjectPoolColor(rowOrId) : "#2563EB");
   }
@@ -352,12 +352,17 @@
   }
 
   function renderHomeProjectsCard(bundle) {
-    const rows = sortRows(resolveHomeProjectRows(bundle), "billing_projects", {
+    const rawRows = resolveHomeProjectRows(bundle), rankMap = typeof V9.ProjectPalette?.rankProjects === "function" ? V9.ProjectPalette.rankProjects(bundle, rawRows) : null;
+    const ranked = rankMap && typeof rankMap.get === "function" && rankMap.size > 0
+      ? rawRows.map((r, idx) => ({ r, idx, rk: rankMap.has(String(r.project_id)) ? rankMap.get(String(r.project_id)) : 1e9 })).sort((a, b) => (a.rk - b.rk) || (a.idx - b.idx)).map((x) => x.r)
+      : rawRows;
+    const sortSpec = {
       project: { type: "text", get: (r) => r.project_name || r.project_id }, pct: (r) => r.cost_share_pct * 1e6 + r.market_value_usd,
       input: (r) => r.input_tokens, output: (r) => r.output_tokens, cost: (r) => r.cost_usd, retail: (r) => r.market_value_usd,
-    });
+    };
     const isLive = bundle?.live !== false && (!bundle?.period || bundle.period.live !== false), spanTag = resolveSpanTag(bundle), CB = V9.CaliperBars;
-    const primaryRows = rows.slice(0, 10), otherData = collectOtherBillingProjects(bundle, primaryRows, rows.slice(10));
+    const primaryRows = sortRows(ranked.slice(0, 10), "billing_projects", sortSpec);
+    const otherData = collectOtherBillingProjects(bundle, primaryRows, sortRows(ranked.slice(10), "billing_projects", sortSpec));
     const scalePts = (projectsExpanded ? primaryRows.concat(otherData.subRows) : primaryRows).map((r) => {
       const cal = CB?.resolveCaliperShares ? CB.resolveCaliperShares(r || {}, "cost", isLive) : null;
       return { sharePct: num(r.cost_share_pct ?? r.pct_of_total_cost), last5hPct: cal?.pct5 || 0, last7dPct: cal?.pct7 || 0, prev5hPct: cal?.prev5 || 0, prev7dPct: cal?.prev7 || 0 };
@@ -419,9 +424,10 @@
       const tbl = sortBtn.getAttribute("data-bill-sort") || sortBtn.getAttribute("data-sort-table") || "", col = sortBtn.getAttribute("data-bill-key") || sortBtn.getAttribute("data-sort-key") || "";
       const lbl = String(sortBtn.getAttribute("aria-label") || sortBtn.querySelector?.(".v9-th-lbl")?.textContent || sortBtn.textContent || col).replace(/\s+/g, " ").trim(), next = toggleSort(tbl, col, sortBtn.getAttribute("data-bill-dir"));
       if (lastBundle) render(lastBundle, lastActions);
-      const nextBtn = tbl && col ? (host.querySelector?.(`[data-sort-table="${tbl}"][data-sort-key="${col}"]`) || host.querySelector?.(`[data-bill-sort="${tbl}"][data-bill-key="${col}"]`)) : null;
+      const cardEl = tbl === "billing_projects" ? getEl("v9HomeProjectsCard") : null, focusRoot = (cardEl && (!host.contains || !host.contains(cardEl))) ? cardEl : host;
+      const nextBtn = tbl && col ? (host.querySelector?.(`[data-sort-table="${tbl}"][data-sort-key="${col}"]`) || host.querySelector?.(`[data-bill-sort="${tbl}"][data-bill-key="${col}"]`) || focusRoot.querySelector?.(`[data-sort-table="${tbl}"][data-sort-key="${col}"]`) || focusRoot.querySelector?.(`[data-bill-sort="${tbl}"][data-bill-key="${col}"]`)) : null;
       if (nextBtn && typeof nextBtn.focus === "function") nextBtn.focus({ preventScroll: true });
-      const statusEl = getEl("v9SortStatus"), rows = tbl ? host.querySelectorAll?.(`table[data-v9-table="${tbl}"] tbody tr.v9-row-compact`)?.length : null;
+      const statusEl = getEl("v9SortStatus"), rows = tbl ? (focusRoot.querySelectorAll?.(`table[data-v9-table="${tbl}"] tbody tr.v9-row-compact`)?.length) : null;
       if (statusEl) statusEl.textContent = `Sorted by ${lbl}, ${next.dir === "asc" ? "ascending" : "descending"}${rows != null ? `, ${rows} rows` : ""}`;
     };
     host.addEventListener("click", (ev) => {
@@ -430,7 +436,7 @@
       if (t?.closest?.(".v9-proj-rollup-btn, tr[data-bill-rollup]")) {
         projectsExpanded = !projectsExpanded;
         if (lastBundle) render(lastBundle, lastActions);
-        const btn = host.querySelector?.(".v9-proj-rollup-btn");
+        const cardEl = getEl("v9HomeProjectsCard"), btn = host.querySelector?.(".v9-proj-rollup-btn") || cardEl?.querySelector?.(".v9-proj-rollup-btn");
         if (btn && typeof btn.focus === "function") btn.focus({ preventScroll: true });
         return;
       }
@@ -439,19 +445,14 @@
     });
     host.addEventListener("keydown", (ev) => {
       if (ev.key !== "Enter" && ev.key !== " ") return;
-      const row = ev.target?.closest?.("tr[data-bill-pid]");
-      if (row) { ev.preventDefault(); selectProject(row.getAttribute("data-bill-pid")); }
+      const row = ev.target?.closest?.("tr[data-bill-pid]"); if (row) { ev.preventDefault(); selectProject(row.getAttribute("data-bill-pid")); }
     });
   }
 
   const DAILY_POOL_CARD_HTML = '<article id="v9BillingDailyPoolCard" class="va-card v9-card v9-bill-card" data-dynamic-pool-card="1" aria-labelledby="v9DailyPoolTitle"><div class="v9-card-head"><div class="v9-analytics-bar-grp"><h2 id="v9DailyPoolTitle" class="v9-card-title">Daily Cost by Model</h2><span id="v9DailyPoolSub" class="v9-card-sub"></span></div></div><div id="v9DailyPoolCostChart" class="v9-echarts-host v9-echarts-host-daily" data-dynamic-pool-chart="1" aria-label="Daily cost chart"></div><div id="v9DailyModelTableWrap" class="v9-daily-model-table-wrap"></div></article>';
 
   function resolveExternalPoolTarget(host) {
-    for (const id of ["v9BillingDailyPoolCard", "v9DailyPoolHost", "v9DailyPoolCostChart"]) {
-      const el = getEl(id);
-      if (el && el.getAttribute?.("data-dynamic-pool-card") !== "1" && el.getAttribute?.("data-dynamic-pool-chart") !== "1" && (!host || (el !== host && !host.contains?.(el)))) return el;
-    }
-    return null;
+    return ["v9BillingDailyPoolCard", "v9DailyPoolHost", "v9DailyPoolCostChart"].map(getEl).find((el) => el && el.getAttribute?.("data-dynamic-pool-card") !== "1" && el.getAttribute?.("data-dynamic-pool-chart") !== "1" && (!host || (el !== host && !host.contains?.(el)))) || null;
   }
 
   function render(bundle, actions) {
@@ -467,14 +468,15 @@
       const pb = bundle.project_billing || buildScopedFallback(bundle);
       if (kpiGrid) kpiGrid.innerHTML = renderScopedKpis(bundle, pb);
       if (host) { host.innerHTML = `${poolPfx}${renderScopedLedgerCard(pb)}`; bindHostEvents(host); }
+      V9.BillingUnified?.sync?.(bundle, lastActions);
     } else {
       const bm = V9.BillingMath?.computeBillingModel ? V9.BillingMath.computeBillingModel(bundle) : null;
       if (kpiGrid) kpiGrid.innerHTML = renderHomeKpis(bundle, bm);
       if (host) { host.innerHTML = `${poolPfx}${renderHomeProjectsCard(bundle)}`; bindHostEvents(host); }
+      const buTab = V9.BillingUnified?.sync?.(bundle, lastActions);
       V9.BillingProjectChart?.render?.(bundle, { cardEl: getEl("v9HomeProjectsCard") || host?.querySelector?.("#v9HomeProjectsCard") || null, hostEl: getEl("v9ProjectCostOverTimeChart") || host?.querySelector?.("#v9ProjectCostOverTimeChart") || null });
     }
-    const poolOpts = extTarget ? (extTarget.id === "v9DailyPoolCostChart" ? { hostEl: extTarget } : { cardEl: extTarget })
-      : { cardEl: getEl("v9BillingDailyPoolCard") || host?.querySelector?.("#v9BillingDailyPoolCard") || null, hostEl: getEl("v9DailyPoolCostChart") || host?.querySelector?.("#v9DailyPoolCostChart") || null };
+    const poolOpts = extTarget ? (extTarget.id === "v9DailyPoolCostChart" ? { hostEl: extTarget } : { cardEl: extTarget }) : { cardEl: getEl("v9BillingDailyPoolCard") || host?.querySelector?.("#v9BillingDailyPoolCard") || null, hostEl: getEl("v9DailyPoolCostChart") || host?.querySelector?.("#v9DailyPoolCostChart") || null };
     V9.BillingPoolChart?.renderDailyPoolCostChart?.(bundle, poolOpts);
   }
 
@@ -487,12 +489,10 @@
     const onDensity = () => {
       const raf = typeof root.requestAnimationFrame === "function" ? root.requestAnimationFrame.bind(root) : (typeof requestAnimationFrame === "function" ? requestAnimationFrame : null);
       if (!raf) { resizeCharts(); return; }
-      if (densityPending) return;
-      densityPending = true;
-      try { raf(() => { densityPending = false; try { resizeCharts(); } catch (_e) {} }); } catch (_e) { densityPending = false; }
+      if (!densityPending) { densityPending = true; try { raf(() => { densityPending = false; try { resizeCharts(); } catch (_e) {} }); } catch (_e) { densityPending = false; } }
     };
     root.addEventListener("v9-density-changed", onDensity);
   }
 
-  V9.BillingClient = { render, buildScopedFallback, formatClientSummaryMarkdown, resizeCharts, dispose };
+  V9.BillingClient = { render, bindHostEvents, buildScopedFallback, formatClientSummaryMarkdown, resizeCharts, dispose };
 })(typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : {}));

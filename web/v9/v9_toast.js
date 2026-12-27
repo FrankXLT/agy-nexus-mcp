@@ -18,10 +18,29 @@
     return node;
   }
 
+  function resolveDismissMs(opts) {
+    if (opts && opts.durationMs !== undefined && opts.durationMs !== null && opts.durationMs !== "" && typeof opts.durationMs !== "boolean") {
+      const explicit = Number(opts.durationMs);
+      if (Number.isFinite(explicit)) return explicit <= 0 ? 0 : Math.max(8000, explicit);
+    }
+    let secs = 8;
+    const getSecs = getV9().OverlayHelpers?.getToastDismissSeconds;
+    if (typeof getSecs === "function") {
+      secs = Number(getSecs());
+    } else {
+      try {
+        const raw = root.localStorage?.getItem?.("agy_v9_toast_dismiss_s");
+        secs = raw == null || raw === "" ? 8 : Number.parseInt(String(raw), 10);
+      } catch (_err) { secs = 8; }
+    }
+    if (![0, 8, 15, 30].includes(secs)) secs = 8;
+    return secs === 0 ? 0 : Math.max(8000, secs * 1000);
+  }
+
   function clearAutoTimer() { if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; } }
   function scheduleAutoDismiss() {
     clearAutoTimer();
-    if (!currentOpts || isHovered || isFocused) return;
+    if (!currentOpts || isHovered || isFocused || currentDurationMs === 0) return;
     const delay = Math.max(8000, Number(currentDurationMs) || 8000);
     autoTimer = setTimeout(() => { autoTimer = null; if (!isHovered && !isFocused) hide(false); }, delay);
   }
@@ -67,7 +86,7 @@
     const node = ensureToastEl(); if (!node) return null;
     clearAutoTimer();
     currentOpts = opts && typeof opts === "object" ? opts : {};
-    currentDurationMs = Math.max(8000, Number(currentOpts.durationMs) || 8000);
+    currentDurationMs = resolveDismissMs(currentOpts);
     node.textContent = "";
     const body = mkEl("div", "v9-live-toast-body");
     body.appendChild(mkEl("div", "v9-live-toast-title", String(currentOpts.title || "Analytics & KPI card details updated")));

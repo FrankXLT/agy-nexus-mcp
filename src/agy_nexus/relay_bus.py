@@ -7,6 +7,7 @@ from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
 import errno
 import json
+import math
 import os
 from pathlib import Path
 import secrets
@@ -264,6 +265,72 @@ def dismiss_all_notices(bg_dir: Path | str | None = None) -> dict[str, Any]:
     return {"ok": True, "dismissed_count": dismissed_count}
 
 
+def dismiss_notice_by_dedupe_key(dedupe_key: str, bg_dir: Path | str | None = None, *, lease_only: bool = False) -> dict[str, Any]:
+    """Mark all undismissed notices matching `dedupe_key` or lease `request_id` as dismissed."""
+    key = str(dedupe_key or "").strip()
+    if key.startswith("lease_approval:"):
+        key = key[len("lease_approval:"):].strip()
+    safe_key = scrub_nxl_tokens(key)[:120]
+    dismissed_count = 0
+    if not key:
+        return {"ok": True, "dismissed_count": 0, "dedupe_key": safe_key}
+    prefixed = f"lease_approval:{key}"
+    with _locked_store(bg_dir, NOTICES_FILENAME, NOTICES_LOCK_FILENAME, _default_notices_doc, _normalize_notices_doc, write=True) as (doc, _, state):
+        for rec in doc["notices"]:
+            if rec.get("dismissed"):
+                continue
+            is_lease = rec.get("event") == "lease_approval"
+            if lease_only and not is_lease:
+                continue
+            data = rec.get("data")
+            req_id = str(data.get("request_id") or "") if isinstance(data, dict) else ""
+            if _notice_dedupe_key(rec) in (key, prefixed) or (is_lease and req_id == key):
+                rec["dismissed"] = True
+                dismissed_count += 1
+        if dismissed_count > 0:
+            state["save"] = True
+    return {"ok": True, "dismissed_count": dismissed_count, "dedupe_key": safe_key}
+
+
+def sweep_resolved_lease_notices(
+    active_request_ids: set[str] | frozenset[str] | list[str] | tuple[str, ...],
+    bg_dir: Path | str | None = None,
+    *,
+    known_statuses: dict[str, str] | None = None,
+    now_ts: float | None = None,
+    grace_s: float = 15.0,
+) -> int:
+    """Dismiss stale/resolved `lease_approval` notices whose requests are no longer pending."""
+    active = {str(x).strip() for x in active_request_ids if str(x).strip()}
+    now = time.time() if now_ts is None else float(now_ts)
+    statuses = known_statuses or {}
+    dismissed_count = 0
+    with _locked_store(bg_dir, NOTICES_FILENAME, NOTICES_LOCK_FILENAME, _default_notices_doc, _normalize_notices_doc, write=True) as (doc, _, state):
+        for rec in doc["notices"]:
+            if rec.get("dismissed") or rec.get("event") != "lease_approval":
+                continue
+            data = rec.get("data") if isinstance(rec.get("data"), dict) else {}
+            rid = str(data.get("request_id") or rec.get("dedupe_key") or "").strip()
+            if rid.startswith("lease_approval:"):
+                rid = rid[len("lease_approval:"):].strip()
+            if rid in active:
+                continue
+            status_val = str(statuses.get(rid) or "").strip()
+            raw_exp = data.get("expires_at")
+            has_exp = raw_exp is not None and raw_exp != ""
+            try: exp_ts = float(raw_exp) if has_exp else 0.0
+            except (TypeError, ValueError, OverflowError): exp_ts = math.nan
+            try: rec_ts = float(rec.get("ts") or 0.0)
+            except (TypeError, ValueError, OverflowError): rec_ts = math.nan
+            is_expired = (has_exp and not (math.isfinite(exp_ts) and exp_ts > 0.0)) or (math.isfinite(exp_ts) and 0.0 < exp_ts <= now)
+            if (not rid) or (status_val and status_val != "PENDING") or is_expired or (not status_val and (not math.isfinite(rec_ts) or now - rec_ts >= grace_s)):
+                rec["dismissed"] = True
+                dismissed_count += 1
+        if dismissed_count > 0:
+            state["save"] = True
+    return dismissed_count
+
+
 def subscribe_sse(loop: asyncio.AbstractEventLoop | None = None) -> tuple[asyncio.Queue[dict[str, Any]], Callable[[], None]]:
     """Register an SSE subscriber queue on `loop` and return `(queue, unsubscribe)`."""
     eff_loop = loop or asyncio.get_running_loop()
@@ -382,6 +449,7 @@ def publish_event(
         next_seq = int(doc.get("seq") or 0) + 1
         doc["seq"] = next_seq
         iso = datetime.fromtimestamp(now_ts, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+        notice_data = dict(data) if isinstance(data, dict) else {}
         notice: dict[str, Any] = {
             "frame_v": FRAME_VERSION,
             "id": f"ntc_{secrets.token_hex(6)}",
@@ -393,10 +461,14 @@ def publish_event(
             "title": scrub_nxl_tokens(str(title or ""))[:160],
             "body": scrub_nxl_tokens(str(body or ""))[:400],
             "url": scrub_nxl_tokens(str(url if url is not None else "/web"))[:240],
-            "data": dict(data) if isinstance(data, dict) else {},
+            "data": notice_data,
             "dismissed": False,
             "dedupe_key": eff_dedupe,
         }
+        if event == "lease_approval" and notice_data.get("request_id"):
+            req_id = scrub_nxl_tokens(str(notice_data["request_id"]).strip())[:120]
+            if req_id.startswith("lreq_") and len(req_id) > 5 and all((c.isascii() and c.isalnum()) or c in "_-" for c in req_id):
+                notice["tag"] = f"nexus-{req_id}"
         notice = scrub_nxl_tokens(notice)
         canon_key = _notice_dedupe_key(notice)
         same_undismissed = [ex for ex in doc["notices"] if not ex.get("dismissed") and _notice_dedupe_key(ex) == canon_key]

@@ -40,7 +40,6 @@ _FLUSH_COUNT = 0
 
 class FleetLedger:
     """Layer-1 RAM Fleet Ledger isolated per resolved environment tuple."""
-
     def __init__(self, key: tuple[str, str, str, str, str], data_dir: Path, brain_dir: Path, db_file: Path, config_dir: Path, bg_dir: Path) -> None:
         self.key, self.data_dir, self.brain_dir, self.db_file, self.config_dir, self.bg_dir = key, data_dir, brain_dir, db_file, config_dir, bg_dir
         self.lock = threading.RLock()
@@ -235,7 +234,7 @@ def _refresh_conv_cache(ledger: FleetLedger) -> tuple[set[str], set[str], bool]:
     job_map, parsed, skipped = _load_headless_job_map(ledger.bg_dir), 0, 0
     for entry in entries:
         cid = entry.name
-        if cid in retired_cids and (rc := ledger.conv_cache.get(cid)) and rc.get("scan_v") == 2 and all(k in rc for k in ("sub_turns", "day_rework", "surviving_edited_lines", "day_file_edits", "day_mcp_calls")):
+        if cid in retired_cids and (rc := ledger.conv_cache.get(cid)) and rc.get("scan_v") == 5 and all(k in rc for k in ("sub_turns", "day_rework", "surviving_edited_lines", "day_file_edits", "day_mcp_calls")):
             present_cids.add(cid); skipped += 1; continue
         t_path = entry / ".system_generated" / "logs" / "transcript.jsonl"
         if t_path.is_symlink() or not t_path.is_file():
@@ -246,7 +245,7 @@ def _refresh_conv_cache(ledger: FleetLedger) -> tuple[set[str], set[str], bool]:
         except OSError:
             continue
         mtime, fsize, job_info, cached = round(st.st_mtime, 2), int(st.st_size), job_map.get(cid) or {}, ledger.conv_cache.get(cid)
-        if cached and cached.get("mtime") == mtime and int(cached.get("size") or 0) == fsize and str(cached.get("job_model") or "") == job_info.get("model", "") and cached.get("scan_v") == 2 and "sub_turns" in cached and "day_rework" in cached and "surviving_edited_lines" in cached and "day_file_edits" in cached and "day_mcp_calls" in cached:
+        if cached and cached.get("mtime") == mtime and int(cached.get("size") or 0) == fsize and str(cached.get("job_model") or "") == job_info.get("model", "") and cached.get("scan_v") == 5 and "sub_turns" in cached and "day_rework" in cached and "surviving_edited_lines" in cached and "day_file_edits" in cached and "day_mcp_calls" in cached:
             skipped += 1; continue
         try:
             ledger.conv_cache[cid] = _scan_single_transcript(t_path, mtime, fsize, ledger.main_mk, ledger.main_switch_date, ledger.bg_dir, job_info=job_info)
@@ -458,9 +457,8 @@ def get_or_slice_stats_bundle(
     with _FLEET_LOCK:
         ledger = _FLEET_LEDGERS.get(key) or _FLEET_LEDGERS.setdefault(key, FleetLedger(key, base_data, eff_brain, eff_db, eff_cfg, eff_bg))
     with ledger.lock:
-        should_refresh = not (allow_stale_sidecars and ledger.refresh_count > 0 and (time.monotonic() - ledger.last_refresh_mono) < 8.0)
-    if should_refresh:
-        refresh_ledger(ledger)
+        if not (allow_stale_sidecars and ledger.refresh_count > 0 and (time.monotonic() - ledger.last_refresh_mono) < 8.0):
+            refresh_ledger(ledger)
     bundle = slice_bundle_from_ledger(ledger, period=period, style=style, timeframe=timeframe, horizon_mode=horizon_mode, offset=offset, anchor_date=anchor_date, project_id=project_id, include_ascii=include_ascii, compact_sessions=compact_sessions, allow_stale_sidecars=allow_stale_sidecars, quota_override=quota_override)
     enqueue_async_persist(ledger)
     if not persist_async:

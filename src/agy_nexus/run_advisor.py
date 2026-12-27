@@ -142,7 +142,7 @@ def _probe_launch_context(workspace: str = "", conv_id: str = "") -> dict[str, A
 def _select_session_and_worktree(
     *, compact: bool, session_steps: int | None, has_uncommitted_work: bool, open_task_items: int,
     create_new_session: bool, branch: str, parallel_writer_active: bool, unmerged_side_branch: bool,
-    force_worktree: bool = False,
+    force_worktree: bool = False, is_prototype: bool = False,
 ) -> dict[str, Any]:
     clean = (not has_uncommitted_work) and (int(open_task_items or 0) == 0)
     st_cnt = int(session_steps or 0)
@@ -160,13 +160,19 @@ def _select_session_and_worktree(
     br_clean = (branch or "develop").strip("` ") or "develop"
     if parallel_writer_active:
         wt_rec, wt_line, wt_why = "New Worktree ON", "New Worktree ON", f"parallel writer on `{br_clean}`"
+    elif is_prototype and br_clean in ("main", "master"):
+        wt_rec, wt_line, wt_why = "New Worktree ON", "New Worktree ON", f"isolated worktree required for prototype on `{br_clean}`"
     elif force_worktree:
         wt_rec, wt_line, wt_why = "New Worktree ON", "New Worktree ON", "isolated prototype worktree"
     elif unmerged_side_branch:
         wt_rec, wt_line, wt_why = "Existing Worktree", "Existing Worktree", f"unmerged commits on `{br_clean}`"
     else:
         wt_rec, wt_line = "Keep Worktree OFF", f"Keep Worktree OFF — `{br_clean}`"
-        wt_why = f"single writer on `{br_clean}`"
+        wt_why = (
+            f"standalone scratch/new test files only on `{br_clean}` (worktree required for shared tracked edits)"
+            if is_prototype
+            else f"single writer on `{br_clean}`"
+        )
     return {"sess_rec": sess_rec, "sess_why": sess_why, "wt_rec": wt_rec, "wt_line": wt_line, "wt_why": wt_why, "branch": br_clean}
 
 
@@ -210,7 +216,7 @@ def _choose_setup_with_sw(
         compact=compact, session_steps=session_steps, has_uncommitted_work=has_uncommitted_work,
         open_task_items=open_task_items, create_new_session=create_new_session, branch=branch,
         parallel_writer_active=parallel_writer_active, unmerged_side_branch=unmerged_side_branch,
-        force_worktree=is_proto,
+        force_worktree=False, is_prototype=is_proto,
     )
     role_in = (surgeon_role or "").strip() or (target_agent_role or "").strip()
     if is_proto:
@@ -233,8 +239,12 @@ def _choose_setup_with_sw(
         "alternative_path": "Background API Run via Agy Launcher on Gemini API Budget" if bg_api_eligible else "",
     }
     if is_proto:
+        req_wt = sw["wt_rec"] == "New Worktree ON"
         recommended_setup["is_prototype"] = True
         recommended_setup["guardrail_contract"] = "strong_spec_quiet_ui_connectivity"
+        recommended_setup["requires_worktree"] = req_wt
+        recommended_setup["worktree_optional"] = not req_wt
+        recommended_setup["standalone_scratch_allowed"] = not req_wt
     return recommended_setup, sw
 
 

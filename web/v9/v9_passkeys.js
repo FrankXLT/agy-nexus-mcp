@@ -180,10 +180,17 @@
       return { ok: false, status: err?.status || 0, error: err?.message || "LOGIN_FAILED" };
     } finally { loginBusy = false; setBtnBusy(unlockBtn, false, "Signing in...", "Sign in with Passkey"); }
   }
+  function clearLeaseAndPasskeyCaches() {
+    stopLeaseTicker(); confirmRevokePasskeyId = ""; lastPasskeys = []; lastLeases = [];
+    lastLeaseCounts = { standing_count: undefined, timed_count: undefined };
+    lastRequestSummary = { pending: [], expired: [], active_count: 0, expired_count: 0, approval_window_seconds: lastLeaseDefaults.approval_window_seconds, latest_expired: null, fetched_at_ms: 0 };
+    if (getEl("v9PasskeysList")) getEl("v9PasskeysList").textContent = "";
+    if (getEl("v9LeasesList")) getEl("v9LeasesList").textContent = "";
+    getLeaseUi()?.resetState?.(); renderRequestStatus();
+  }
   function resetToLockedUI(reasonMsg) {
     const V9 = getV9(), st = getState();
-    stopLeaseTicker(); st.sessionUnlocked = false; st.authMethod = ""; confirmRevokePasskeyId = ""; lastPasskeys = []; lastLeases = [];
-    lastRequestSummary = { pending: [], expired: [], active_count: 0, expired_count: 0, approval_window_seconds: lastLeaseDefaults.approval_window_seconds, latest_expired: null, fetched_at_ms: 0 };
+    clearLeaseAndPasskeyCaches(); st.sessionUnlocked = false; st.authMethod = "";
     if (getBootAuth()) syncPasswordGate(updateBootAuth({ unlocked: false, session_unlocked: false, cookie_valid: false }));
     V9.Settings?.closeDialog?.(false);
     if (typeof V9.lockDashboard === "function") V9.lockDashboard(reasonMsg); else if (typeof V9.handleUnauthorized === "function") V9.handleUnauthorized(reasonMsg || "");
@@ -280,7 +287,7 @@
     finally { grantBusy = false; setBtnBusy(btn, false, "Granting...", "+ Standing Read-Only"); }
   }
   const isDlgOpen = (d) => Boolean(d && (d.open === true || (typeof d.getAttribute === "function" && d.getAttribute("open") !== null)));
-  const isSettingsDialogOpen = () => { const drawer = getEl("v9ProfileDrawer"), panel = getEl("v9DrawerPanelSettings"); return (isDlgOpen(drawer) && !panel?.hidden && !panel?.classList?.contains?.("hidden")) || isDlgOpen(getEl("v9SettingsDialog")); };
+  const isSettingsDialogOpen = () => { const drawer = getEl("v9ProfileDrawer"), panel = getEl("v9DrawerPanelLeases") || getEl("v9DrawerPanelSettings"); return (isDlgOpen(drawer) && !panel?.hidden && !panel?.classList?.contains?.("hidden")) || isDlgOpen(getEl("v9SettingsDialog")); };
   const stopLeaseTicker = () => { if (leaseTickTimer) { if (typeof clearInterval === "function") clearInterval(leaseTickTimer); leaseTickTimer = null; } };
   const bindSettingsDialogClose = () => [getEl("v9ProfileDrawer"), getEl("v9SettingsDialog")].forEach((dlg) => { if (!dlg || dlg.dataset?.v9LeaseCloseBound === "1" || (boundEls && boundEls.has(dlg))) return; if (dlg.dataset) dlg.dataset.v9LeaseCloseBound = "1"; boundEls?.add(dlg); dlg.addEventListener?.("close", stopLeaseTicker); });
   function tickRequestCountdowns() {
@@ -355,7 +362,7 @@
   }
   function renderLeaseList(leases) {
     lastLeases = leases || []; const ui = getLeaseUi(), projects = collectWorkspaceProjects();
-    const deps = { revokeLease, updateLease, onUpdate: updateLease, default_max_hours: leaseMeta.default_max_hours, default_revisit_seconds: leaseMeta.default_revisit_seconds, onGrantStanding: grantStandingLease, projects, standing_count: lastLeaseCounts.standing_count, timed_count: lastLeaseCounts.timed_count, leaseStatusEl: getEl("v9LeasesStatus") };
+    const deps = { revokeLease, updateLease, onUpdate: updateLease, default_max_hours: leaseMeta.default_max_hours, default_revisit_seconds: leaseMeta.default_revisit_seconds, onGrantStanding: grantStandingLease, projects, standing_count: lastLeaseCounts.standing_count, timed_count: lastLeaseCounts.timed_count, leaseStatusEl: getEl("v9LeasesStatus"), requestSummary: lastRequestSummary };
     if (typeof ui?.renderLeaseSection === "function") { const out = ui.renderLeaseSection(leases, null, formatDuration, deps); syncLeaseTicker(leases); return out; }
     if (typeof ui?.renderLeaseList === "function") { const out = ui.renderLeaseList(leases, deps); syncLeaseTicker(leases); return out; }
     const host = getEl("v9LeasesList"); if (!host) { syncLeaseTicker([]); return; } host.textContent = "";
@@ -406,16 +413,9 @@
     if (savingDefaults) return { ok: false, busy: true };
     const prevAw = lastLeaseDefaults.approval_window_seconds, nextVal = Number(rawVal ?? getEl("v9LeaseApprovalWindowSelect")?.value ?? prevAw ?? 1800);
     savingDefaults = true; setDefaultsBusy(true); setLeaseDefaultsStatus("", false);
-    try {
-      const res = await postJson("/web/api/leases/defaults", { approval_window_seconds: nextVal });
-      updateLeaseMeta(res);
-      const savedAw = Number(res?.approval_window_seconds || nextVal || prevAw || 1800);
-      lastLeaseDefaults.approval_window_seconds = savedAw; leaseMeta.approval_window_seconds = savedAw;
-      syncLeaseDefaultControls(); setLeaseDefaultsStatus("Saved", false); return res;
-    } catch (err) {
-      lastLeaseDefaults.approval_window_seconds = prevAw; leaseMeta.approval_window_seconds = prevAw; syncLeaseDefaultControls();
-      setLeaseDefaultsStatus((err && err.message) || "Failed to save approval window.", true); return { ok: false, error: err?.message || "SAVE_APPROVAL_WINDOW_FAILED" };
-    } finally { savingDefaults = false; setDefaultsBusy(false); }
+    try { const res = await postJson("/web/api/leases/defaults", { approval_window_seconds: nextVal }); updateLeaseMeta(res); const savedAw = Number(res?.approval_window_seconds || nextVal || prevAw || 1800); lastLeaseDefaults.approval_window_seconds = savedAw; leaseMeta.approval_window_seconds = savedAw; syncLeaseDefaultControls(); setLeaseDefaultsStatus("Saved", false); return res; }
+    catch (err) { lastLeaseDefaults.approval_window_seconds = prevAw; leaseMeta.approval_window_seconds = prevAw; syncLeaseDefaultControls(); setLeaseDefaultsStatus((err && err.message) || "Failed to save approval window.", true); return { ok: false, error: err?.message || "SAVE_APPROVAL_WINDOW_FAILED" }; }
+    finally { savingDefaults = false; setDefaultsBusy(false); }
   }
   const mkPillRow = (title, sub, attr, opts, sel, cur, onSave = saveLeaseDefaults) => {
     const grp = el("div", "v9-approval-pills", null, { role: "group", "aria-label": title });
@@ -429,59 +429,58 @@
     APPROVAL_WIN_OPTS.forEach(([v, l]) => awSel.appendChild(el("option", null, l, { value: String(v) })));
     awSel.addEventListener?.("change", () => onSaveAw(awSel.value));
     const pillRow = mkPillRow("Pending Approval Window", "Expiry for unanswered approval prompts", "data-v9-approval-window", APPROVAL_WIN_OPTS, awSel, lastLeaseDefaults.approval_window_seconds, onSaveAw);
-    const stEl = getEl("v9LeaseDefaultsStatus"); const ref = stEl && stEl.parentNode === row ? stEl : null;
-    insertBeforeOrAppend(row, pillRow, ref); insertBeforeOrAppend(row, awSel, ref);
-    return row;
+    const stEl = getEl("v9LeaseDefaultsStatus"), ref = stEl && stEl.parentNode === row ? stEl : null;
+    insertBeforeOrAppend(row, pillRow, ref); insertBeforeOrAppend(row, awSel, ref); return row;
   }
-  function ensureSettingsMountShell(mount) {
-    if (mount.dataset.v9PkBuilt === "1") return;
-    mount.dataset.v9PkBuilt = "1"; mount.textContent = "";
-    const pkSub = appendAll(el("div", "v9-pk-subsection"), [
-      el("h3", "v9-settings-label", "Passkeys"),
-      appendAll(el("div", "v9-pk-register-row"), [el("input", "v9-input", null, { type: "text", id: "v9PasskeyLabelInput", maxLength: 80, placeholder: "e.g. Pixel Fold, YubiKey", "aria-label": "Passkey device label" }), mkBtn("v9-nav-btn v9-btn-primary", "Register Passkey", () => registerPasskey(), { id: "v9RegisterPasskeyBtn" })]),
-      el("div", "v9-pk-status hidden", "", { id: "v9PasskeysStatus", role: "status", "aria-live": "polite" }), el("div", "v9-pk-list", "", { id: "v9PasskeysList" }),
-    ]);
+  const getMounts = () => ({ pkMount: getEl("v9ProfilePasskeysMount"), leasesMount: getEl("v9ActiveLeasesMount"), timeoutsMount: getEl("v9SecurityTimeoutsMount"), legacyMount: getEl("v9SettingsPasskeysMount") });
+  function ensureSettingsMountShell(mountsOrEl) {
+    const m = mountsOrEl && (mountsOrEl.pkMount !== undefined || mountsOrEl.leasesMount !== undefined || mountsOrEl.timeoutsMount !== undefined || mountsOrEl.legacyMount !== undefined) ? mountsOrEl : { legacyMount: mountsOrEl };
+    const hasSplit = Boolean(m.pkMount || m.leasesMount || m.timeoutsMount), pkTarget = m.pkMount || m.legacyMount, leasesTarget = m.leasesMount || m.legacyMount, timeoutsTarget = m.timeoutsMount || null;
+    if (pkTarget && pkTarget.dataset?.v9PkBuilt !== "1") {
+      if (pkTarget.dataset) pkTarget.dataset.v9PkBuilt = "1"; pkTarget.textContent = "";
+      pkTarget.appendChild(appendAll(el("div", "v9-pk-subsection"), [el("h3", "v9-settings-label", "Passkeys"), appendAll(el("div", "v9-pk-register-row"), [el("input", "v9-input", null, { type: "text", id: "v9PasskeyLabelInput", maxLength: 80, placeholder: "e.g. Pixel Fold, YubiKey", "aria-label": "Passkey device label" }), mkBtn("v9-nav-btn v9-btn-primary", "Register Passkey", () => registerPasskey(), { id: "v9RegisterPasskeyBtn" })]), el("div", "v9-pk-status hidden", "", { id: "v9PasskeysStatus", role: "status", "aria-live": "polite" }), el("div", "v9-pk-list", "", { id: "v9PasskeysList" })]));
+    }
+    [leasesTarget, timeoutsTarget].forEach((n) => { if (hasSplit && n && n !== pkTarget && n.dataset?.v9PkBuilt !== "1") { if (n.dataset) n.dataset.v9PkBuilt = "1"; n.textContent = ""; } });
     const ui = getLeaseUi(), mkHidSel = (id, txt) => { const s = el("select", "v9-select hidden", null, { id, "aria-label": txt, "aria-hidden": "true", tabIndex: -1 }); s.addEventListener?.("change", () => saveLeaseDefaults()); return s; };
-    const buildFallbackLeaseSub = () => {
+    let leaseSub = getEl("v9LeaseSubsection");
+    if (typeof ui?.ensureLeaseSubsection === "function") {
+      leaseSub = ui.ensureLeaseSubsection({ saveDefaults: saveLeaseDefaults, saveApprovalWindow, lockAllLeases, onGrantStanding: grantStandingLease, revokeLease, updateLease, projects: collectWorkspaceProjects(), meta: leaseMeta, mount: m.legacyMount, leasesMount: m.leasesMount, timeoutsMount: m.timeoutsMount, requestSummary: lastRequestSummary });
+    } else if (!leaseSub && (leasesTarget || timeoutsTarget)) {
       const maxSel = mkHidSel("v9LeaseDefaultMaxSelect", "Default Max Lease"), revSel = mkHidSel("v9LeaseDefaultRevisitSelect", "Default Idle Revisit");
-      return appendAll(el("div", "v9-pk-subsection", null, { id: "v9LeaseSubsection" }), [
-        appendAll(el("div", "v9-pk-lease-hdr"), [el("h3", "v9-settings-label", "Session Leases"), mkBtn("v9-nav-btn v9-btn-danger-outline", "Lock All Leases", () => lockAllLeases(), { id: "v9LockAllLeasesBtn" })]),
-        appendAll(el("div", "v9-lease-defaults-row", null, { id: "v9LeaseDefaultsRow" }), [mkPillRow("Default Max Lease", "Cap for timed approval requests", "data-v9-default-max", [[2, "2h"], [4, "4h"], [8, "8h"]], maxSel, leaseMeta.default_max_hours), mkPillRow("Default Idle Revisit", "Idle timeout before re-prompting", "data-v9-default-revisit", [[3600, "1h"], [7200, "2h"], [14400, "4h"]], revSel, leaseMeta.default_revisit_seconds), maxSel, revSel, el("span", "v9-inline-saved hidden", "", { id: "v9LeaseDefaultsStatus", role: "status", "aria-live": "polite" })]),
-        el("div", "v9-pk-status hidden", "", { id: "v9LeasesStatus", role: "status", "aria-live": "polite" }), el("div", "v9-pk-list", "", { id: "v9LeasesList" }),
-      ]);
-    };
-    const leaseSub = typeof ui?.ensureLeaseSubsection === "function" ? ui.ensureLeaseSubsection({ saveDefaults: saveLeaseDefaults, saveApprovalWindow, lockAllLeases, onGrantStanding: grantStandingLease, revokeLease, updateLease, projects: collectWorkspaceProjects(), meta: leaseMeta }) : buildFallbackLeaseSub();
-    appendAll(mount, [pkSub, leaseSub]);
+      const defRow = appendAll(el("div", "v9-lease-defaults-row", null, { id: "v9LeaseDefaultsRow" }), [mkPillRow("Default Max Lease", "Cap for timed approval requests", "data-v9-default-max", [[2, "2h"], [4, "4h"], [8, "8h"]], maxSel, leaseMeta.default_max_hours), mkPillRow("Default Idle Revisit", "Idle timeout before re-prompting", "data-v9-default-revisit", [[3600, "1h"], [7200, "2h"], [14400, "4h"]], revSel, leaseMeta.default_revisit_seconds), maxSel, revSel, el("span", "v9-inline-saved hidden", "", { id: "v9LeaseDefaultsStatus", role: "status", "aria-live": "polite" })]);
+      leaseSub = appendAll(el("div", "v9-pk-subsection", null, { id: "v9LeaseSubsection" }), [appendAll(el("div", "v9-pk-lease-hdr"), [el("h3", "v9-settings-label", "Session Leases"), mkBtn("v9-nav-btn v9-btn-danger-outline", "Lock All Leases", () => lockAllLeases(), { id: "v9LockAllLeasesBtn" })]), timeoutsTarget ? null : defRow, el("div", "v9-pk-status hidden", "", { id: "v9LeasesStatus", role: "status", "aria-live": "polite" }), el("div", "v9-pk-list", "", { id: "v9LeasesList" })]);
+      if (timeoutsTarget) timeoutsTarget.appendChild(defRow);
+      if (leasesTarget) leasesTarget.appendChild(leaseSub);
+    }
     renderDefaultsRow(getEl("v9LeaseDefaultsRow"), saveApprovalWindow);
     if (leaseSub && !getEl("v9LeaseRequestStatus")) {
-      const defRow = getEl("v9LeaseDefaultsRow"), kids = leaseSub.children ? Array.from(leaseSub.children) : [], idx = defRow ? kids.indexOf(defRow) : -1;
-      const afterDef = defRow?.nextSibling ?? (idx >= 0 ? kids[idx + 1] || null : null);
-      insertBeforeOrAppend(leaseSub, el("div", "v9-lease-req-status", "", { id: "v9LeaseRequestStatus", role: "status", "aria-live": "polite" }), afterDef);
+      const defRow = getEl("v9LeaseDefaultsRow"), kids = leaseSub.children ? Array.from(leaseSub.children) : [], idx = defRow && defRow.parentNode === leaseSub ? kids.indexOf(defRow) : -1;
+      insertBeforeOrAppend(leaseSub, el("div", "v9-lease-req-status", "", { id: "v9LeaseRequestStatus", role: "status", "aria-live": "polite" }), idx >= 0 ? (defRow.nextSibling ?? (kids[idx + 1] || null)) : null);
     }
     syncLeaseDefaultControls();
   }
   function resetPendingConfirm() {
     stopLeaseTicker(); const hadConfirm = Boolean(confirmRevokePasskeyId); confirmRevokePasskeyId = "";
-    const mount = getEl("v9SettingsPasskeysMount"), host = getEl("v9PasskeysList");
+    const mount = getEl("v9ProfilePasskeysMount") || getEl("v9SettingsPasskeysMount"), host = getEl("v9PasskeysList");
     if (hadConfirm && host && (!mount || !mount.classList?.contains?.("hidden"))) renderPasskeyList(lastPasskeys);
   }
   async function syncSettingsSection() {
     const seq = ++syncSeq, V9 = getV9(), st = getState(), isLive = () => Boolean(V9.isLiveAuthenticated?.() ?? (!st.demoMode && (st.sessionUnlocked || st.passphrase))), unlockedLive = isLive();
-    let mount = getEl("v9SettingsPasskeysMount");
-    if (!mount && unlockedLive) {
+    const mounts = getMounts(), hasSplit = Boolean(mounts.pkMount || mounts.leasesMount || mounts.timeoutsMount);
+    if (!hasSplit && !mounts.legacyMount && unlockedLive) {
       const body = document.querySelector("#v9SettingsPanelSecurity, #v9SettingsDialog .v9-settings-body");
-      if (body) { mount = el("section", "v9-settings-section v9-passkeys-section", null, { id: "v9SettingsPasskeysMount", "aria-label": "Passkeys and session leases" }); body.appendChild(mount); }
+      if (body) { mounts.legacyMount = el("section", "v9-settings-section v9-passkeys-section", null, { id: "v9SettingsPasskeysMount", "aria-label": "Passkeys and session leases" }); body.appendChild(mounts.legacyMount); }
     }
+    const toggleHints = (locked) => ["v9ProfilePasskeysLockedHint", "v9LeasesLockedHint", "v9SecurityLockedHint"].forEach((id) => getEl(id)?.classList?.toggle?.("hidden", !locked));
     if (!unlockedLive) {
-      stopLeaseTicker(); confirmRevokePasskeyId = ""; lastPasskeys = []; lastLeases = [];
-      lastRequestSummary = { pending: [], expired: [], active_count: 0, expired_count: 0, approval_window_seconds: lastLeaseDefaults.approval_window_seconds, latest_expired: null, fetched_at_ms: 0 };
-      if (getEl("v9PasskeysList")) getEl("v9PasskeysList").textContent = ""; if (getEl("v9LeasesList")) getEl("v9LeasesList").textContent = "";
-      renderRequestStatus();
-      setSettingsStatus("", false); setLeaseDefaultsStatus("", false); setLeaseStatus("", false);
-      mount?.classList?.add?.("hidden"); getEl("v9SecurityLockedHint")?.classList?.remove?.("hidden"); return;
+      clearLeaseAndPasskeyCaches(); setSettingsStatus("", false); setLeaseDefaultsStatus("", false); setLeaseStatus("", false);
+      [mounts.pkMount, mounts.leasesMount, mounts.timeoutsMount, mounts.legacyMount].forEach((n) => n?.classList?.add?.("hidden"));
+      toggleHints(true); return;
     }
-    if (!mount) return;
-    mount.classList?.remove?.("hidden"); getEl("v9SecurityLockedHint")?.classList?.add?.("hidden"); ensureSettingsMountShell(mount);
+    if (!hasSplit && !mounts.legacyMount) return;
+    if (hasSplit) { [mounts.pkMount, mounts.leasesMount, mounts.timeoutsMount].forEach((n) => n?.classList?.remove?.("hidden")); mounts.legacyMount?.classList?.add?.("hidden"); }
+    else mounts.legacyMount.classList?.remove?.("hidden");
+    toggleHints(false); ensureSettingsMountShell(hasSplit ? mounts : mounts.legacyMount);
     const regBtn = getEl("v9RegisterPasskeyBtn"); if (regBtn) regBtn.disabled = !isWebAuthnAvailable();
     getLeaseUi()?.syncStandingProjectSelect?.(collectWorkspaceProjects());
     if (seq !== syncSeq || !isLive()) { stopLeaseTicker(); return; }

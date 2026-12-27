@@ -272,6 +272,7 @@
     const shareLbl = o.shareLabel ? String(o.shareLabel) : (o.spanTag ? `${String(o.spanTag).trim()} Share %` : "Period Share %");
     const item = (cls, lbl, inner = "") => `<span class="v9-lg-item"><span class="v9-lg-sw is-${cls}">${inner}</span>${esc(lbl)}</span>`;
     const swatch = (lbl) => `<span class="v9-lg-item"><span class="v9-lg-sw is-fill v9-lg-swatch" style="background:${esc(swatchCol)}"></span>${esc(lbl)}</span>`;
+    const hintSplit = (full, short) => `<span class="v9-lg-hint"><span class="v9-lg-full">${esc(full)}</span><span class="v9-lg-short">${esc(short)}</span></span>`;
     let body = "";
     if (kind === "models") {
       body = `${swatch(shareLbl)}${item("avg", "Active Avg / Guide")}${item("cal5h", "5h share", CALIPER_5H_SVG)}${item("cal7d", "7d share", CALIPER_7D_SVG)}<span class="v9-lg-hint">Tap row to solo</span>`;
@@ -280,9 +281,9 @@
     } else if (kind === "projects") {
       body = `${item("cal5h", "5h share", CALIPER_5H_SVG)}${item("cal7d", "7d share", CALIPER_7D_SVG)}<span class="v9-lg-hint">Click project to inspect</span>`;
     } else if (kind === "billing_projects") {
-      body = `${item("cal5h", "5h cost share", CALIPER_5H_SVG)}${item("cal7d", "7d cost share", CALIPER_7D_SVG)}<span class="v9-lg-hint">Click project for client billing</span>`;
-    } else if (kind === "billing_models") {
-      body = `${swatch("Cost share")}${item("cal5h", "5h", CALIPER_5H_SVG)}${item("cal7d", "7d", CALIPER_7D_SVG)}<span class="v9-lg-hint">Cost = Direct API only \u00b7 Value = IDE + API</span>`;
+      body = `${item("cal5h", "5h cost share", CALIPER_5H_SVG)}${item("cal7d", "7d cost share", CALIPER_7D_SVG)}${hintSplit("Click project for client billing", "Tap project for billing")}`;
+    } else if (kind === "billing_models" || kind === "daily_cost_models") {
+      body = `${swatch("Cost share")}${item("cal5h", "5h", CALIPER_5H_SVG)}${item("cal7d", "7d", CALIPER_7D_SVG)}${hintSplit("Cost = Direct API only \u00b7 Value = IDE + API", "Direct API \u00b7 Value = IDE+API")}`;
     } else if (kind === "model_breakdown") {
       body = `${swatch(shareLbl)}${item("cal5h", "5h share", CALIPER_5H_SVG)}${item("cal7d", "7d share", CALIPER_7D_SVG)}`;
     }

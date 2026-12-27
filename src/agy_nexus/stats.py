@@ -28,7 +28,8 @@ from agy_nexus.retirement import is_session_retired
 from agy_nexus.stats_aggregator import fold_direct_api_tokens, fold_live_conversations, fold_orphaned_and_archived, init_agg_state, load_agent_role_specs, load_agent_target_map, load_db_conversations
 from agy_nexus.stats_metrics import build_model_comparison_rows, build_subagent_list_rows, compute_pool_window_burn, compute_trailing_24h_slots
 from agy_nexus.stats_budget_views import attach_budget_and_advisor_views, build_rework_summary, record_and_attach_pacer_summary, resolve_api_metered_usd
-from agy_nexus.stats_recent import enrich_bundle_with_recent_windows
+from agy_nexus.stats_recent import enrich_bundle_with_recent_windows; from agy_nexus.speed_telemetry import build_speed_first_pass_payload
+from agy_nexus.difficulty_telemetry import attach_difficulty_workload
 from agy_nexus.stats_series import MODEL_SHORT_LABELS, build_series_and_project_hierarchy, load_projects_meta, resolve_root_conversation, resolve_subagent_model
 from agy_nexus.ls_quota_probe import read_quota_snapshot
 from agy_nexus.quota_burndown import build_burndown_payload, merge_burndown_observations, propagate_previous_remaining_to_pools, update_snapshot_burndown
@@ -38,11 +39,7 @@ from agy_nexus.telemetry_scanner import (
 )
 from agy_nexus.usage_calibrator import MODEL_SUNSET_SCHEDULE, load_calibrator_store
 
-__all__ = [
-    "CACHE_VERSION", "MAX_WIRE_RING", "MODEL_TARGET_ALLOCATION", "WIRE_TELEMETRY_RING", "build_nexus_stats_bundle",
-    "classify_model_key", "detect_product_name", "extract_pending_approval", "get_live_quota_and_pool_status",
-    "get_wire_telemetry_summary", "record_wire_telemetry", "render_ascii_default", "render_ascii_quick", "render_ascii_rich", "render_ascii_stats", "to_4h_slot",
-]
+__all__ = ["CACHE_VERSION", "MAX_WIRE_RING", "MODEL_TARGET_ALLOCATION", "WIRE_TELEMETRY_RING", "build_nexus_stats_bundle", "classify_model_key", "detect_product_name", "extract_pending_approval", "get_live_quota_and_pool_status", "get_wire_telemetry_summary", "record_wire_telemetry", "render_ascii_default", "render_ascii_quick", "render_ascii_rich", "render_ascii_stats", "to_4h_slot"]
 
 _ORIG_STATS_HOOKS: dict[str, Any] = {
     "datetime": datetime, "scan_transcript_stats": scan_transcript_stats, "load_db_conversations": load_db_conversations,
@@ -310,7 +307,7 @@ def build_nexus_stats_bundle(
         agg=agg, tbl=tbl, series_pkg=series_pkg, slot_groups=slot_groups, p_hier=p_hier, heatmap_series=heatmap_series, tree_bundle=tree_bundle, quota_info=quota_info,
         db_convs=db_convs, projects_map=projects_map, fleet_idx=fleet_idx, target_pid=target_pid, archived_convs=archived_convs, sess_s1_steps=sess_s1_steps, sess_s1_toks=sess_s1_toks, sess_s1_cost=sess_s1_cost,
         start_d=start_d, end_d=end_d, today=today, now_loc=now_loc, anchor=anchor, pk=pk, p_label=p_label, s_iso=s_iso, e_iso=e_iso, tf=tf, hm=hm, offset=offset,
-        style=style, bg_dir=bg_dir, include_ascii=include_ascii, base_data=base_data, config_dir=agy_config_dir, full_conv_cache=full_conv_cache, ledger=ledger, conv_cache=conv_cache, live_sess_map=live_sess_map,
+        style=style, bg_dir=bg_dir, include_ascii=include_ascii, base_data=base_data, config_dir=agy_config_dir, full_conv_cache=full_conv_cache, ledger=ledger, conv_cache=conv_cache, live_sess_map=live_sess_map, trimmed_days=trimmed_days,
         recent_ctx={"conv_cache": conv_cache, "full_live_cids": full_live_cids, "parent_model_map": parent_model_map, "main_mk": main_mk, "main_switch_date": main_switch_date, "agent_target_map": agent_target_map, "brain_dir": brain_dir, "project_id": project_id},
     )
 
@@ -362,7 +359,7 @@ def _assemble_stats_output(
     start_d: date, end_d: date, today: date, now_loc: datetime, anchor: date, pk: str, p_label: str, s_iso: str, e_iso: str, tf: str, hm: str, offset: int,
     style: str, bg_dir: Path, include_ascii: bool, base_data: Path | None = None, config_dir: Path | None = None, full_conv_cache: dict[str, dict[str, Any]] | None = None,
     ledger: dict[str, Any] | None = None, recent_ctx: dict[str, Any] | None = None,
-    conv_cache: dict[str, Any] | None = None, live_sess_map: dict[str, Any] | None = None,
+    conv_cache: dict[str, Any] | None = None, live_sess_map: dict[str, Any] | None = None, trimmed_days: list[str] | None = None,
 ) -> dict[str, Any]:
     rc = recent_ctx or {}
     persist_hist = bool(rc.get("persist_history", True))
@@ -425,6 +422,8 @@ def _assemble_stats_output(
         fleet_billing_ctx = {k: fleet_idx.get(k) or {} for k in ("proj_retail_micros", "proj_steps", "proj_meta", "color_slots")}
     enrich_bundle_with_recent_windows(bundle, conv_cache=eff_conv_cache, db_convs=db_convs, ledger=ledger, full_live_cids=rc.get("full_live_cids") or set((full_conv_cache or {}).keys()), tree_bundle=tree_bundle, projects_map=projects_map, now_loc=now_loc, tf=tf, offset=offset, target_pid=target_pid, parent_model_map=rc.get("parent_model_map") or {}, main_mk=str(rc.get("main_mk") or "hydrogen"), main_switch_date=str(rc.get("main_switch_date") or ""), agent_target_map=rc.get("agent_target_map") or {}, bg_dir=eff_bg)
     attach_error_summary(bundle, brain_dir=eff_brain, db_convs=db_convs, quota_info=quota_info, bg_dir=eff_bg, start_d=start_d, end_d=end_d, now_loc=now_loc, conv_cache=eff_conv_cache, persist=bool(rc.get("persist_errors", True)), ram_events_cache=rc.get("ram_events_cache"), pre_statted=rc.get("pre_statted"), **err_scope_kw)
+    bundle["speed_first_pass"] = build_speed_first_pass_payload(eff_conv_cache or {}, db_convs, s_iso=s_iso, e_iso=e_iso, now_ep=now_loc.timestamp(), parent_model_map=rc.get("parent_model_map") or {}, main_mk=str(rc.get("main_mk") or "hydrogen"), main_switch_date=str(rc.get("main_switch_date") or ""), agent_target_map=rc.get("agent_target_map") or {}, step_hours=series_pkg.get("step_hours"), projects_map=projects_map, target_pid=target_pid, p_hier=p_hier)
+    attach_difficulty_workload(bundle, conv_cache=eff_conv_cache or {}, db_convs=db_convs, projects_map=projects_map, trimmed_days=trimmed_days, slot_groups=slot_groups, dates=series_pkg["velocity_series"]["dates"], s_iso=s_iso, e_iso=e_iso, target_pid=target_pid, parent_model_map=rc.get("parent_model_map") or {}, main_mk=str(rc.get("main_mk") or "hydrogen"), main_switch_date=str(rc.get("main_switch_date") or ""), agent_target_map=rc.get("agent_target_map") or {}, model_series=bundle["model_series"], subagent_series=bundle["subagent_series"], now_ep=now_loc.timestamp())
     eff_pid = str(target_pid or str(rc.get("project_id") or "").strip())
     ps_obj = bundle.get("project_scope") if isinstance(bundle.get("project_scope"), dict) else {}
     eff_pname = str(ps_obj.get("project_name") or (((fleet_idx or {}).get("proj_meta") or {}).get(eff_pid) or {}).get("project_name") or ((projects_map or {}).get(eff_pid) or {}).get("name") or "").strip() if eff_pid else ""

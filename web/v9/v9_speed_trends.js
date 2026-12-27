@@ -1,0 +1,297 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* AGY-Nexus /web/v9 -- Speed Difficulty Marks, Project Swatches & Solo Horizon Trend Vector */
+((global) => {
+  "use strict";
+  const root = global && global.window ? global.window : global;
+  const V9 = (root.AgyV9 = root.AgyV9 || root.V9 || {});
+  if (!root.V9) root.V9 = V9;
+
+  const PROJ_SWATCH_LIGHT = Object.freeze([
+    "#2563EB", "#0D9488", "#4F46E5", "#D97706", "#E11D48", "#7C3AED",
+    "#059669", "#0284C7", "#EA580C", "#C026D3", "#65A30D", "#9F1239",
+  ]);
+  const PROJ_SWATCH_DARK = Object.freeze([
+    "#60A5FA", "#2DD4BF", "#818CF8", "#FBBF24", "#FB7185", "#A78BFA",
+    "#34D399", "#38BDF8", "#FB923C", "#E879F9", "#A3E635", "#F472B6",
+  ]);
+  const SPAN_MAP = Object.freeze({
+    wtd: "WTD", mtd: "MTD", qtd: "QTD", ytd: "YTD", "7d": "7d", "last 7d": "7d",
+    "30d": "30d", "last 30d": "30d", "90d": "90d", "last 90d": "90d", "52w": "52w",
+    "1d": "Today", today: "Today",
+  });
+  const TREND_METRIC_KEYS = Object.freeze({
+    sps: ["sec_per_step", "sps", "median_sps"],
+    dur_min: ["median_dur_min", "dur_min", "dm", "median_min"],
+    steps: ["avg_steps", "steps", "st", "steps_per_run"],
+    clean: ["clean_pct", "clean", "fp", "first_pass_clean_pct"],
+    cache: ["cache_pct", "cache", "ch", "cache_hit_pct", "cache_hit_rate_pct"],
+    survival: ["survival_pct", "survival", "sv", "survival_7d_pct"],
+    rework: ["rework_rate_pct", "rework", "rework_pct"],
+  });
+  const VALID_COL_RE = /^(#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+(?:\s*,\s*(?:#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+\)|rgba?\([0-9.,\s%]+\)|hsla?\([0-9.,\s%]+\)))?\)|rgba?\([0-9.,\s%]+\)|hsla?\([0-9.,\s%]+\)|(?:Canvas|CanvasText|GrayText|Highlight|HighlightText|LinkText|ButtonText))$/;
+  const OTHER_IDS = new Set(["__other__", "__other_projects__", "__other_sessions__"]);
+  const SLATE_HEX = new Set(["#64748b", "#94a3b8"]);
+  const H_RANK = Object.freeze({ span: 0, "7d": 1, "5h": 2 });
+
+  const fin = (v) => (v != null && v !== "" && typeof v !== "boolean" && Number.isFinite(Number(v)) ? Number(v) : null);
+  const safeCol = (c, fb = "var(--accent-primary)") => (typeof c === "string" && VALID_COL_RE.test(c.trim()) ? c.trim() : fb);
+  const isDarkTheme = () => {
+    const th = String((typeof document !== "undefined" && (document.documentElement?.dataset?.theme || document.documentElement?.getAttribute?.("data-theme"))) || V9.state?.theme || "").trim().toLowerCase();
+    return th.startsWith("dark");
+  };
+  const hashSlot = (s) => {
+    let h = 2166136261;
+    const str = String(s || "");
+    for (let i = 0; i < str.length; i += 1) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return Math.abs(h) % 12;
+  };
+  const isSlateColor = (c) => {
+    const low = String(c || "").trim().toLowerCase();
+    if (!low) return true;
+    if (SLATE_HEX.has(low)) return true;
+    const sl = typeof V9.UiShared?.slateColor === "function" ? String(V9.UiShared.slateColor() || "").trim().toLowerCase() : "";
+    return Boolean(sl && low === sl);
+  };
+
+  function parseSoloKey(soloKey) {
+    const raw = String(soloKey == null ? "" : soloKey).trim();
+    if (!raw) return { entityKey: "", tier: "" };
+    const sep = raw.lastIndexOf("::");
+    if (sep > 0) {
+      const maybeTier = raw.slice(sep + 2).trim().toUpperCase();
+      if (maybeTier === "H" || maybeTier === "M" || maybeTier === "L") {
+        return { entityKey: raw.slice(0, sep), tier: maybeTier };
+      }
+    }
+    return { entityKey: raw, tier: "" };
+  }
+
+  function resolveProjectSwatch(opts, key, view, item, cohort) {
+    const o = opts || {}, k = String(key || "").trim();
+    const dark = isDarkTheme(), pal = dark ? PROJ_SWATCH_DARK : PROJ_SWATCH_LIGHT;
+    const slotRaw = o.projectRankMap?.get?.(k) ?? fin(cohort?._idx ?? item?._idx ?? cohort?.color_slot ?? item?.color_slot);
+    const slot = slotRaw != null && slotRaw >= 0 ? Math.trunc(slotRaw) % 12 : hashSlot(k);
+    if (OTHER_IDS.has(k)) {
+      return safeCol(typeof V9.UiShared?.slateColor === "function" ? V9.UiShared.slateColor() : (dark ? "#94A3B8" : "#64748B"));
+    }
+    if (view === "sessions") {
+      if (typeof V9.getSessionPoolColor === "function") {
+        const sc = V9.getSessionPoolColor(cohort || item || k, slot);
+        if (sc) return safeCol(sc, pal[slot]);
+      }
+      return pal[slot];
+    }
+    if (typeof V9.UiShared?.resolveProjectColor === "function") {
+      const pc = V9.UiShared.resolveProjectColor(o.bundle, k, cohort || item);
+      if (pc && !isSlateColor(pc)) return safeCol(pc, pal[slot]);
+    }
+    return pal[slot];
+  }
+
+  function renderDifficultyDot(svgEl, attrs, tier, isSplit, recencyOp, col, isDep, isDim) {
+    const a = Object.assign({}, attrs);
+    const t = String(tier || "").trim().toUpperCase();
+    const is5h = Number(a.r || 0) >= 3.7 || a["data-bucket"] === "5h";
+    const op = isDim ? "0.06" : String(recencyOp || "0.16");
+    if (!isSplit || t === "H" || !t) {
+      a.fill = col;
+      a["fill-opacity"] = op;
+      a.stroke = isDep ? col : "var(--bg-surface)";
+      a["stroke-width"] = isDep ? (isDim ? "0.6" : "1") : (is5h && !isDim ? "0.6" : "0");
+      if (isDep) a["stroke-dasharray"] = "2 2";
+      if (isSplit) a["data-diff-geom"] = "solid";
+      return svgEl("circle", a);
+    }
+    // Punch-out surface fill keeps faded High dots visually distinct from fresh M/L rings.
+    a.fill = "var(--bg-surface)";
+    a["fill-opacity"] = isDim ? "0" : "1";
+    a.stroke = col;
+    a["stroke-opacity"] = op;
+    if (t === "M") {
+      a.r = is5h ? "4.1" : "3.6";
+      a["stroke-width"] = "1.6";
+      a["data-diff-geom"] = "hollow-solid";
+    } else {
+      a.r = is5h ? "4.2" : "3.7";
+      a["stroke-width"] = "1.45";
+      a["stroke-dasharray"] = "2.2 1.8";
+      a["data-diff-geom"] = "hollow-dashed";
+    }
+    return svgEl("circle", a);
+  }
+
+  function applyEffortRingStyle(cAttrs, tier, isDep) {
+    const t = String(tier || "").trim().toUpperCase();
+    cAttrs["stroke-width"] = t === "H" ? "2.4" : (t === "L" ? "1.45" : "1.6");
+    if (isDep || t === "L") cAttrs["stroke-dasharray"] = "2 2";
+    return cAttrs;
+  }
+
+  function resolveSpanTag(bundle) {
+    if (typeof V9.getActiveSpanTag === "function") {
+      const got = String(V9.getActiveSpanTag(bundle || V9.state) || "").trim();
+      if (got) return got;
+    }
+    const p = (bundle && typeof bundle === "object" ? (bundle.period || bundle) : null) || V9.state || {};
+    const tok = String(p.preset || p.kind || p.label || "").trim().toLowerCase();
+    if (SPAN_MAP[tok]) return SPAN_MAP[tok];
+    if (tok === "custom") return String(p.short_label || p.label || "Custom").trim() || "Custom";
+    const tf = String(p.timeframe || "").trim().toLowerCase(), hm = String(p.horizon_mode || p.mode || "").trim().toLowerCase();
+    const dTag = { 1: "Today", 7: "7d", 30: "30d", 90: "90d" }[Number(p.days)];
+    if ((hm === "rolling" || (!tf && hm !== "to_date")) && dTag) return dTag;
+    if (hm === "rolling") return { week: "7d", month: "30d", quarter: "90d", year: "52w" }[tf] || "Span";
+    return { week: "WTD", month: "MTD", quarter: "QTD", year: "YTD" }[tf] || (String(p.short_label || p.label || "").trim() || "Span");
+  }
+
+  function readTrendMetric(obj, axisKey) {
+    if (!obj || typeof obj !== "object") return null;
+    const keys = TREND_METRIC_KEYS[axisKey] || [axisKey];
+    for (let i = 0; i < keys.length; i += 1) {
+      const v = fin(obj[keys[i]]);
+      if (v != null) return v;
+    }
+    if (axisKey === "rework") {
+      const fp = fin(obj.clean_pct ?? obj.fp);
+      if (fp != null) return Math.max(0, Math.min(100, Number((100 - fp).toFixed(1))));
+    }
+    return null;
+  }
+
+  function buildTrendStops(soloItem, xKey, yKey, bundle) {
+    if (!soloItem || typeof soloItem !== "object") return [];
+    const hz = soloItem.horizons && typeof soloItem.horizons === "object" ? soloItem.horizons : {};
+    const spanTag = resolveSpanTag(bundle);
+    const defs = [
+      { key: "span", label: spanTag, raw: hz.span || soloItem, requirePosRuns: false },
+      { key: "7d", label: "7d", raw: hz["7d"], requirePosRuns: true },
+      { key: "5h", label: "5h", raw: hz["5h"], requirePosRuns: true },
+    ];
+    const valid = [];
+    defs.forEach((d) => {
+      if (!d.raw || typeof d.raw !== "object") return;
+      const runs = fin(d.raw.runs);
+      if (d.requirePosRuns && (runs == null || runs <= 0)) return;
+      if (!d.requirePosRuns && runs != null && runs <= 0) return;
+      const x = readTrendMetric(d.raw, xKey), y = readTrendMetric(d.raw, yKey);
+      if (x == null || y == null) return;
+      valid.push({ key: d.key, label: d.label, x, y, runs, raw: d.raw, mergedKeys: [d.key] });
+    });
+    const out = [];
+    valid.forEach((s) => {
+      const prev = out[out.length - 1];
+      const sameRuns = prev && prev.runs != null && s.runs != null && Math.round(prev.runs) === Math.round(s.runs);
+      const near = prev && Math.abs(s.x - prev.x) <= 0.15 && Math.abs(s.y - prev.y) <= 0.15;
+      if (sameRuns && near && (prev.key === "span" || s.key === "5h")) {
+        prev.mergedKeys.push(s.key);
+        if (H_RANK[s.key] >= H_RANK[prev.key]) {
+          prev.key = s.key;
+          prev.label = prev.mergedKeys.includes("span") && s.key === "7d" && spanTag === "7d" ? spanTag : s.label;
+          prev.x = s.x; prev.y = s.y; prev.raw = s.raw;
+        }
+        return;
+      }
+      out.push(s);
+    });
+    return out;
+  }
+
+  function pickLabelPos(pt, allPts, r, bounds) {
+    let minDist = Infinity;
+    for (let i = 0; i < allPts.length; i += 1) {
+      if (allPts[i] === pt) continue;
+      const d = Math.hypot(allPts[i].px - pt.px, allPts[i].py - pt.py);
+      if (d < minDist) minDist = d;
+    }
+    if (minDist >= 22 && pt.label.length <= 3) return { x: pt.px, y: pt.py, anchor: "middle", inside: true };
+    const off = r + 8;
+    const cands = [
+      { x: pt.px, y: pt.py - off, anchor: "middle" },
+      { x: pt.px + off, y: pt.py, anchor: "start" },
+      { x: pt.px, y: pt.py + off + 2, anchor: "middle" },
+      { x: pt.px - off, y: pt.py, anchor: "end" },
+    ];
+    let best = cands[0], bestScore = -1;
+    cands.forEach((c) => {
+      if (c.x < bounds.x0 + 6 || c.x > bounds.x1 - 6 || c.y < bounds.y0 + 6 || c.y > bounds.y1 - 6) return;
+      let score = Infinity;
+      for (let i = 0; i < allPts.length; i += 1) {
+        if (allPts[i] === pt) continue;
+        score = Math.min(score, Math.hypot(allPts[i].px - c.x, allPts[i].py - c.y));
+      }
+      if (score > bestScore) { bestScore = score; best = c; }
+    });
+    return Object.assign(best, { inside: false });
+  }
+
+  function drawConnector(svgEl, grp, a, b, col) {
+    const dx = b.px - a.px, dy = b.py - a.py, len = Math.hypot(dx, dy);
+    if (len <= a.r + b.r + 4) return;
+    const ux = dx / len, uy = dy / len;
+    const sx = a.px + ux * (a.r + 1.2), sy = a.py + uy * (a.r + 1.2);
+    const ex = b.px - ux * (b.r + 1.4), ey = b.py - uy * (b.r + 1.4);
+    grp.appendChild(svgEl("line", {
+      x1: sx, y1: sy, x2: ex, y2: ey, stroke: col, "stroke-opacity": "0.52",
+      "stroke-width": "1.35", "stroke-dasharray": "2.2 2.2", class: "v9-speed-trend-line",
+    }));
+    const bx = ex - ux * 5.2, by = ey - uy * 5.2, px = -uy * 2.6, py = ux * 2.6;
+    const pts = `${ex.toFixed(1)},${ey.toFixed(1)} ${(bx + px).toFixed(1)},${(by + py).toFixed(1)} ${(bx - px).toFixed(1)},${(by - py).toFixed(1)}`;
+    grp.appendChild(svgEl("polygon", {
+      points: pts, fill: col, "fill-opacity": b.key === "5h" ? "0.95" : "0.72", class: "v9-speed-trend-arrow",
+    }));
+  }
+
+  function drawSoloHorizonTrend(svgEl, parentG, soloItem, ctx) {
+    const stops = buildTrendStops(soloItem, ctx.xKey, ctx.yKey, ctx.opts?.bundle || ctx.bundle || ctx.opts?.data);
+    if (!stops.length) return false;
+    const col = ctx.col || "var(--accent-primary)", ek = ctx.ek || "", isDep = Boolean(ctx.isDep);
+    const title = String(ctx.label || soloItem.label || soloItem.name || ek || "Cohort");
+    const grp = svgEl("g", { class: "v9-speed-trend-grp", "data-solo-trend": "1" });
+    const pts = stops.map((s) => {
+      const rawY = ctx.sy(s.y), py = Math.max(ctx.y0, Math.min(ctx.y1, rawY));
+      const r = s.key === "5h" ? 9 : 8.5;
+      return Object.assign({}, s, { px: ctx.sx(s.x), py, r, clamped: rawY > ctx.y1 ? "low" : (rawY < ctx.y0 ? "high" : "") });
+    });
+    for (let i = 0; i < pts.length - 1; i += 1) drawConnector(svgEl, grp, pts[i], pts[i + 1], col);
+    pts.forEach((pt) => {
+      const ringAttrs = {
+        cx: pt.px, cy: pt.py, r: String(pt.r), fill: "var(--bg-surface)", "fill-opacity": pt.key === "5h" ? "0.98" : "0.96",
+        stroke: col, "stroke-opacity": pt.key === "span" ? "0.45" : (pt.key === "7d" ? "0.72" : "1"),
+        "stroke-width": pt.key === "5h" ? "2.2" : (pt.key === "7d" ? "1.7" : "1.5"),
+        class: "v9-speed-trend-ring is-" + pt.key + (isDep ? " is-dep" : ""), "data-speed-horizon": pt.key,
+      };
+      if (pt.key === "span") ringAttrs["stroke-dasharray"] = "2.5 2";
+      const runsLbl = pt.runs != null ? Math.round(pt.runs) + " runs" : "runs";
+      const sg = svgEl("g", {
+        class: "v9-speed-trend-stop is-" + pt.key + (isDep ? " is-dep" : ""), tabindex: "0", role: "button",
+        "data-solo": "1", "data-speed-horizon": pt.key, "aria-label": title + " " + pt.label + " horizon (" + runsLbl + ")",
+      });
+      if (pt.clamped) sg.setAttribute("data-clamped", pt.clamped);
+      sg.appendChild(svgEl("circle", ringAttrs));
+      const lp = pickLabelPos(pt, pts, pt.r, { x0: ctx.x0, x1: ctx.x1, y0: ctx.y0, y1: ctx.y1 });
+      const txt = svgEl("text", {
+        x: lp.x, y: lp.y, "text-anchor": lp.anchor, "dominant-baseline": "central",
+        class: "v9-speed-trend-lbl is-" + pt.key + (lp.inside ? " is-inside" : " is-outside"),
+      });
+      txt.textContent = pt.label;
+      sg.appendChild(txt);
+      const id = "horizon:" + ctx.view + ":" + (ctx.soloKey || ek) + ":" + pt.key;
+      const item = Object.assign({}, soloItem, pt.raw, { _horizon: pt.key, _horizonLabel: pt.label, _mergedKeys: pt.mergedKeys });
+      const entry = {
+        id, kind: "horizon", title: title + " \u00b7 " + pt.label,
+        subline: pt.mergedKeys.length > 1 ? "Horizon trend (" + pt.mergedKeys.join(" + ") + ")" : "Horizon trend (" + pt.label + ")",
+        item, cohort: soloItem, x: pt.px, y: pt.py, entityKey: ctx.soloKey || ek,
+        color: col, deprecated: isDep, plotW: ctx.w, plotH: ctx.h,
+      };
+      ctx.entries.set(id, entry);
+      ctx.bindMark(sg, entry, ctx.hostEl, ctx.opts, ctx.token);
+      grp.appendChild(sg);
+    });
+    parentG.appendChild(grp);
+    return true;
+  }
+
+  V9.SpeedTrends = {
+    PROJ_SWATCH_LIGHT, PROJ_SWATCH_DARK, parseSoloKey, resolveProjectSwatch,
+    renderDifficultyDot, applyEffortRingStyle, resolveSpanTag, buildTrendStops, drawSoloHorizonTrend,
+  };
+})(typeof window !== "undefined" ? window : globalThis);

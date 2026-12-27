@@ -304,12 +304,12 @@
     :root:is([data-corners="subtle"], [data-corners="rounded"]) #v9LiveQuotaCard .v9-pacer-panel + .v9-pacer-panel {
       border: 1px solid var(--border-hairline);
     }
+  }
+
+  @media (min-width: 780px) {
     :root:is([data-corners="subtle"], [data-corners="rounded"]) dialog#v9ProfileDrawer {
-      border-start-start-radius: var(--pane-radius);
-      border-end-start-radius: var(--pane-radius);
-      border-start-end-radius: 0;
-      border-end-end-radius: 0;
-      overflow: clip;
+      border-radius: var(--pane-radius);
+      overflow: hidden;
     }
   }
 
@@ -457,6 +457,9 @@
     ) {
       gap: calc(var(--density-grid-gap, 0.75rem) * 0.65);
     }
+  }
+
+  @media (max-width: 779px) {
     :root:is([data-corners="subtle"], [data-corners="rounded"]) dialog#v9ProfileDrawer {
       border-radius: 0;
     }

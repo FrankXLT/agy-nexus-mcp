@@ -228,7 +228,7 @@ console.log(JSON.stringify(res));
 """)
     assert out == {"null": "sharp", "sharp": "sharp", "subtle": "subtle", "rounded": "rounded", "soft": "sharp", "bogus": "sharp"}
 
-    app_m = re.search(r'<div id="v9SettingsPanelAppearance"[^>]*>(.*?)<div id="v9SettingsPanelSecurity"', html, re.DOTALL)
+    app_m = re.search(r'<(?:div|section) id="v9SettingsPanelAppearance"[^>]*>(.*?)<(?:div|section) id="v9SettingsPanelSecurity"', html, re.DOTALL)
     assert app_m
     app_html = app_m.group(1)
     assert 0 < app_html.find('id="v9DensityGroup"') < app_html.find('id="v9CornersGroup"')
@@ -321,9 +321,9 @@ def test_wave4e_concentric_radius_tokens_and_flush_sharp_invariant() -> None:
 
     drawer_props = ("border-start-start-radius: var(--pane-radius);", "border-end-start-radius: var(--pane-radius);", "border-start-end-radius: 0;", "border-end-end-radius: 0;")
     for mq, sel, props in (
-        ("min-width: 640px", "dialog#v9ProfileDrawer", drawer_props),
+        ("min-width: 780px", "dialog#v9ProfileDrawer", ("border-radius: var(--pane-radius);", "overflow: hidden;")),
         ("min-width: 680px", "dialog.v9-drops-drawer", drawer_props),
-        ("max-width: 639px", "dialog#v9ProfileDrawer", ("border-radius: 0;",)),
+        ("max-width: 779px", "dialog#v9ProfileDrawer", ("border-radius: 0;",)),
         ("max-width: 679px", "dialog.v9-drops-drawer", ("border-radius: 0;",)),
     ):
         blks = re.findall(rf"@media \({re.escape(mq)}\)\s*\{{(.*?)\n  \}}", cor_css, re.DOTALL)

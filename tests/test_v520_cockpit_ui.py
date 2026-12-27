@@ -277,7 +277,7 @@ def test_v520_cockpit_dom_hierarchy_contracts() -> None:
     for forbidden_id in ("v9HomeScopeBtn", "v9CrumbSep", "v9PeriodPickerBtn", "v9MetricGroup", "v9AnalyticsSessionSelect", "v9DocsSessionSelect", "v9AboutBtn", "v9SettingsBtn", "v9LockBtn"):
         assert forbidden_id not in topbar_ids
     profile_drawer_ids = _descendant_ids(_find_by_id(tree, "v9ProfileDrawer"))
-    assert {"v9SettingsTablist", "v9SettingsPanelAppearance", "v9SettingsPanelSecurity", "v9SettingsPanelNotifications", "v9SettingsPanelBudget", "v9SettingsPriceBookBtn", "v9AboutHealthSection", "v9HealthDrawer", "v9HealthBody", "v9HealthSummary", "v9HealthDrawerTitle", "v9LockBtn", "v9DrawerNewsfeedSlot", "v9DrawerIssueSlot"} <= profile_drawer_ids
+    assert {"v9DrawerNavTabs", "v9OverlaySectionPicker", "v9SettingsPanelAppearance", "v9SettingsPanelSecurity", "v9SettingsPanelNotifications", "v9SettingsPanelBudget", "v9SettingsPriceBookBtn", "v9AboutHealthSection", "v9HealthDrawer", "v9HealthBody", "v9HealthSummary", "v9HealthDrawerTitle", "v9LockBtn", "v9DrawerNewsfeedSlot", "v9DrawerIssueSlot"} <= profile_drawer_ids
 
     row2 = _find_by_id(tree, "v9Row2Bar")
     tab_nodes = [n for n in _walk_nodes(_find_by_id(row2, "v9CockpitTabs")) if "data-cockpit-tab" in n["attrs"]]

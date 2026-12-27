@@ -356,10 +356,12 @@
     return tunePacerOption(BD.buildPacerChartOption ? BD.buildPacerChartOption(winKey, pacerDoc, bundle, { metric, poolFilter, widthPx, themeDoc: doc }) : { series: [] }, widthPx, doc, tokens);
   };
   const renderHeadLeftHtml = () => '<h2 id="v9LiveQuotaTitle" class="v9-card-title">Live Quota &amp; Burndown</h2>';
+  const attachQuotaHelp = (card, doc) => V9.PlotHelp?.attach?.("quota", card?.querySelector?.("#v9LiveQuotaTitle") || doc?.getElementById?.("v9LiveQuotaTitle"));
   function syncExistingDom(doc, status, opt5, opt7, tokens, card) {
     const leftEl = doc.getElementById("v9LiveQuotaHeadLeft"), stEl = doc.getElementById("v9LiveQuotaStatus");
     if (leftEl) leftEl.innerHTML = renderHeadLeftHtml();
     else if (stEl) stEl.remove?.();
+    attachQuotaHelp(card, doc);
     const rightEl = doc.getElementById("v9LiveQuotaHeadRight");
     if (rightEl) rightEl.innerHTML = renderPacerLegendHtml();
     [["5h", opt5], ["7d", opt7]].forEach(([wk, opt]) => {
@@ -387,6 +389,7 @@
       const bar = doc.getElementById?.("v9ScopedPacerBar");
       if (bar) { bar.classList?.add?.("hidden"); bar.classList?.remove?.("is-expanded"); bar.hidden = true; }
       card.innerHTML = `<div class="v9-lq-head" id="v9LiveQuotaHead"><div class="v9-lq-head-left" id="v9LiveQuotaHeadLeft">${renderHeadLeftHtml()}</div></div><div class="v9-warmup-box">Waiting for quota telemetry</div>`;
+      attachQuotaHelp(card, doc);
       return;
     }
     const nextScopeId = bundle.project_scope ? String(bundle.project_scope.project_id || bundle.project_scope.slug || "__scoped__").trim() : "";
@@ -422,6 +425,7 @@
       BD.renderPacerFallbackSvg(tmp5, "5h", t5.opt, t5.tokens); BD.renderPacerFallbackSvg(tmp7, "7d", t7.opt, t7.tokens);
       card.innerHTML = card.innerHTML.replace('<div id="v9PacerHost5h" class="v9-pacer-host"></div>', `<div id="v9PacerHost5h" class="v9-pacer-host">${tmp5.innerHTML}</div>`).replace('<div id="v9PacerHost7d" class="v9-pacer-host"></div>', `<div id="v9PacerHost7d" class="v9-pacer-host">${tmp7.innerHTML}</div>`);
     }
+    attachQuotaHelp(card, doc);
     if (bundle.project_scope && isScopedExp()) syncScopedPacerUi(doc, bundle);
     bindCardEvents(card);
   }

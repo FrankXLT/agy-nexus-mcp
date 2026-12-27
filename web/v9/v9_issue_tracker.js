@@ -16,16 +16,8 @@
   const isDemoMode = () => Boolean(V9.state?.demoMode || (typeof window !== "undefined" && window.AGY_STATIC_SHOWCASE));
   const canFetchLive = () => isDemoMode() || (typeof V9.isLiveAuthenticated === "function" ? Boolean(V9.isLiveAuthenticated())
     : Boolean(!V9.state?.demoMode && (V9.state?.unlocked || V9.state?.sessionUnlocked || V9.state?.passphrase || (typeof document !== "undefined" && document.documentElement?.classList?.contains("v9-unlocked")) || (typeof window !== "undefined" && window.__V9_EARLY_AUTH?.unlocked))));
-  function safeHttpsUrl(raw) {
-    const s = String(raw || "").trim();
-    if (!/^https:\/\//i.test(s)) return "";
-    try { const u = typeof URL === "function" ? new URL(s) : null; return !u || u.protocol === "https:" ? (u ? u.href : s) : ""; } catch (_err) { return ""; }
-  }
-  function getInstalledVersion() {
-    const st = V9.state || {};
-    const raw = st.version || st.releaseInfo?.installed_version || st.bundle?.version_info?.installed_version || st.bundle?.code_health?.version?.installed || st.bundle?.version || "5.5.2";
-    return asciiClean(String(raw).replace(/^v/i, ""), "5.5.2");
-  }
+  function safeHttpsUrl(raw) { const s = String(raw || "").trim(); if (!/^https:\/\//i.test(s)) return ""; try { const u = typeof URL === "function" ? new URL(s) : null; return !u || u.protocol === "https:" ? (u ? u.href : s) : ""; } catch (_err) { return ""; } }
+  function getInstalledVersion() { const st = V9.state || {}; return asciiClean(String(st.version || st.releaseInfo?.installed_version || st.bundle?.version_info?.installed_version || st.bundle?.code_health?.version?.installed || st.bundle?.version || "5.6.0").replace(/^v/i, ""), "5.6.0"); }
   function relativeTime(isoOrMs) {
     const raw = typeof isoOrMs === "string" ? isoOrMs.trim() : isoOrMs;
     const rawTs = typeof raw === "number" ? raw : (/^-?\d+(\.\d+)?$/.test(String(raw || "")) ? Number(raw) : Date.parse(String(raw || "")));
@@ -159,23 +151,32 @@
   }
 
   function renderNewsfeedHtml(pulse) {
-    const rel = pulse.release, sync = pulse.catalog;
+    const rel = pulse.release, sync = pulse.catalog, helpers = V9.OverlayHelpers;
     const fmtMd = (v) => (typeof V9.UiShared?.formatInlineCodeHtml === "function" ? V9.UiShared.formatInlineCodeHtml(v, "v9-about-code") : String(v == null ? "" : v).split(/(`[^`]+`)/g).map((s, i) => (i % 2 === 1 ? `<code class="v9-about-code">${esc(s.slice(1, -1))}</code>` : esc(s.replace(/`/g, "")))).join(""));
+    const splitTech = (val) => (typeof helpers?.splitProseAndTechnical === "function" ? helpers.splitProseAndTechnical(val) : { prose: (Array.isArray(val) ? val : [val]).map((s) => String(s ?? "").trim()).filter(Boolean), technical: [] });
+    const techHtml = (arr) => (arr.length && typeof helpers?.buildTechDetailsHtml === "function" ? helpers.buildTechDetailsHtml(arr) : "");
     const effRev = sync?.effective_revision ?? 1, upRev = sync?.upstream_revision ?? effRev;
     const catVer = asciiClean(sync?.local_version || sync?.diff?.updated_at || "bundled", "bundled");
     const catStatus = sync ? (effRev < upRev ? `Update available (rev ${effRev} -> ${upRev})` : `Synced (rev ${effRev})`) : "Bundled baseline (rev 1)";
-    const catLine = Array.isArray(sync?.diff?.summary_lines) && sync.diff.summary_lines.length ? asciiClean(sync.diff.summary_lines[0], `Price Book ${catVer}`) : `Price Book ${catVer}`;
+    const catLines = Array.isArray(sync?.diff?.summary_lines) && sync.diff.summary_lines.length ? sync.diff.summary_lines.map((l) => asciiClean(l, "")).filter(Boolean) : [`Price Book ${catVer}`];
+    const relSplit = splitTech(rel.highlights), catSplit = splitTech(catLines.length ? catLines : [`Price Book ${catVer}`]), pulseTech = [];
+    const relList = relSplit.prose.length ? `<ul class="v9-drawer-card-list">${relSplit.prose.map((l) => `<li>${fmtMd(l)}</li>`).join("")}</ul>` : "";
+    const catProse = catSplit.prose[0] || (catSplit.technical.length ? `Price Book ${catVer}` : "");
     const relBtn = rel.url ? `<a class="v9-card-action-btn" href="${esc(rel.url)}" target="_blank" rel="noopener noreferrer">Release Notes</a>` : "";
     const catUrl = safeHttpsUrl(sync?.html_url || sync?.url), catBtn = catUrl ? `<a class="v9-card-action-btn" href="${esc(catUrl)}" target="_blank" rel="noopener noreferrer">Catalog</a>` : "";
     const pulseRows = pulse.items.length ? pulse.items.map((it) => {
+      const tSplit = splitTech(it.title), sSplit = it.summary ? splitTech(it.summary) : { prose: [], technical: [] };
+      pulseTech.push(...tSplit.technical, ...sSplit.technical);
+      const titleTxt = tSplit.prose.join(" ") || asciiClean(it.title.replace(/`([^`]+)`/g, "").replace(/(?:^|\s)(?:src|web|tests|scripts)\/\S+/gi, ""), "Community Update");
+      const sumTxt = sSplit.prose.join(" "), age = it.updatedAt ? esc(relativeTime(it.updatedAt)) : "";
+      const metaHtml = sumTxt || age ? `<p class="v9-drawer-card-meta">${sumTxt ? fmtMd(sumTxt) : ""}${sumTxt && age ? " &middot; " : ""}${age}</p>` : "";
       const link = it.url ? `<a class="v9-card-action-btn" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">Open</a>` : "";
-      const age = it.updatedAt ? ` &middot; ${esc(relativeTime(it.updatedAt))}` : "";
-      return `<div class="v9-drawer-card-head"><div><strong>${fmtMd(it.title)}</strong>${it.summary ? `<p class="v9-drawer-card-meta">${fmtMd(it.summary)}${age}</p>` : ""}</div>${link}</div>`;
+      return `<div class="v9-drawer-card-head"><div><strong>${fmtMd(titleTxt)}</strong>${metaHtml}</div>${link}</div>`;
     }).join("") : '<p class="v9-drawer-card-meta">No pinned announcements posted right now.</p>';
     return '<div class="v9-drawer-feed-list">'
-      + `<article class="v9-drawer-feed-card"><div class="v9-drawer-card-head"><h3>Live Release <span class="v9-mono-num">v${esc(rel.ver)}</span></h3><span class="va-pill" data-variant="status" data-state="${rel.updateReady ? "warn" : "nominal"}">${esc(rel.updateReady ? "Update Ready" : "Current")}</span></div><div class="v9-drawer-card-head"><p class="v9-drawer-card-meta">Source: ${esc(rel.sourceLabel)}</p>${relBtn}</div><ul class="v9-drawer-card-list">${rel.highlights.map((l) => `<li>${fmtMd(l)}</li>`).join("")}</ul></article>`
-      + `<article class="v9-drawer-feed-card"><div class="v9-drawer-card-head"><h3>Price Book Catalog</h3><span class="va-pill" data-variant="status" data-state="nominal">Active</span></div><div class="v9-drawer-card-head"><p class="v9-drawer-card-meta">${esc(catStatus)} &middot; ${fmtMd(catLine)}</p>${catBtn}</div></article>`
-      + `<article class="v9-drawer-feed-card v9-drawer-pulse-fallback"><div class="v9-drawer-card-head"><h3>Community Pulse</h3><span class="va-pill" data-variant="status" data-state="${pulse.isLive ? "nominal" : "muted"}">${esc(pulse.badgeText)}</span></div><div class="v9-drawer-card-head"><p class="v9-drawer-card-meta">Updated ${esc(relativeTime(pulse.fetchedAt))}</p><button type="button" id="v9PulseRefreshBtn" class="v9-card-action-btn"${pulseLoading ? " disabled" : ""}>${pulseLoading ? "Refreshing..." : "Refresh"}</button></div>${pulseRows}</article></div>`;
+      + `<article class="v9-drawer-feed-card"><div class="v9-drawer-card-head"><h3>Live Release <span class="v9-mono-num">v${esc(rel.ver)}</span></h3><span class="va-pill" data-variant="status" data-state="${rel.updateReady ? "warn" : "nominal"}">${esc(rel.updateReady ? "Update Ready" : "Current")}</span></div><div class="v9-drawer-card-head"><p class="v9-drawer-card-meta">Source: ${esc(rel.sourceLabel)}</p>${relBtn}</div>${relList}${techHtml(relSplit.technical)}</article>`
+      + `<article class="v9-drawer-feed-card"><div class="v9-drawer-card-head"><h3>Price Book Catalog</h3><span class="va-pill" data-variant="status" data-state="nominal">Active</span></div><div class="v9-drawer-card-head"><p class="v9-drawer-card-meta">${esc(catStatus)}${catProse ? ` &middot; ${fmtMd(catProse)}` : ""}</p>${catBtn}</div>${techHtml(catSplit.technical)}</article>`
+      + `<article class="v9-drawer-feed-card v9-drawer-pulse-fallback"><div class="v9-drawer-card-head"><h3>Community Pulse</h3><span class="va-pill" data-variant="status" data-state="${pulse.isLive ? "nominal" : "muted"}">${esc(pulse.badgeText)}</span></div><div class="v9-drawer-card-head"><p class="v9-drawer-card-meta">Updated ${esc(relativeTime(pulse.fetchedAt))}</p><button type="button" id="v9PulseRefreshBtn" class="v9-card-action-btn"${pulseLoading ? " disabled" : ""}>${pulseLoading ? "Refreshing..." : "Refresh"}</button></div>${pulseRows}${techHtml(pulseTech)}</article></div>`;
   }
   const clearPulseTimer = () => { if (pulseFailTimer) { clearTimeout(pulseFailTimer); pulseFailTimer = null; } };
   function setOawPulseState(live) {
@@ -455,17 +456,12 @@
       else if (activeTab === "mine" && auth?.signedIn && !mineCache && !mineLoading) fetchMyIssues(false).then(() => { if (activeTab === "mine") renderIssueHub({ skipAutoFetch: true }); });
     }
     const tabs = [["known", "v9IssueTabKnown", "Known on This Version"], ["mine", "v9IssueTabMine", "My Issues"], ["report", "v9IssueTabReport", "Report New"]];
-    const subnavHtml = '<div id="v9IssueSubnav" class="va-tb-group v9-caret-seg v9-issue-subnav" role="tablist" aria-label="Issue tracker sections">'
-      + tabs.map(([k, id, lbl]) => `<button type="button" id="${id}" class="v9-caret-seg-btn" role="tab" data-issue-tab="${k}" aria-selected="${activeTab === k ? "true" : "false"}" tabindex="${activeTab === k ? "0" : "-1"}">${esc(lbl)}</button>`).join("")
-      + '</div>';
+    const subnavHtml = `<div id="v9IssueSubnav" class="va-tb-group v9-caret-seg v9-issue-subnav" role="tablist" aria-label="Issue tracker sections">${tabs.map(([k, id, lbl]) => `<button type="button" id="${id}" class="v9-caret-seg-btn" role="tab" data-issue-tab="${k}" aria-selected="${activeTab === k ? "true" : "false"}" tabindex="${activeTab === k ? "0" : "-1"}">${esc(lbl)}</button>`).join("")}</div>`;
     const diag = buildDiagnostics(), bodyHtml = activeTab === "known" ? renderKnownTab(ver) : (activeTab === "mine" ? renderMineTab(auth) : renderReportTab(diag));
     const activeTabId = tabs.find(([k]) => k === activeTab)?.[1] || "v9IssueTabKnown";
     setSlotHtml("v9DrawerIssueSlot", "setIssueSlot", `<div class="v9-drawer-feed-list">${subnavHtml}<div id="v9IssuePanel" role="tabpanel" aria-labelledby="${activeTabId}">${bodyHtml}</div></div>`);
     const subnav = getEl("v9IssueSubnav");
-    if (subnav) {
-      subnav.addEventListener("keydown", handleSubnavKeydown);
-      subnav.querySelectorAll("[data-issue-tab]").forEach((b) => b.addEventListener("click", () => switchIssueTab(b.getAttribute("data-issue-tab"))));
-    }
+    if (subnav) { subnav.addEventListener("keydown", handleSubnavKeydown); subnav.querySelectorAll("[data-issue-tab]").forEach((b) => b.addEventListener("click", () => switchIssueTab(b.getAttribute("data-issue-tab")))); }
     bindTabEvents(ver); syncLiveDiagnostics();
     if (opts?.focusTab) getEl(activeTabId)?.focus?.();
   }

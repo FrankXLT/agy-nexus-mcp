@@ -1,6 +1,6 @@
 # Use Cases & Core Concepts
 
-**AGY-Nexus MCP** (`v5.5.2`) is a remote observation gallery and quota-aware coordinator for **Antigravity IDE**. It lets you check live coding progress from **Google Gemini** on your phone or browser, balance weekly reasoning headroom across pools, offload bounded work and independent reviews onto metered API budget, and dispatch scoped waves without exposing a host shell to the internet.
+**AGY-Nexus MCP** (`v5.6.0`) is a remote observation gallery and quota-aware coordinator for **Antigravity IDE**. It lets you check live coding progress from **Google Gemini** on your phone or browser, balance weekly reasoning headroom across pools, offload bounded work and independent reviews onto metered API budget, and dispatch scoped waves without exposing a host shell to the internet.
 
 ---
 
@@ -46,7 +46,7 @@ Interactive coding models operate under two overlapping clocks: a rolling **5-ho
 
 | Capacity Pool | Included Models & Roles | Reset Clocks & Role |
 | :--- | :--- | :--- |
-| **Gemini IDE Pool (`20x`)** | `Carbon 4`, `Neon 4`, `Hydrogen 4` | Primary interactive lane (`90%` target share on `Ultra 20x`, `75%` on `Ultra 5x`) across `5h` and `7d` windows. |
+| **Gemini IDE Pool (`20x`)** | `Carbon 4`, `Neon 4`, `Hydrogen 4`, `Gemini Helium` | Primary interactive lane (`90%` target share on `Ultra 20x`, `75%` on `Ultra 5x`) across `5h` and `7d` windows. |
 | **Partner IDE Pool (`1x`)** | `Claude Opus`, `Claude Sonnet` | Secondary lane (`10%` target share on `Ultra 20x`) for Strike-2 debugging escalations, cross-family audits, and failover relief. |
 | **Gemini API Budget** | `Hydrogen 4`, `Carbon 4`, `praxis_cloud_*` | Metered `$5` `5h` / `$20` `7d` default caps synced directly to **Gemini IDE Pool** reset clocks; `0%` IDE pool burn. |
 
@@ -67,7 +67,7 @@ When the same conversation that drafted a change also tests and signs off on it,
   - From `/praxis/`, agents can also invoke read-only `praxis_cloud_review`, `praxis_visual_audit` (`1–6` PNG/WebP captures), or `praxis_cloud_plan` (`<= 12` files) against the same two-window API budget.
 
 - **Tab 1 Intra-Pool Dual-Review (`0%` Partner Quota)**
-  - Separate planning, surgical implementation, and verification across Gemini tiers: scope waves on `Carbon 4`, route everyday implementation and bounded test checks to `Hydrogen 4` (`gemini-surgeon`, `test-auditor`), UI geometry to `Neon 4` (`gemini-specialist`), or guardrailed isolated-worktree prototypes to `Gemini Helium` (`rapid-prototyper`), and audit diffs independently with read-only `primary-sentinel` (`0%` Partner usage) under a `60`-step sentinel cap.
+  - Separate planning, surgical implementation, and verification across Gemini tiers: scope waves on `Carbon 4`, route bounded `3–10`-file read-only searches (`20–50` steps, escalating `10+`-file audits to `lead-architect` `Carbon High`) to `Gemini Helium Medium` (`repo-scout`), everyday implementation and bounded test checks to `Hydrogen 4` (`gemini-surgeon`, `test-auditor`), UI geometry to `Neon 4` (`gemini-specialist`), or guardrailed standalone scratch UI prototypes and new isolated test files (`Keep Worktree OFF` allowed when standalone; isolated worktree optional unless editing shared tracked files or running parallel writers) to `Gemini Helium` (`rapid-prototyper`), and audit diffs independently with read-only `primary-sentinel` (`0%` Partner usage) under a `60`-step sentinel cap.
 
 - **Efficiency & Rework**
   - Studio tracks `First-Pass Clean %`, `Edits per File per Session`, `KB Read per Edit`, and `Tool Success %` (neutral deterministic tiles with zero subjective status pills, zero churn tables, and zero automated idle digest spend) directly above `RW` / `RO` **Caliper share bars** (`▾ 5h` and `△ 7d` carets).
@@ -82,12 +82,12 @@ Running two tasks in the same checkout—or letting one chat wander across multi
   Every `nxl_` lease binds one client chat (`chat_label`), one target repository, and one active workspace slot. Symbol searches, `@gemini` notes, and session trees never leak outside that home project.
 
 - **Branches vs. Linked Worktrees**
-  When no other chat is editing a repository, work proceeds directly in `Local` on `develop`. When a second active chat edits the same repo concurrently, Launch Cards advise opening a `New Worktree` switched immediately from `main` to `develop` so both lanes run in parallel without file collisions.
+  When no other chat is editing a repository, work proceeds directly in `Local` on `develop` (including standalone `rapid-prototyper` scratch UI prototypes and new isolated test files with `Keep Worktree OFF`). When a second active chat edits the same repo concurrently—or when a prototype modifies shared tracked files—Launch Cards advise opening a `New Worktree` switched immediately from `main` to `develop` so both lanes run in parallel without file collisions.
 
 | Checkout Mode | When to Use | Branch Discipline |
 | :--- | :--- | :--- |
-| **`Local` (Default)** | Only one active chat is working in the repository. | Edit directly in the main checkout on `develop` with cached dependencies. |
-| **`New Worktree`** | A second active chat edits the same repository simultaneously. | Switch the worktree branch dropdown from `main` to `develop` immediately before submitting. |
+| **`Local` (Default)** | Only one active chat is working in the repository (including standalone `rapid-prototyper` scratch UI prototypes and new isolated test files). | Edit directly in the main checkout on `develop` with cached dependencies (`Keep Worktree OFF`). |
+| **`New Worktree`** | A second active chat edits the same repository simultaneously, or a `rapid-prototyper` run edits shared tracked files. | Switch the worktree branch dropdown from `main` to `develop` immediately before submitting. |
 | **Existing Worktree** | Finishing or rebasing an unmerged side branch. | `praxis_claim_handoff` emits `STALE_WORKTREE_WARNING` when a linked worktree trails `develop`. |
 
 - **Compact Handoff Inbox & Step-Budget Rollover**
