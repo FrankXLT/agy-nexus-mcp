@@ -357,7 +357,7 @@
     if (exOther && Array.isArray(exOther.projects) && exOther.projects.length >= 2) { Object.assign(exOther, { project_id: "__other_projects__", project_name: "Other Projects", is_rollup: true, color_slot: 10, projects_count: exOther.projects.length }); return; }
     const idle = Array.isArray(h.idle_projects) ? h.idle_projects : [], dates = Array.isArray(h.dates) ? h.dates : (b.model_series?.dates || []), n = dates.length;
     const chosen = [...idle.filter((p) => p && (p.sessions || []).length > 0), ...idle.filter((p) => p && !(p.sessions || []).length)].slice(0, 2);
-    while (chosen.length < 2) chosen.push({ project_id: `tail-demo-${chosen.length + 1}`, project_name: chosen.length === 0 ? "Cache Shard KV" : "Stem Curriculum Lab", sessions: [], color_slot: 10 + chosen.length });
+    while (chosen.length < 2) chosen.push({ project_id: `tail-demo-${chosen.length + 1}`, project_name: chosen.length === 0 ? "Search Indexer" : "Design System", sessions: [], color_slot: 10 + chosen.length });
     const chosenIds = new Set(chosen.map((p) => p.project_id)), fleetSteps = Math.max(1, Number(b.kpis?.window_steps || 1)), apiAlloc = directApiTotal > 0 ? distributeCents([1.15, 0.75], Math.min(round2(directApiTotal * 0.12), 1.9)) : [0, 0];
     h.idle_projects = idle.filter((p) => p && !chosenIds.has(p.project_id));
     const tailProjs = chosen.map((p, i) => {

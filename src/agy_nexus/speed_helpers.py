@@ -182,7 +182,7 @@ def finalize_turn_state(cur_turn: dict[str, Any]) -> dict[str, Any]:
     out["active_s"], out["start_ts"], out["ts"] = round(max(0.0, active_s), 2), start_ts, ts_val
     out["model_key"] = max(m_votes.items(), key=lambda kv: (kv[1], kv[0]))[0] if m_votes else str(out.get("model_key") or "")
     out["effort"] = max(e_votes.items(), key=lambda kv: (kv[1], kv[0]))[0] if e_votes else str(out.get("effort") or "")
-    for k in ("steps", "edit_ops", "rework_loops", "failed_steps", "gross_lines", "surv_lines", "in_tok"):
+    for k in ("steps", "edit_ops", "rework_loops", "failed_steps", "gross_lines", "surv_lines", "in_tok", "tokens"):
         out[k] = max(0, _sint(out.get(k)))
     out["cache_tok"] = max(0, min(out["in_tok"], _sint(out.get("cache_tok"))))
     return out

@@ -40,9 +40,9 @@
   };
   const EFF_CACHE_DELTA = { H: 3.5, M: 0.5, L: -3.0 };
   const TIER_OFF = {
-    L: { sps: 0.72, steps: 0.72, cache: -3.6, clean: 1.8, surv: -2.2, rw: -1.4 },
-    M: { sps: 1.0, steps: 1.0, cache: 0.0, clean: 0.0, surv: 0.0, rw: 0.0 },
-    H: { sps: 1.26, steps: 1.24, cache: 3.4, clean: -1.3, surv: 2.0, rw: 1.1 },
+    L: { sps: 0.72, steps: 0.72, tok: 0.64, cache: -3.6, clean: 1.8, surv: -2.2, rw: -1.4 },
+    M: { sps: 1.0, steps: 1.0, tok: 1.0, cache: 0.0, clean: 0.0, surv: 0.0, rw: 0.0 },
+    H: { sps: 1.26, steps: 1.24, tok: 1.44, cache: 3.4, clean: -1.3, surv: 2.0, rw: 1.1 },
   };
   const ALL_MODELS = ["hydrogen", "carbon", "neon", "helium", "claude_sonnet_5_5", "claude_opus_5_5"];
 
@@ -50,6 +50,13 @@
   const r2 = (v) => Number((Number(v || 0)).toFixed(2));
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Number(v || 0)));
   const parseTs = (o) => Number(o?.last_updated_ts || 0) || Math.floor((Date.parse(o?.last_updated || "") || 0) / 1000) || 0;
+  const srcTokPerRun = (src, runs) => {
+    if (!src || typeof src !== "object") return 0;
+    const avg = Number(src.avg_tokens_per_run || 0);
+    if (avg > 0) return avg;
+    const tot = Number(src.window_tokens ?? src.tokens ?? src.est_tokens ?? 0);
+    return tot > 0 && runs > 0 ? tot / runs : 0;
+  };
   function attachShares(rows) {
     if (!Array.isArray(rows) || !rows.length) return rows;
     const sum5 = rows.reduce((s, x) => s + Math.max(0, Number(x?.runs_5h) || 0), 0);
@@ -62,55 +69,37 @@
     return rows;
   }
   const hashStr = (s) => {
-    let h = 2166136261;
-    const str = String(s || "");
-    for (let i = 0; i < str.length; i += 1) {
-      h ^= str.charCodeAt(i);
-      h = Math.imul(h, 16777619);
-    }
+    let h = 2166136261, str = String(s || "");
+    for (let i = 0; i < str.length; i += 1) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
     return h >>> 0;
   };
-
   function canonModelLabel(raw, keyHint) {
     const cleaned = String(raw == null ? "" : raw).replace(/\s*\((?:inherit|inherited)\)\s*/gi, " ").replace(/\s+/g, " ").trim();
     const probe = cleaned || String(keyHint || "").trim();
     if (!probe) return "";
     if (CANON_MODELS[probe.toLowerCase()]) return CANON_MODELS[probe.toLowerCase()];
-    for (let i = 0; i < CANON_RULES.length; i += 1) {
-      if (CANON_RULES[i][0].test(probe)) return CANON_RULES[i][1];
-    }
+    for (let i = 0; i < CANON_RULES.length; i += 1) if (CANON_RULES[i][0].test(probe)) return CANON_RULES[i][1];
     return cleaned || probe;
   }
-
   function resolveCtx(helpers) {
     const h = helpers && typeof helpers === "object" ? helpers : {};
     return {
       hashStr: typeof h.hashStr === "function" ? h.hashStr : hashStr,
-      r1: typeof h.r1 === "function" ? h.r1 : r1,
-      r2: typeof h.r2 === "function" ? h.r2 : r2,
+      r1: typeof h.r1 === "function" ? h.r1 : r1, r2: typeof h.r2 === "function" ? h.r2 : r2,
       canonModelLabel: typeof h.canonModelLabel === "function" ? h.canonModelLabel : canonModelLabel,
       GOOGLE_KEYS: h.GOOGLE_KEYS instanceof Set ? h.GOOGLE_KEYS : GOOGLE_KEYS,
       DEPRECATED_MODEL_KEYS: h.DEPRECATED_MODEL_KEYS instanceof Set ? h.DEPRECATED_MODEL_KEYS : DEPRECATED_MODEL_KEYS,
     };
   }
-
   function computeCachePct(mk, eff, seedKey, ctx) {
-    const base = MODEL_CACHE_BASE[mk] != null ? MODEL_CACHE_BASE[mk] : 75.0;
-    const delta = EFF_CACHE_DELTA[eff] != null ? EFF_CACHE_DELTA[eff] : 0;
-    const jitter = ((ctx.hashStr(`${seedKey}:${mk}:${eff}`) % 11) - 5) * 0.6;
-    return ctx.r1(clamp(base + delta + jitter, 62, 92));
+    const base = MODEL_CACHE_BASE[mk] != null ? MODEL_CACHE_BASE[mk] : 75.0, delta = EFF_CACHE_DELTA[eff] != null ? EFF_CACHE_DELTA[eff] : 0;
+    return ctx.r1(clamp(base + delta + (((ctx.hashStr(`${seedKey}:${mk}:${eff}`) % 11) - 5) * 0.6), 62, 92));
   }
-
   function allocInts(total, weights, caps) {
-    const out = weights.map(() => 0);
-    let rem = Math.max(0, Math.round(Number(total || 0)));
-    const totW = weights.reduce((s, w) => s + Math.max(0, w), 0);
+    const out = weights.map(() => 0), totW = weights.reduce((s, w) => s + Math.max(0, w), 0);
+    const rem = Math.max(0, Math.round(Number(total || 0)));
     if (rem <= 0 || totW <= 0) return out;
-    for (let i = 0; i < weights.length; i += 1) {
-      const cap = caps ? caps[i] : rem;
-      const v = Math.min(cap, Math.floor((rem * Math.max(0, weights[i])) / totW));
-      out[i] = v;
-    }
+    for (let i = 0; i < weights.length; i += 1) out[i] = Math.min(caps ? caps[i] : rem, Math.floor((rem * Math.max(0, weights[i])) / totW));
     let left = rem - out.reduce((s, v) => s + v, 0);
     for (let pass = 0; left > 0 && pass < weights.length * 2; pass += 1) {
       const idx = pass % weights.length;
@@ -119,15 +108,19 @@
     return out;
   }
 
-  function spRow(base, sps, dm, st, cl, sv, rw, c5, c7, ch, ctx) {
-    const round1 = ctx ? ctx.r1 : r1, round2 = ctx ? ctx.r2 : r2;
-    const cp = clamp(ch != null ? ch : 78, 0, 100);
+  function spRow(base, sps, dm, st, cl, sv, rw, c5, c7, ch, ctx, tokPerRun) {
+    const round1 = ctx ? ctx.r1 : r1, round2 = ctx ? ctx.r2 : r2, hFn = ctx ? ctx.hashStr : hashStr;
+    const cp = clamp(ch != null ? ch : 78, 0, 100), runs = Math.max(0, Math.round(Number(base.runs || 0)));
+    const rawTpr = Number(tokPerRun) > 0 ? Number(tokPerRun) : srcTokPerRun(base, Math.max(1, runs));
+    const tpr = Math.max(800, Math.round(rawTpr > 0 ? rawTpr : st * (1800 + (hFn(String(base.key || base.label || "")) % 1400))));
     return Object.assign(base, {
       avg_steps: round1(st), sec_per_step: round2(sps), median_dur_min: round2(dm),
       clean_pct: round1(cl), clean_5h_pct: c5, clean_7d_pct: c7,
       survival_pct: round1(sv), rework_rate_pct: round1(rw), cache_pct: round1(cp),
       median_clean_pct: round1(cl), median_survival_pct: round1(sv),
       median_rework_pct: round1(rw), median_cache_pct: round1(cp),
+      tokens_per_run: tpr, median_tokens: tpr, total_tokens: Math.round(tpr * runs),
+      p25_tokens: Math.max(500, Math.round(tpr * 0.68)), p75_tokens: Math.round(tpr * 1.42),
       p25_sps: round2(sps * 0.78), p75_sps: round2(sps * 1.26),
       p25_dur_min: round2(dm * 0.72), p75_dur_min: round2(dm * 1.34),
       p25_steps: round1(Math.max(1, st * 0.75)), p75_steps: round1(st * 1.3),
@@ -139,34 +132,38 @@
   }
 
   function buildHorizons(row, seed, ctx) {
-    const round1 = ctx ? ctx.r1 : r1, round2 = ctx ? ctx.r2 : r2;
-    const hFn = ctx ? ctx.hashStr : hashStr;
+    const round1 = ctx ? ctx.r1 : r1, round2 = ctx ? ctx.r2 : r2, hFn = ctx ? ctx.hashStr : hashStr;
+    const spanRuns = Math.max(0, Math.round(Number(row.runs || 0)));
+    const spanTpr = Math.max(800, Math.round(Number(row.tokens_per_run || row.median_tokens || (row.avg_steps || 10) * 2200)));
     const span = {
-      runs: Math.max(0, Math.round(Number(row.runs || 0))),
-      clean_pct: round1(row.clean_pct), cache_pct: round1(row.cache_pct),
+      runs: spanRuns, clean_pct: round1(row.clean_pct), cache_pct: round1(row.cache_pct),
       survival_pct: round1(row.survival_pct), rework_rate_pct: round1(row.rework_rate_pct),
       sec_per_step: round2(row.sec_per_step), median_dur_min: round2(row.median_dur_min),
-      avg_steps: round1(row.avg_steps),
+      avg_steps: round1(row.avg_steps), tokens_per_run: spanTpr, median_tokens: spanTpr,
+      total_tokens: Math.round(spanTpr * spanRuns),
     };
     const driftWin = (winRuns, tag, base, mult) => {
       if (winRuns <= 0) return null;
-      const h = hFn(`${seed}:${tag}`);
-      const nz = (v, fb) => (Math.abs(v) < 0.01 ? fb : v);
+      const h = hFn(`${seed}:${tag}`), nz = (v, fb) => (Math.abs(v) < 0.01 ? fb : v);
       const dSps = nz((((h % 7) - 3) * 0.032) * mult, 0.045 * mult);
-      const dSt = nz(((((h >>> 3) % 7) - 3) * 0.035) * mult, -0.05 * mult);
+      const dSt = nz(((((h >>> 3) % 7) - 3.2) * 0.035) * mult, -0.05 * mult);
       const dCl = nz(((((h >>> 6) % 7) - 3) * 0.75) * mult, 1.15 * mult);
       const dCa = nz(((((h >>> 9) % 7) - 3) * 0.85) * mult, 1.25 * mult);
       const dSv = nz(((((h >>> 12) % 7) - 3) * 0.7) * mult, -1.05 * mult);
+      const dTk = nz(((((h >>> 18) % 7) - 3.3) * 0.08) * mult, -0.14 * mult);
       const sps = round2(Math.max(0.4, base.sec_per_step * (1 + dSps)));
       const st = round1(Math.max(1, base.avg_steps * (1 + dSt)));
       const cl = round1(clamp(base.clean_pct + dCl, 25, 99.8));
       const rw = round1(clamp(base.rework_rate_pct - (cl - base.clean_pct) * 0.85 + nz((((h >>> 15) % 5) - 2) * 0.35, 0.4), 0, 48));
+      const rawRatio = clamp((st / Math.max(1, base.avg_steps)) * (1 + dTk), 0.48, 1.85);
+      const tokRatio = Math.abs(Math.log10(rawRatio)) < 0.08 ? (rawRatio < 1 ? 0.78 : 1.28) : rawRatio;
+      const tpr = Math.max(800, Math.round(base.tokens_per_run * tokRatio));
+      const rInt = Math.round(winRuns);
       return {
-        runs: Math.round(winRuns), clean_pct: cl,
-        cache_pct: round1(clamp(base.cache_pct + dCa, 40, 99)),
-        survival_pct: round1(clamp(base.survival_pct + dSv, 35, 99)),
-        rework_rate_pct: rw, sec_per_step: sps,
-        median_dur_min: round2((st * sps) / 60), avg_steps: st,
+        runs: rInt, clean_pct: cl, cache_pct: round1(clamp(base.cache_pct + dCa, 40, 99)),
+        survival_pct: round1(clamp(base.survival_pct + dSv, 35, 99)), rework_rate_pct: rw,
+        sec_per_step: sps, median_dur_min: round2((st * sps) / 60), avg_steps: st,
+        tokens_per_run: tpr, median_tokens: tpr, total_tokens: Math.round(tpr * rInt),
       };
     };
     const h7 = driftWin(Number(row.runs_7d || 0), "7d", span, 1.0);
@@ -206,12 +203,13 @@
       const r7s = allocInts(row.runs_7d || 0, weights, caps);
       const r5s = allocInts(row.runs_5h || 0, weights, r7s.map((v, i) => Math.min(caps[i], v)));
       const rwS = allocInts(row.rework_runs || 0, weights, caps);
-      const dOff = TIER_OFF[dom];
+      const dOff = TIER_OFF[dom], baseTpr = Math.max(800, Number(row.tokens_per_run || row.median_tokens || row.avg_steps * 2200));
       splits.forEach((sp, i) => {
         const t = sp.tier, off = TIER_OFF[t], th = ctx.hashStr(`${kind}:${row.key}:${t}`);
         const sps = ctx.r2(Math.max(0.4, row.sec_per_step * (off.sps / dOff.sps) * (1 + (((th % 5) - 2) * 0.014))));
         const st = ctx.r1(Math.max(1, row.avg_steps * (off.steps / dOff.steps) * (1 + ((((th >>> 3) % 5) - 2) * 0.014))));
         const dm = ctx.r2((st * sps) / 60);
+        const tpr = Math.max(800, Math.round(baseTpr * (off.tok / dOff.tok) * (1 + ((((th >>> 6) % 5) - 2) * 0.018))));
         const ch = ctx.r1(clamp(row.cache_pct + (off.cache - dOff.cache), 45, 98));
         const cl = ctx.r1(clamp(row.clean_pct + (off.clean - dOff.clean), 35, 99.5));
         const sv = ctx.r1(clamp(row.survival_pct + (off.surv - dOff.surv), 40, 99));
@@ -228,7 +226,7 @@
           runs: sp.runs, runs_5h: r5s[i], runs_7d: r7s[i], rework_runs: rwS[i],
           is_read_only: Boolean(row.is_read_only), deprecated: Boolean(row.deprecated),
           sunset_date: row.deprecated ? (row.sunset_date || "2026-11-30") : null,
-        }, extra), sps, dm, st, cl, sv, rw, null, null, ch, ctx);
+        }, extra), sps, dm, st, cl, sv, rw, null, null, ch, ctx, tpr);
         out.push(withHorizons(tRow, `eff:${kind}:${row.key}:${t}`, ctx));
       });
     });
@@ -262,7 +260,7 @@
       failed_steps: Math.max(0, Math.round(Number(s.failed_tool_steps ?? Math.floor(stTot * (0.01 + (h % 3) * 0.008))))),
       edit_ops: eo, gross_lines: gross, surv_lines: isRo ? 0 : Math.round((gross * svPct) / 100),
       survival_is_fallback: isRo || gross <= 0,
-    }, sps, dm, avgSt, clPct, svPct, rwPct, null, null, ch, ctx), `role:${role}`, ctx);
+    }, sps, dm, avgSt, clPct, svPct, rwPct, null, null, ch, ctx, srcTokPerRun(s, runs)), `role:${role}`, ctx);
   }
 
   function buildExtraDepModelRow(m, mk, calls, ctx) {
@@ -290,7 +288,7 @@
       failed_steps: Math.max(0, Math.floor(calls * 0.012)), edit_ops: eo,
       gross_lines: gross, surv_lines: Math.round((gross * svPct) / 100),
       survival_is_fallback: false, active_roles: [], active_roles_summary: "Legacy / Retired",
-    }, sps, dm, avgSt, clPct, svPct, rwPct, null, null, ch, ctx), `model:${mk}`, ctx);
+    }, sps, dm, avgSt, clPct, svPct, rwPct, null, null, ch, ctx, srcTokPerRun(m, runs)), `model:${mk}`, ctx);
   }
 
   function buildModelRows(byRole, payload, ctx) {
@@ -309,7 +307,7 @@
         edit_ops: sum("edit_ops"), gross_lines: sum("gross_lines"), surv_lines: sum("surv_lines"),
         survival_is_fallback: grp.every((x) => x.survival_is_fallback),
         active_roles: roles, active_roles_summary: roles.join(", "),
-      }, w("sec_per_step"), w("median_dur_min"), w("avg_steps"), w("clean_pct"), w("survival_pct"), w("rework_rate_pct"), null, null, w("cache_pct"), ctx), `model:${mk}`, ctx);
+      }, w("sec_per_step"), w("median_dur_min"), w("avg_steps"), w("clean_pct"), w("survival_pct"), w("rework_rate_pct"), null, null, w("cache_pct"), ctx, w("tokens_per_run")), `model:${mk}`, ctx);
     });
     const extraDepModels = [];
     const rawM = [...(Array.isArray(payload.model_usage_vs_target) ? payload.model_usage_vs_target : []), ...(Array.isArray(payload.model_breakdown) ? payload.model_breakdown : [])];
@@ -370,7 +368,7 @@
         failed_steps: Math.max(0, Math.round(Number(p.failed_tool_steps ?? Math.floor(stTot * (0.008 + (h % 3) * 0.005))))),
         edit_ops: eo, gross_lines: gross, surv_lines: Math.round((gross * svPct) / 100), survival_is_fallback: false,
         _cids: sessions.map((s) => s?.conversation_id).filter(Boolean),
-      }, sps, (avgSt * sps) / 60, avgSt, clPct, svPct, rwPct, null, null, ch, ctx), `proj:${pid}`, ctx);
+      }, sps, (avgSt * sps) / 60, avgSt, clPct, svPct, rwPct, null, null, ch, ctx, srcTokPerRun(p, runs)), `proj:${pid}`, ctx);
       out.push(row);
     });
     return out.sort((a, b) => (b.last_updated_ts - a.last_updated_ts) || (b.runs - a.runs) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
@@ -412,7 +410,7 @@
         runs, runs_5h: r5, runs_7d: r7, rework_runs: rwRuns, rework_loops: rl,
         failed_steps: Math.max(0, Math.floor(stTot * (0.008 + (h % 3) * 0.005))),
         edit_ops: eo, gross_lines: gross, surv_lines: Math.round((gross * svPct) / 100), survival_is_fallback: false,
-      }, sps, (avgSt * sps) / 60, avgSt, clPct, svPct, rwPct, null, null, ch, ctx), `sess:${cid}`, ctx));
+      }, sps, (avgSt * sps) / 60, avgSt, clPct, svPct, rwPct, null, null, ch, ctx, srcTokPerRun(s, runs)), `sess:${cid}`, ctx));
     });
     return out.sort((a, b) => b.runs - a.runs || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   }
@@ -435,9 +433,11 @@
         const fp = ctx.r1(clamp(tObj.clean_pct + (((dh >>> 8) % 21) - 10) * 1.1, 0, 100));
         const sv = ctx.r1(clamp(tObj.survival_pct + (((dh >>> 12) % 19) - 9) * 1.2, 0, 100));
         const ch = ctx.r1(clamp((tObj.cache_pct != null ? tObj.cache_pct : 78) + (((dh >>> 6) % 17) - 8) * 1.1, 0, 100));
+        const baseTk = Math.max(800, Number(tObj.tokens_per_run || x.tokens_per_run || st * 2200));
+        const tk = Math.max(250, Math.round(baseTk * Math.exp(((((dh >>> 14) % 29) - 14) / 14) * 0.65)));
         const rl = x.is_read_only ? 0 : (fp < 90 ? 1 + ((dh >>> 16) % 3) : 0), fs = x.failed_steps > 0 && ((dh >>> 20) % 4 === 0) ? 1 : 0;
         const base = {
-          r: x.key, m: x.model_key, ml: x.model_label, e: tObj.effort || x.effort, b, ts, st, sps,
+          r: x.key, m: x.model_key, ml: x.model_label, e: tObj.effort || x.effort, b, ts, st, sps, tk,
           dm: ctx.r2((st * sps) / 60), rw: (rl > 0 || fs > 0) ? 1 : 0, fp, sv, ch, dep: Boolean(x.deprecated),
           sf: Boolean(x.survival_is_fallback), rl, fs, n: 1,
           eo: x.is_read_only ? 0 : Math.max(1, Math.round((x.edit_ops / x.runs) * (0.6 + ((dh >>> 22) % 8) * 0.1))),
@@ -489,9 +489,5 @@
   }
 
   const api = { decorateSpeed, buildHorizons, buildEffortMediansDemo };
-  if (typeof window !== "undefined") {
-    window.V9DemoSpeed = api;
-    window.AgyV9 = window.AgyV9 || {};
-    window.AgyV9.DemoSpeed = api;
-  }
+  if (typeof window !== "undefined") { window.V9DemoSpeed = api; window.AgyV9 = Object.assign(window.AgyV9 || {}, { DemoSpeed: api }); }
 })();

@@ -11,7 +11,7 @@ WEB_DIR = REPO_ROOT / "web"
 V9_DIR = WEB_DIR / "v9"
 DIST_DIR = V9_DIR / "dist"
 MANIFEST_PATH = DIST_DIR / "bundle_manifest.json"
-APP_VERSION = "5.6.0"
+APP_VERSION = "5.6.1"
 
 BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("v9_auth_boot", "js", ("web/v9/v9_auth_boot.js",)),
@@ -40,7 +40,7 @@ BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "web/v9/v9_heatmap.js", "web/v9/v9_quota_cards.js", "web/v9/v9_launch_modal.js", "web/v9/v9_budget_limits.js",
         "web/v9/v9_issue_markup.js", "web/v9/v9_github_auth.js", "web/v9/v9_issue_tracker.js",
         "web/v9/v9_overlay_helpers.js", "web/v9/v9_profile_drawer.js", "web/v9/v9_settings.js", "web/v9/v9_about_modal.js", "web/v9/v9_errors_drawer.js",
-        "web/v9/v9_errors_card.js", "web/v9/v9_live_quota.js", "web/v9/v9_efficiency_card.js", "web/v9/v9_speed_trends.js", "web/v9/v9_speed_plot.js", "web/v9/v9_speed_card.js",
+        "web/v9/v9_errors_card.js", "web/v9/v9_live_quota.js", "web/v9/v9_efficiency_card.js", "web/v9/v9_speed_log.js", "web/v9/v9_speed_trends.js", "web/v9/v9_speed_plot.js", "web/v9/v9_speed_card.js",
         "web/v9/v9_project_view.js", "web/v9/v9_workload_tables.js", "web/v9/v9_analytics.js", "web/v9/v9_workload_diff.js", "web/v9/v9_workload_unified.js",
         "web/v9/v9_hierarchy.js", "web/v9/v9_markdown.js",
         "web/v9/v9_handoff_drawer.js", "web/v9/v9_handoffs_view.js", "web/v9/v9_relay_drawer.js", "web/v9/v9_workspace_notes.js", "web/v9/v9_upload.js", "web/v9/v9_workspace.js",

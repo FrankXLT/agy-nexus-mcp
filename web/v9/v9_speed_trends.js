@@ -19,10 +19,13 @@
     "30d": "30d", "last 30d": "30d", "90d": "90d", "last 90d": "90d", "52w": "52w",
     "1d": "Today", today: "Today",
   });
+  const TOK_KEYS = ["median_tokens", "tokens_per_run", "tokens", "tk", "tok"];
   const TREND_METRIC_KEYS = Object.freeze({
     sps: ["sec_per_step", "sps", "median_sps"],
     dur_min: ["median_dur_min", "dur_min", "dm", "median_min"],
     steps: ["avg_steps", "steps", "st", "steps_per_run"],
+    tokens: TOK_KEYS,
+    tokens_per_run: TOK_KEYS,
     clean: ["clean_pct", "clean", "fp", "first_pass_clean_pct"],
     cache: ["cache_pct", "cache", "ch", "cache_hit_pct", "cache_hit_rate_pct"],
     survival: ["survival_pct", "survival", "sv", "survival_7d_pct"],
@@ -33,6 +36,7 @@
   const SLATE_HEX = new Set(["#64748b", "#94a3b8"]);
   const H_RANK = Object.freeze({ span: 0, "7d": 1, "5h": 2 });
 
+  const getSL = () => root.V9SpeedLog || V9.SpeedLog || null;
   const fin = (v) => (v != null && v !== "" && typeof v !== "boolean" && Number.isFinite(Number(v)) ? Number(v) : null);
   const safeCol = (c, fb = "var(--accent-primary)") => (typeof c === "string" && VALID_COL_RE.test(c.trim()) ? c.trim() : fb);
   const isDarkTheme = () => {
@@ -166,6 +170,7 @@
       { key: "7d", label: "7d", raw: hz["7d"], requirePosRuns: true },
       { key: "5h", label: "5h", raw: hz["5h"], requirePosRuns: true },
     ];
+    const SL = getSL(), isLogX = Boolean(SL?.isLogTokKey?.(xKey));
     const valid = [];
     defs.forEach((d) => {
       if (!d.raw || typeof d.raw !== "object") return;
@@ -173,14 +178,15 @@
       if (d.requirePosRuns && (runs == null || runs <= 0)) return;
       if (!d.requirePosRuns && runs != null && runs <= 0) return;
       const x = readTrendMetric(d.raw, xKey), y = readTrendMetric(d.raw, yKey);
-      if (x == null || y == null) return;
+      if (x == null || y == null || (isLogX && x <= 0)) return;
       valid.push({ key: d.key, label: d.label, x, y, runs, raw: d.raw, mergedKeys: [d.key] });
     });
     const out = [];
     valid.forEach((s) => {
       const prev = out[out.length - 1];
       const sameRuns = prev && prev.runs != null && s.runs != null && Math.round(prev.runs) === Math.round(s.runs);
-      const near = prev && Math.abs(s.x - prev.x) <= 0.15 && Math.abs(s.y - prev.y) <= 0.15;
+      const xNear = prev && (isLogX ? Math.abs(Math.log10(s.x) - Math.log10(prev.x)) <= 0.03 : Math.abs(s.x - prev.x) <= 0.15);
+      const near = prev && xNear && Math.abs(s.y - prev.y) <= 0.15;
       if (sameRuns && near && (prev.key === "span" || s.key === "5h")) {
         prev.mergedKeys.push(s.key);
         if (H_RANK[s.key] >= H_RANK[prev.key]) {
@@ -247,10 +253,13 @@
     const title = String(ctx.label || soloItem.label || soloItem.name || ek || "Cohort");
     const grp = svgEl("g", { class: "v9-speed-trend-grp", "data-solo-trend": "1" });
     const pts = stops.map((s) => {
-      const rawY = ctx.sy(s.y), py = Math.max(ctx.y0, Math.min(ctx.y1, rawY));
+      const px = ctx.sx(s.x), rawY = ctx.sy(s.y);
+      if (px === null || !Number.isFinite(px) || rawY === null || !Number.isFinite(rawY)) return null;
+      const py = Math.max(ctx.y0, Math.min(ctx.y1, rawY));
       const r = s.key === "5h" ? 9 : 8.5;
-      return Object.assign({}, s, { px: ctx.sx(s.x), py, r, clamped: rawY > ctx.y1 ? "low" : (rawY < ctx.y0 ? "high" : "") });
-    });
+      return Object.assign({}, s, { px, py, r, clamped: rawY > ctx.y1 ? "low" : (rawY < ctx.y0 ? "high" : "") });
+    }).filter(Boolean);
+    if (!pts.length) return false;
     for (let i = 0; i < pts.length - 1; i += 1) drawConnector(svgEl, grp, pts[i], pts[i + 1], col);
     pts.forEach((pt) => {
       const ringAttrs = {

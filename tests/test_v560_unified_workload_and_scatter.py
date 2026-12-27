@@ -365,7 +365,7 @@ ctx.V9 = ctx.AgyV9;
 
 def test_speed_card_projects_sessions_fill_ring_and_solo_trends_vm(tmp_path: Path) -> None:
     """Verify SpeedCard Projects/Sessions, 10 chromatic + 5 neutral rings, L/M/H marks, select presets & solo trends."""
-    files = ("v9_demo_speed.js", "v9_ui_shared.js", "v9_project_palette.js", "v9_speed_trends.js", "v9_speed_plot.js", "v9_speed_card.js")
+    files = ("v9_demo_speed.js", "v9_ui_shared.js", "v9_project_palette.js", "v9_speed_log.js", "v9_speed_trends.js", "v9_speed_plot.js", "v9_speed_card.js")
     loads = "\n".join(f'vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / f))}, "utf-8"), ctx);' for f in files)
     probe_js = r"""
 const topProjects = Array.from({ length: 10 }, (_, i) => ({ project_id: "p_" + String(i + 1).padStart(2, "0"), project_name: "Project " + (i + 1), color_slot: i, window_steps: 420 - i * 10, active_sessions_count: 3, total_sessions: 5, last_7d: { steps: 140 - i * 4 }, last_5h: { steps: i === 2 ? 0 : 35 } }));

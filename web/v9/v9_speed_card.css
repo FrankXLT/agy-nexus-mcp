@@ -152,6 +152,12 @@
     opacity: 0.88; paint-order: stroke; stroke: var(--bg-surface); stroke-width: 3px; stroke-linejoin: round;
     pointer-events: none; user-select: none;
   }
+  .v9-speed-contour { fill: none; stroke: var(--text-muted); stroke-opacity: 0.32; stroke-width: 1; stroke-dasharray: 4 4; pointer-events: none; }
+  .v9-speed-contour-lbl {
+    fill: var(--text-muted); fill-opacity: 0.72; font-family: var(--font-mono); font-size: 0.625rem;
+    paint-order: stroke; stroke: var(--bg-surface); stroke-width: 3px; stroke-linejoin: round;
+    pointer-events: none; user-select: none;
+  }
   .v9-speed-whisker, .v9-speed-cap { fill: none; stroke-width: 1.25; stroke-linecap: square; pointer-events: none; }
   .v9-speed-whisker-grp { transition: opacity 140ms ease; }
   .v9-speed-whisker-grp.is-dim { opacity: 0.14; }
@@ -426,6 +432,8 @@
     .v9-speed-ring-focus { fill: Canvas; stroke: CanvasText; }
     .v9-speed-tick-lbl, .v9-speed-ring-lbl { fill: CanvasText; }
     .v9-speed-axis-cap { fill: CanvasText; stroke: Canvas; }
+    .v9-speed-contour { stroke: GrayText; stroke-opacity: 1; }
+    .v9-speed-contour-lbl { fill: CanvasText; fill-opacity: 1; stroke: Canvas; }
     .v9-speed-leg-ring, .v9-speed-diff-glyph.is-m, .v9-speed-diff-glyph.is-l,
     .v9-speed-trend-ring.is-span, .v9-speed-trend-ring.is-7d { border-color: CanvasText; background: Canvas; color: CanvasText; }
     .v9-speed-diff-glyph.is-h, .v9-speed-trend-ring.is-5h { background: CanvasText; border-color: CanvasText; }
@@ -470,5 +478,21 @@
     .v9-speed-bridge-bar select.v9-bridge-select {
       max-inline-size: 112px; padding: 0 1.05rem 0 0.3rem; font-size: 0.6875rem;
     }
+  }
+  .v9-speed-leg-contour { display: inline-block; inline-size: 14px; block-size: 0; border-top: 1.5px dashed var(--text-muted); opacity: 0.72; vertical-align: middle; }
+  .v9-speed-contour-toggle { display: inline-flex; align-items: center; gap: 0.25rem; min-block-size: 24px; padding: 0 0.42rem; border: 1px solid var(--border-subtle); border-radius: 999px; background: var(--bg-surface); color: var(--text-muted); font: inherit; font-size: 0.625rem; font-weight: 500; line-height: 1; cursor: pointer; }
+  .v9-speed-contour-toggle.is-on { border-color: var(--accent-primary); color: var(--text-primary); }
+  .v9-speed-contour-toggle:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 1px; }
+  @media (forced-colors: active) { .v9-speed-contour-toggle { border-color: ButtonText; } .v9-speed-contour-toggle.is-on { border-color: Highlight; } }
+  @media (max-width: 420px) {
+    .v9-speed-bridge-bar { gap: 0.14rem; }
+    .v9-speed-bridge-bar .v9-caret-seg .v9-seg-btn.v9-speed-seg-btn,
+    .v9-speed-bridge-bar .v9-speed-dep-btn,
+    .v9-speed-bridge-bar .v9-speed-reset-btn { padding: 0 0.2rem; font-size: 0.625rem; }
+    .v9-speed-bridge-bar select.v9-bridge-select,
+    :root[data-form-factor="touch"] .v9-speed-bridge-bar select.v9-bridge-select {
+      max-inline-size: 92px; padding: 0 0.9rem 0 0.24rem; font-size: 0.625rem;
+    }
+    .v9-bridge-select-chev { inset-inline-end: 0.22rem; }
   }
 }

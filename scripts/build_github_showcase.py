@@ -20,6 +20,7 @@ for _p in (REPO_ROOT / "src", REPO_ROOT / "scripts"):
     if str(_p) not in sys.path: sys.path.insert(0, str(_p))
 from agy_nexus import __version__  # noqa: E402
 from showcase_digest_scrub import find_personal_identifier_leaks, scan_repo_source_hygiene  # noqa: E402
+from showcase_privacy_ext import _BAD_HOST_LEAK_RE  # noqa: E402
 
 _PNG_SIG = b"\x89PNG\r\n\x1a\n"
 _PNG_META_CHUNKS = frozenset({b"tEXt", b"zTXt", b"iTXt", b"eXIf", b"tIME"})
@@ -70,7 +71,7 @@ def _h12(raw: str) -> str:
 
 def _pick_featured_sessions(ws_tree: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any]]]:
     picked, seen_cids = [], set()
-    preferred = ("AGY Nexus MCP", "Net Topology ANMS", "Stem Curriculum Lab", "Home Telemetry Bus")
+    preferred = ("AGY Nexus MCP", "API Gateway", "Telemetry Pipeline", "Design System")
     ordered = sorted(list(ws_tree.get("projects") or []), key=lambda p: (0 if p.get("project_name") in preferred else 1, -float(p.get("last_updated_ts") or 0)))
     for proj in ordered:
         if not (sessions := proj.get("sessions") or []): continue
@@ -98,7 +99,7 @@ def _render_session_markdown_docs(
             "## Execution Checklist\n"
             "- [x] Sync Quiet UI Studio `Analytics` tokens & zero-CDN ECharts adapters\n"
             "- [x] Reconcile `Billing Metrics`, `Per-Project Client Billing` & `Prompt Cache Savings`\n"
-            "- [x] Ship v5.5.3 Speed Card, Lease Self-Dismiss & v5.5.2 Foldable Round-Trip Scaling\n"
+            "- [x] Ship v5.6.1 True Token Efficiency (Uncached Equivalent contours), 390px Show All fit, depersonalized real-data demo & Plot Types Guide\n"
             "- [x] Validate responsive `Analytics` (`390px / 820px / 1440px`) and `Docs & Captures` views\n"
         ),
         "implementation_plan.md": (
@@ -328,7 +329,7 @@ _ALLOWED_PUBLIC_SPECS: tuple[tuple[str, bool, re.Pattern[str] | None], ...] = tu
     for a in sorted(_ALLOWED_PUBLIC_STRINGS, key=len, reverse=True)
 )
 
-def _scan_text_file_privacy(fp: Path, rel: str, banned_lits: set[str], live_uuids: set[str], lan_pat: re.Pattern[str], ip_pat: re.Pattern[str], relay_lits: set[str] | None = None) -> list[str]:
+def _scan_text_file_privacy(fp: Path, rel: str, banned_lits: set[str], live_uuids: set[str], lan_pat: re.Pattern[str] | None, ip_pat: re.Pattern[str], relay_lits: set[str] | None = None) -> list[str]:
     findings, txt = [], fp.read_text(encoding="utf-8", errors="ignore")
     if fp.suffix.lower() in _PACING_SCAN_EXTS:
         raw_low = txt.lower()
@@ -337,7 +338,8 @@ def _scan_text_file_privacy(fp: Path, rel: str, banned_lits: set[str], live_uuid
     for allow, is_plain, pat in _ALLOWED_PUBLIC_SPECS:
         if allow in sanitized: sanitized = sanitized.replace(allow, " ") if is_plain else pat.sub(" ", sanitized)  # type: ignore[union-attr]
     low = sanitized.lower()
-    findings.extend(f"{rel}: disallowed .lan domain `{m}`" for m in lan_pat.findall(sanitized))
+    findings.extend(f"{rel}: stale demo alias `{term}`" for term in ("sandbox-app-", "home telemetry", "home-telemetry", "stem curriculum lab", "stem-curriculum-lab", "net topology anms", "net-topology-anms") if term in low)
+    findings.extend(f"{rel}: disallowed internal host `{m.group(0)}`" for m in _BAD_HOST_LEAK_RE.finditer(sanitized) if sanitized[m.end() : m.end() + 2] != "?." and not (rel.startswith(("v9/vendor/", "v9/dist/v9_vendor.")) and m.group(0).lower().endswith(".local") and len(m.group(0)) <= 8))
     findings.extend(f"{rel}: private IP `{m}`" for m in ip_pat.findall(sanitized) if m not in {"10.0.0.10", "172.17.0.1"})
     findings.extend(f"{rel}: matched banned host/secret literal" for lit in banned_lits if lit in low and re.search(rf"(?<![a-z0-9]){re.escape(lit)}(?![a-z0-9])", low))
     if relay_lits:
@@ -359,13 +361,12 @@ def scan_showcase_privacy(out_dir: Path, *, include_repo_source: bool = True) ->
     """Fail-closed scanner ensuring 0 leaked repos, domains, LAN IPs, UUIDs, secrets, pacing terms, or PNG metadata."""
     findings: list[str] = []
     banned_lits, relay_lits, live_uuids = _load_extra_banned_literals(), _load_live_relay_literals(), _live_brain_uuids()
-    lan_pat = re.compile(r"\b[a-z0-9-]+\.lan\b", re.IGNORECASE)
     ip_pat = re.compile(r"\b(?:192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)\b")
     for fp in sorted(p for p in out_dir.rglob("*") if p.is_file()):
         rel = fp.relative_to(out_dir).as_posix()
         if fp.suffix.lower() == ".png": findings.extend(_inspect_png_privacy(fp, banned_lits, rel))
         elif fp.suffix.lower() in _TEXT_EXTS or fp.name == ".nojekyll":
-            findings.extend(_scan_text_file_privacy(fp, rel, banned_lits, live_uuids, lan_pat, ip_pat, relay_lits))
+            findings.extend(_scan_text_file_privacy(fp, rel, banned_lits, live_uuids, _BAD_HOST_LEAK_RE, ip_pat, relay_lits))
     if include_repo_source: findings.extend(scan_repo_source_hygiene(REPO_ROOT))
     return findings
 
@@ -495,6 +496,5 @@ def main() -> int:
     res = build_showcase(Path(args.out).resolve(), refresh=args.refresh)
     print(f"[✓] Built v{res['version']} showcase in {res['out_dir']} ({res['files']} files, {res['bytes']} B, {res['chapters']} chapters, {res.get('tool_cards', 0)} tool cards, 0 hygiene findings)")
     return 0
-
 
 if __name__ == "__main__": sys.exit(main())

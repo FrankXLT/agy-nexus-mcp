@@ -1,6 +1,6 @@
 # Everyday Workflows
 
-**AGY-Nexus MCP v5.6.0** is built for the moments you step away from your desk—checking progress from your phone, approving scoped remote access in seconds (now with a configurable 30-minute pending window and Five Top-Down Mobile Reply Shapes and headless Launch Card suppression), steering an IDE wave or Background API Run without guesswork, and reviewing pinned visual results or live Git diffs before you commit.
+**AGY-Nexus MCP v5.6.1** is built for the moments you step away from your desk—checking progress from your phone, approving scoped remote access in seconds (now with a configurable 30-minute pending window and Five Top-Down Mobile Reply Shapes and headless Launch Card suppression), steering an IDE wave or Background API Run without guesswork, and reviewing pinned visual results or live Git diffs before you commit.
 
 This chapter walks through the seven everyday developer journeys from start to finish.
 
@@ -26,8 +26,8 @@ Global shared passphrases are retired. Every remote Gemini conversation requests
 
 3. **Approve as Standing Read-Only or with a bounded lifetime (or Deny)**
    Verify that the 4-character code matches what Gemini displayed, adjust the scope if you want tighter access, and approve either a **Standing Read-Only** lease (`Active until revoked`) or a timed **`read_write` / `read_handoff`** lease using the **`2h · 4h · 8h`** timed duration pills, **`1h · 2h · 4h`** idle revisit pills, and the **Also keep Standing Read-Only active after timer expires** option (plus **Approve** or **Deny**). Both tiers can coexist cleanly per project so read check-ins fall back seamlessly without losing access when a timed write window expires.
-   - In **Settings → Security**, you can review both lease tiers, edit active leases inline between **Standing Read-Only** and **`2h · 4h · 8h`** timed windows, and customize **Default Max Lease** (**`2h · 4h · 8h`**) and **Default Idle Revisit** (**`1h · 2h · 4h`**; the backend API also supports `1h–12h` and `15m–4h` when edited via API).
-   - From external networks, Overwatch Studio renders a Passkey-only login screen so lease approvals stay protected behind your device Passkey.
+   - Open the **User Profile overlay** to manage everything in three groups: under **`Account and Access`**, review both lease tiers and edit active leases inline between **Standing Read-Only** and **`2h · 4h · 8h`** timed windows in **`Active Leases`**, register Passkeys in **`Profile and Passkeys`**, or click **`Lock Studio`** in the footer; under **`Settings`**, configure **`Appearance`**, **`Notifications`**, **`Budget and Pricing`**, and **`Security and Timeouts`** (**Default Max Lease** **`2h · 4h · 8h`**, **Default Idle Revisit** **`1h · 2h · 4h`**, and the `30m` default **Pending Approval Window**; the backend API also supports `1h–12h` and `15m–4h` when edited via API); and under **`System and Community`**, check **`Updates and Health`**, **`Newsfeed`**, and **`Support and Glossary`** for updates and community links.
+   - From external networks, Overwatch Studio and `/web/approve` render a Passkey-only login screen so lease approvals stay protected behind your device Passkey. If your Studio session expires before you submit on `/web/approve` (`401`), `/web/approve` triggers an inline **Passkey session-expiry re-prompt** (`Sign in with Passkey`) so you can re-authenticate and continue immediately; if a notification link points to an already resolved or superseded request while a newer request is waiting, `/web/approve` offers an explicit **`Review Active`** fallback button to switch directly to the active request.
 
 4. **Greenfield Cold-Start Lease & Zero-Session Project Mount (`new_project:<slug>`)**
    When starting a brand-new repository from mobile or web, passing `new_project:<slug>` holds a `4`-character match-code approval without touching disk first. Strictly upon approval, the `:8098` host bridge executes `ensure-project` to create the workspace directory and mounts a **Zero-Session Project Mount** (`nxl_` lease) so you can inspect repo files, git diffs, and `docs/WORKFLOWS.md` immediately—while automatically binding the first IDE session once created.
@@ -74,7 +74,7 @@ Read the four lines from top to bottom before clicking **Submit** in Antigravity
 3. **`Quota Pools`** — Reports measured Google and Partner weekly `%` remaining, API budget eligibility, and checkout path so you avoid mid-wave exhaustion. To inspect enabled tool overhead in **Overwatch Studio**, check **MCP Wire Footprint** and expand **Configured IDE MCP Servers** (**`Server | Scope | Tools | Schema KB`**, filtered to Workspace-Only servers when scoped to one workspace).
 4. **`Prompt`** — Gives the copy-ready prompt alongside **Copy Prompt** and **Copy Launch Card** controls in Studio and quick action chips in Gemini.
 
-> **One-time IDE Setup (`Settings → General`):** For unattended pre-scoped waves, set **Queued Messages** to `Queue`, **Permission Preset** to `Turbo` (clearing any per-project overrides under `Settings → Projects`), **Plan Review Policy** to `Always Proceed`, and **Browser Javascript Execution Policy** to `Request Review`.
+> **One-time Antigravity IDE Setup (`IDE Settings → General`):** For unattended pre-scoped waves, set **Queued Messages** to `Queue`, **Permission Preset** to `Turbo` (clearing any per-project overrides under `IDE Settings → Projects`), **Plan Review Policy** to `Always Proceed`, and **Browser Javascript Execution Policy** to `Request Review`.
 
 ---
 
@@ -100,7 +100,7 @@ When delegating work from Gemini (`send_handoff_and_resume`) or dispatching a bo
 
 ## 5. Unified Scope Cockpit: `Billing Metrics`, `Handoffs`, `Relays` & Compact `< 4 KB` Inbox
 
-AGY-Nexus v5.6.0 delivers an **Analytics-First Symmetric 6-Tab Cockpit**: switch between **`Home`** (`All Projects`) and any repository via the searchable **`Projects`** modal, then navigate **`Analytics`**, **`Billing Metrics`**, **`Handoffs`**, **`Relays`**, **`Docs & Captures`**, and **`Git`** (**`Analytics · Billing · Handoffs · Relays · Docs · Git`** on phones) with zero tabs hidden when scoping—complete with Row 2's Calendar & Time Span selector across both **`Analytics`** and **`Billing Metrics`**, clickable **`Client & Project Cost Breakdown`** drill-downs into scoped **`Session & Wave Cost Ledger`** exports (**`Copy Client Summary`**), header-scoped **`Session ID`** filtering, and **`Project Scratchpad`** uploads:
+AGY-Nexus v5.6.1 delivers an **Analytics-First Symmetric 6-Tab Cockpit**: switch between **`Home`** (`All Projects`) and any repository via the searchable **`Projects`** modal, then navigate **`Analytics`**, **`Billing Metrics`**, **`Handoffs`**, **`Relays`**, **`Docs & Captures`**, and **`Git`** (**`Analytics · Billing · Handoffs · Relays · Docs · Git`** on phones) with zero tabs hidden when scoping—complete with Row 2's Calendar & Time Span selector across both **`Analytics`** (featuring **`Workload Over Time`**, **`Efficiency Map`**, and circular **`i`** plot info popovers on every chart card) and **`Billing Metrics`** (featuring unified **`Daily Cost`** across `Models` and `Projects`, **`Client & Project Cost Breakdown`**, and scoped **`Session & Wave Cost Ledger`** exports via **`Copy Client Summary`**), header-scoped **`Session ID`** filtering, and **`Project Scratchpad`** uploads. See [Guide to Overwatch Plot Types](STUDIO_TOUR.md#guide-to-overwatch-plot-types) for how to read each chart card.
 
 1. **Compact `< 4 KB` Handoff Inbox in the IDE (`praxis_handoff_inbox` → `praxis_claim_handoff`)**
    - At session startup, `praxis_handoff_inbox` returns **header-only summaries** (`id`, `wave_label`, `status`, `title`, and `workflow_ids`) kept strictly under `4 KB` instead of dumping multi-kilobyte specifications up front.
@@ -150,7 +150,7 @@ When a sprint lands cleanly, closing out takes two quick steps:
 2. **Revoke only the active chat's lease (`lock_bridge`)**
    In Gemini, ask to lock the bridge or tap **Revoke Chat Lease**. Calling `lock_bridge(lease_token=...)` revokes **only that conversation's** `nxl_` lease—leaving any other concurrent Gemini chats untouched.
 3. **Full stop in Overwatch Studio**
-   To revoke every active chat and browser session at once, open **Overwatch Studio → Settings → Security** and click **Lock All Leases** (or revoke individual **Active Leases** cards one by one).
+   To revoke every active chat and browser session at once, open the **User Profile overlay → `Account and Access → Active Leases`** and click **Lock All Leases** (or revoke individual **Active Leases** cards one by one, and click **Lock Studio** in the overlay footer to lock the Studio session).
 
 ---
 
@@ -158,10 +158,10 @@ When a sprint lands cleanly, closing out takes two quick steps:
 
 | Situation | First Action |
 | :--- | :--- |
-| New remote Gemini conversation | Request an `nxl_` lease and match the 4-character code in Overwatch Studio. |
+| New remote Gemini conversation | Request an `nxl_` lease and match the 4-character code in Overwatch Studio or `/web/approve`. |
 | Checking progress on the move | Ask Gemini for the session tree, `last_seen_step` / `git_tree_hash` delta slice, or a symbol answer. |
 | Starting a new IDE wave | Read `Use in IDE` + the 4-line Data-Only Launch Card (`Session & Branch`, `Model & Mode`, `Quota Pools`, `Prompt`); switch `New Worktree` to `develop` if parallel. |
-| Checking client spend or break-even | Open **`Billing Metrics`** (`Home` for **`Client & Project Cost Breakdown`** and **`Subscription Break-Even & Tier Comparison`**, or scoped for **`Session & Wave Cost Ledger`** + **`Copy Client Summary`**). |
+| Checking workload, efficiency, or spend | Open **`Analytics`** (**`Workload Over Time`**, **`Efficiency Map`**) or **`Billing Metrics`** (**`Daily Cost`**, **`Client & Project Cost Breakdown`**, **`Subscription Break-Even & Tier Comparison`**, or scoped **`Session & Wave Cost Ledger`** + **`Copy Client Summary`**), tap any chart's circular **`i`** info popover, or see [Guide to Overwatch Plot Types](STUDIO_TOUR.md#guide-to-overwatch-plot-types). |
 | Bounded fix without IDE burn | Trigger a **Background API Run** (`manage_background_run(action='api_run')` or `execution_target='background_api_run'`). |
 | Coordinating across repositories | Open **`Home` → `Relays`** or **`Handoffs`**, filter **`@gemini Requests`**, check **`[STALE SYMBOL]`**, or click **`Copy Technical Note`**. |
 | Reviewing UI verification passes | Open `gallery_url` or **`Docs & Captures`** (optionally scoped by header **`Session ID`**), tap to drop `#1, #2, #3` pins, batch-upload or use **`Project Scratchpad`** uploads, or stitch **2 / 4 / 8** sheets. |
@@ -170,5 +170,6 @@ When a sprint lands cleanly, closing out takes two quick steps:
 ### Quick Recoveries
 
 - **Lease prompt timed out (`25s`):** Ask Gemini to request the lease again while Overwatch Studio is open, then confirm the new 4-character match code.
+- **`/web/approve` session expired (`401`) or superseded notification link:** Re-authenticate right inside `/web/approve`'s inline **Passkey session-expiry re-prompt** (`Sign in with Passkey`) to continue the approval; if a push link opened an already resolved or superseded request while a newer request is waiting, tap **`Review Active`** to jump to the active pending code.
 - **Cross-project handoff blocked:** Start the remote launch or Background API Run from a Gemini chat leased to that target repository, or stage a local `STAGED` ticket (`allow_chained_publish=False`) instead.
 - **Worktree created on `main` by mistake:** Switch the branch to `develop` before committing, or prune the unused worktree and create a fresh one from `develop`.
