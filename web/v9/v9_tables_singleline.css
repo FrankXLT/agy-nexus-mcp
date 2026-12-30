@@ -7,6 +7,9 @@
     overflow-x: auto; overflow-y: hidden; max-inline-size: 100%;
     padding-block-start: 0; border-block-start: 0; -webkit-overflow-scrolling: touch;
   }
+  @media (min-width: 680px) {
+    .v9-table-scroll { overflow-x: auto; overflow-y: visible; }
+  }
   .v9-secondary-pair > .va-card,
   #v9BillingCard,
   #v9BillingBody {
@@ -118,7 +121,7 @@
   :is(td.v9-col-share-caliper, td.v9-bar-cell, td[data-col="share"]) .v9-spk-val { inline-size: auto; min-inline-size: 2.5rem; justify-content: flex-start; padding-inline-start: 0.15rem; }
   .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="projects"], [data-v9-table="sessions"]) :is(th, td).num:where(:not(.v9-col-actions-sticky)) { min-width: 4.25rem; text-align: end; }
   .v9-table:is([data-v9-table="subagents"], [data-v9-table="projects"]) :is(th, td).num:where(:not(.v9-col-actions-sticky)) { width: 1%; min-width: 4rem; }
-  .v9-table[data-v9-table="models"] :is(th, td):is([data-col="calls"], :has(> [data-sort-key="calls"])) { inline-size: 8.5rem; min-inline-size: 8.5rem; }
+  .v9-table[data-v9-table="models"] :is(th, td):is([data-col="calls"], :has(> [data-sort-key="calls"])) { inline-size: 5.5rem; min-inline-size: 5.5rem; }
   .v9-table[data-v9-table="models"] :is(th, td):is([data-col="tokens"], [data-col="steps"], :has(> [data-sort-key="tokens"]), :has(> [data-sort-key="steps"])) { inline-size: 6.5rem; min-inline-size: 6.5rem; }
   .v9-table[data-v9-table="subagents"] :is(th, td).v9-col-secondary:not(.num) { min-width: 8.25rem; }
   .v9-table[data-v9-table="subagents"] :is(th:has(> [data-sort-key="steps_per_run"]), [data-col="steps_per_run"]) { min-width: 5.25rem; }
@@ -127,6 +130,7 @@
   .v9-table[data-v9-table="sessions"] :is(th:has(> [data-sort-key="status"]), td.v9-col-secondary:not(.num), th:last-child, td:last-child) { min-width: 5.5rem; }
 
   /* Rightmost Numeric Cell Buffer Before Sticky Right Actions Column & Scroll Edges */
+  .v9-speed-table[data-v9-table="speed_projects"] { border-collapse: separate; border-spacing: 0; }
   .v9-table[data-v9-table] :is(th, td):has(+ .v9-col-actions-sticky),
   :is(.v9-table, table)[data-v9-table="projects"] :is(th, td):is([data-col="cost"], :nth-last-child(2):not(:first-child)) {
     min-inline-size: 5rem;
@@ -223,6 +227,12 @@
     font-family: var(--font-mono); font-size: var(--ts-xs); font-weight: 600; line-height: 1.15;
     font-variant-numeric: tabular-nums; white-space: nowrap;
   }
+  :is(th, td).v9-col-errors,
+  .v9-table[data-v9-table] :is(th, td):is(.v9-col-errors, [data-col="errors"], :has(> [data-sort-key="errors"])) {
+    min-width: 5.25rem; min-inline-size: 5.25rem; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .v9-col-errors .v9-inline-err-pill { margin-inline-start: 0; }
+  .v9-muted-zero { color: var(--text-tertiary, var(--text-secondary)); opacity: 0.65; }
   .v9-deprecated-summary-row td { color: var(--v9-sunset-muted, var(--text-muted)); }
   .v9-deprecated-toggle-btn {
     display: inline-flex; align-items: center; gap: 0.35rem; background: none; border: 0;
@@ -327,7 +337,8 @@
     .v9-stage table.v9-table[data-v9-table="sessions"] :is(th:last-child, td:last-child) { min-width: 4.75rem; min-inline-size: 4.75rem; }
     .v9-stage .v9-table:is([data-v9-table="models"], [data-v9-table="subagents"], [data-v9-table="projects"]) :is(th, td).num:where(:not(.v9-col-actions-sticky)) { min-width: 3.7rem; }
     .v9-stage .v9-table:is([data-v9-table="subagents"], [data-v9-table="projects"]) :is(th, td).num:where(:not(.v9-col-actions-sticky)) { width: 1%; min-width: 3.6rem; }
-    .v9-stage .v9-table[data-v9-table="models"] :is(th, td):is([data-col="calls"], :has(> [data-sort-key="calls"])) { inline-size: 8.25rem; min-inline-size: 8.25rem; }
+    .v9-stage .v9-table[data-v9-table="models"] :is(th, td):is([data-col="calls"], :has(> [data-sort-key="calls"])) { inline-size: 5.5rem; min-inline-size: 5.5rem; }
+    .v9-stage .v9-table[data-v9-table="models"] :is(th, td):is([data-col="errors"], .v9-col-errors, :has(> [data-sort-key="errors"])) { inline-size: 5.25rem; min-inline-size: 5.25rem; }
     .v9-stage .v9-table[data-v9-table="models"] :is(th, td):is([data-col="tokens"], [data-col="steps"], :has(> [data-sort-key="tokens"]), :has(> [data-sort-key="steps"])) { inline-size: 5.75rem; min-inline-size: 5.75rem; }
     .v9-stage .v9-table[data-v9-table="subagents"] :is(th, td).v9-col-secondary:not(.num) { min-width: 7.5rem; }
     .v9-stage .v9-table[data-v9-table="subagents"] :is(th:has(> [data-sort-key="steps_per_run"]), [data-col="steps_per_run"]) { min-width: 5.2rem; }
@@ -425,9 +436,11 @@
     .v9-stage .v9-table:is([data-v9-table="subagents"], [data-v9-table="projects"]) :is(th, td).num:where(:not(.v9-col-actions-sticky)) { width: 1%; min-width: 4rem; }
     .v9-stage table.v9-table[data-v9-table="models"] { inline-size: 35rem; min-inline-size: 35rem; }
     .v9-stage table.v9-table[data-v9-table="models"] :is(th, td):first-child { width: 132px; inline-size: 132px; min-width: 132px; min-inline-size: 132px; max-inline-size: 132px; }
-    .v9-stage table.v9-table[data-v9-table="models"] :is(th, td):is([data-col="calls"], :has(> [data-sort-key="calls"])) { inline-size: 122px; min-inline-size: 122px; }
+    .v9-stage table.v9-table[data-v9-table="models"] :is(th, td):is([data-col="calls"], :has(> [data-sort-key="calls"])) { inline-size: 5rem; min-inline-size: 5rem; }
+    .v9-stage table.v9-table[data-v9-table="models"] :is(th, td):is([data-col="errors"], .v9-col-errors, :has(> [data-sort-key="errors"])) { inline-size: 5.25rem; min-inline-size: 5.25rem; }
     .v9-stage table.v9-table[data-v9-table="models"] :is(th, td):is([data-col="tokens"], [data-col="steps"], :has(> [data-sort-key="tokens"]), :has(> [data-sort-key="steps"])) { inline-size: 5rem; min-inline-size: 5rem; }
-    .v9-stage .v9-table[data-v9-table="models"] .v9-inline-err-pill { margin-inline-start: 0.18rem; padding: 1px 5px; }
+    .v9-stage .v9-table:is([data-v9-table="models"], [data-v9-table="projects"], [data-v9-table="sessions"]) .v9-inline-err-pill { margin-inline-start: 0.18rem; padding: 1px 5px; }
+    .v9-stage .v9-table .v9-col-errors .v9-inline-err-pill { margin-inline-start: 0; }
     .v9-stage .v9-table[data-v9-table] :is(th, td):has(+ .v9-col-actions-sticky),
     .v9-stage .v9-table[data-v9-table="projects"] :is(th, td):is([data-col="cost"], :nth-last-child(2):not(:first-child)) { min-inline-size: 4.75rem; }
     .v9-stage .v9-table[data-v9-table] :is(th:not(:has(> .v9-th-sort)), td):has(+ .v9-col-actions-sticky),

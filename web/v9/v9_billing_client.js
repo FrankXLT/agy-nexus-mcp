@@ -16,10 +16,7 @@
   const round2 = (n) => Math.round(num(n, 0) * 100) / 100, round1 = (n) => Math.round(num(n, 0) * 10) / 10;
   const rowMkt = (s) => round2(s?.market_value_usd ?? (num(s?.api_retail_value_usd) + num(s?.direct_api_usd)));
   const fmtNum = (n) => (typeof V9.fmtNum === "function" ? V9.fmtNum(n) : Math.round(num(n, 0)).toLocaleString());
-  const fmtTok = (v) => {
-    if (typeof V9.fmtTok === "function") return V9.fmtTok(v);
-    const n = num(v, 0), a = Math.abs(n); return a === 0 ? "0" : (a >= 1e9 ? `${(n / 1e9).toFixed(2).replace(/\.00$/, "")}B` : (a >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M` : (a >= 1e3 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, "")}K` : String(Math.round(n)))));
-  };
+  const fmtTok = (v) => { if (typeof V9.fmtTok === "function") return V9.fmtTok(v); const n = num(v, 0), a = Math.abs(n); return a === 0 ? "0" : (a >= 1e9 ? `${(n / 1e9).toFixed(2).replace(/\.00$/, "")}B` : (a >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M` : (a >= 1e3 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, "")}K` : String(Math.round(n))))); };
   const fmtUsd2 = (v) => `$${round2(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, fmtPct = (v) => round1(v).toFixed(1);
   const fmtSignedUsd2 = (v) => { const n = round2(v); return Math.abs(n) < 0.005 ? fmtUsd2(0) : `${n >= 0 ? "+" : "-"}${fmtUsd2(Math.abs(n))}`; };
   const fmtBudgetCap = (v) => (typeof V9.fmtBudgetUsd === "function" ? V9.fmtBudgetUsd(v) : (Math.round(num(v) * 100) % 100 === 0 ? `$${Math.round(num(v))}` : fmtUsd2(v)));
@@ -138,7 +135,7 @@
     const lines = [
       `# Client Billing Summary -- ${pb.project_name || pb.project_id || "Project"}`, `Window: ${span} (${p.label || "Active"})`, "",
       `- **Market Value**: ${fmtUsd2(pb.market_value_usd ?? pb.api_retail_value_usd)} (${fmtTok(pb.tokens ?? ((pb.session_cost_ledger || []).reduce((a, r) => a + num(r.tokens), 0)))} tokens)`,
-      `- **Allocated Cost**: ${fmtUsd2(pb.true_allocated_cost_usd)} (${num(pb.pool_share_pct).toFixed(1)}% share)`,
+      `- **Allocated Cost**: ${fmtUsd2(pb.true_allocated_cost_usd)} (${num(pb.pool_share_pct).toFixed(1)}% plan share)`,
       "", "## Top Sessions Ledger", "| Updated | Session | Wave | Steps | Tokens | Direct API $ | Market Value $ |", "| --- | --- | --- | ---: | ---: | ---: | ---: |",
     ];
     (pb.session_cost_ledger || []).slice(0, 15).forEach((s) => lines.push(`| ${s.relative_age || (s.updated_at ? String(s.updated_at).slice(0, 10) : "\u2014")} | ${s.title || s.short_id} (${s.short_id || ""}) | ${s.wave_label || "MAIN"} | ${fmtNum(s.steps)} | ${fmtTok(s.tokens)} | ${fmtUsd2(s.direct_api_usd)} | ${fmtUsd2(rowMkt(s))} |`));
@@ -172,8 +169,27 @@
     return { bm: null, retailUsd, marketValueUsd: retailUsd, planUsd, creditsUsd, apiUsd, actualSpend, netSav, savPct: retailUsd > 0 ? Math.round((netSav / retailUsd) * 100) : 0, badgeOk: actualSpend > 0 ? netSav >= 0 : retailUsd > 0 };
   }
 
+  const isGovUncfg = (g) => g?.configured === false || /^(not\s*configured|unconfigured)$/i.test(String(g?.state || "").trim());
+
+  function isZeroRollingMonthlyCapFallback(gab, w5, w7) {
+    if (isGovUncfg(gab) || !(gab?.spend_cap_reached || /cap.?reached/i.test(String(gab?.state || "")))) return false;
+    const l = gab?.spend_cap_latch && typeof gab.spend_cap_latch === "object" ? gab.spend_cap_latch : null;
+    const sc = String(l?.scope || "").trim().toLowerCase();
+    if (sc && sc !== "monthly") return false;
+    const rst = String(l?.reset_time || "").trim(), rstMs = rst ? Date.parse(rst) : NaN;
+    if (Number.isFinite(rstMs) && rstMs <= Date.now()) return false;
+    if (!(sc === "monthly" || /monthly/i.test(`${l?.reason || ""} ${gab?.cap_reset_label || ""} ${gab?.spend_cap_reason || ""}`) || (Number.isFinite(rstMs) && rstMs > Date.now()))) return false;
+    const g5 = gab?.windows?.["5h"]?.spent_usd, g7 = gab?.windows?.["7d"]?.spent_usd;
+    if ((g5 != null && (!Number.isFinite(Number(g5)) || Number(g5) < 0)) || (g7 != null && (!Number.isFinite(Number(g7)) || Number(g7) < 0))) return false;
+    const r5 = w5?.spent ?? g5, r7 = w7?.spent ?? g7;
+    const n5 = r5 == null ? 0 : (typeof r5 === "boolean" || r5 === "" ? NaN : Number(r5)), n7 = r7 == null ? 0 : (typeof r7 === "boolean" || r7 === "" ? NaN : Number(r7));
+    if (!Number.isFinite(n5) || !Number.isFinite(n7) || n5 < 0 || n7 < 0) return false;
+    const s5 = round2(n5), s7 = round2(n7);
+    return Number.isFinite(s5) && s5 === 0 && Number.isFinite(s7) && s7 === 0;
+  }
+
   function readGovWindow(gab, winKey, bundle) {
-    const capReached = Boolean(gab?.spend_cap_reached || /cap.?reached/i.test(String(gab?.state || "")));
+    const capReached = !isGovUncfg(gab) && Boolean(gab?.spend_cap_reached || /cap.?reached/i.test(String(gab?.state || "")));
     if (typeof V9.ApiBudget?.readWindowMetrics === "function") {
       const m = V9.ApiBudget.readWindowMetrics(gab, winKey, bundle);
       return capReached && m && typeof m === "object" ? { ...m, headroomOk: false, state: "fault" } : m;
@@ -186,18 +202,19 @@
   }
 
   function resolveGovPill(gab, w5, w7) {
-    const raw = String(gab?.state || "").trim(), up = raw.toUpperCase(), uncfg = gab?.configured === false || up === "NOT CONFIGURED" || up === "UNCONFIGURED";
-    const capReached = Boolean(gab?.spend_cap_reached || /cap.?reached/i.test(raw));
+    if (isGovUncfg(gab)) return { state: "idle", label: "Unconfigured", configured: false };
+    const raw = String(gab?.state || "").trim(), up = raw.toUpperCase(), capReached = Boolean(gab?.spend_cap_reached || /cap.?reached/i.test(raw));
+    const zeroMon = typeof V9.ApiBudget?.isZeroRollingMonthlyCap === "function" ? V9.ApiBudget.isZeroRollingMonthlyCap(gab, w5, w7) : isZeroRollingMonthlyCapFallback(gab, w5, w7);
     if (typeof V9.ApiBudget?.resolveBudgetPill === "function") {
-      const p = V9.ApiBudget.resolveBudgetPill(gab, w5, w7);
-      if (capReached || /cap.?reached/i.test(String(p?.label || ""))) return { state: "crit", label: "0% Cap Reached", configured: !uncfg };
-      const lbl = uncfg || /not\s*config|unconfig/i.test(String(p?.label || "")) ? "Unconfigured" : String(p?.label || "OK");
-      return { state: uncfg ? "idle" : (p?.state || "nominal"), label: lbl, configured: !uncfg };
+      const p = V9.ApiBudget.resolveBudgetPill(gab, w5, w7), lbl0 = String(p?.label || ""), mon = zeroMon || /monthly\s*cap/i.test(lbl0);
+      if (mon || capReached || /cap.?reached/i.test(lbl0)) return { state: "crit", label: mon ? "Monthly Cap" : "0% Cap Reached", configured: true };
+      const isUncfgLbl = /not\s*config|unconfig/i.test(lbl0);
+      return { state: isUncfgLbl ? "idle" : (p?.state || "nominal"), label: isUncfgLbl ? "Unconfigured" : (lbl0 || "OK"), configured: !isUncfgLbl };
     }
-    if (capReached) return { state: "crit", label: "0% Cap Reached", configured: !uncfg };
-    if (up === "OVER" || up === "BLOCKED" || up === "BUDGET_LOW" || (!uncfg && (w5.over > 0 || w7.over > 0 || w5.state === "fault" || w7.state === "fault"))) return { state: "crit", label: up === "BLOCKED" ? "BLOCKED" : "OVER", configured: !uncfg };
-    if (up === "WARN" || up === "CAUTION" || up === "LOW HEADROOM" || (!uncfg && (!w5.headroomOk || !w7.headroomOk))) return { state: "warn", label: up === "WARN" || up === "CAUTION" ? up : "LOW HEADROOM", configured: !uncfg };
-    return uncfg ? { state: "idle", label: "Unconfigured", configured: false } : { state: "nominal", label: raw || "OK", configured: true };
+    if (zeroMon || capReached) return { state: "crit", label: zeroMon ? "Monthly Cap" : "0% Cap Reached", configured: true };
+    if (up === "OVER" || up === "BLOCKED" || up === "BUDGET_LOW" || w5.over > 0 || w7.over > 0 || w5.state === "fault" || w7.state === "fault") return { state: "crit", label: up === "BLOCKED" ? "BLOCKED" : "OVER", configured: true };
+    if (up === "WARN" || up === "CAUTION" || up === "LOW HEADROOM" || !w5.headroomOk || !w7.headroomOk) return { state: "warn", label: up === "WARN" || up === "CAUTION" ? up : "LOW HEADROOM", configured: true };
+    return { state: "nominal", label: raw || "OK", configured: true };
   }
 
   function renderApiGovCard(bundle, m, spanTagArg, pb) {
@@ -206,9 +223,11 @@
     const raw7dSpent = gab.windows?.["7d"]?.spent_usd, hasMetered = m.apiUsd > 0 || bundle?.home_billing?.summary?.direct_api_usd != null || bundle?.billing_comparison?.api_metered_usd != null;
     const apiSpend = round2(pb ? pb.direct_api_usd : (hasMetered ? m.apiUsd : (raw7dSpent != null ? w7.spent : 0)));
     const capStr = (w) => (w.limit > 0 ? `${fmtUsd2(w.spent)}/${fmtBudgetCap(w.limit)}` : fmtUsd2(w.spent));
-    const subTxt = pill.configured || w5.limit > 0 || w7.limit > 0 ? `5h ${capStr(w5)} \u00b7 7d ${capStr(w7)}` : "No budget caps configured";
-    const pillHtml = `<span class="v9-kpi-head-pill v9-bill-kpi-pill" data-mult-ok="${pill.configured && pill.state === "nominal" ? "true" : "false"}" data-gov-state="${esc(pill.state)}">${esc(pill.label)}</span>`;
-    return `<div class="va-kpi-gauge-card v9-kpi-card v9-bill-kpi-card" data-billing-kpi="api_gov" data-state="${esc(pill.state)}"><div class="va-kpi-gauge-head v9-bill-kpi-head"><span class="va-kpi-gauge-label v9-bill-kpi-label">${esc(`${spanTag} ${pb ? "Project Metered API" : "Metered API"}`)}</span>${pillHtml}</div><div class="va-kpi-gauge-val v9-bill-kpi-val v9-mono-num">${esc(fmtUsd2(apiSpend))}</div><div class="va-kpi-gauge-stats v9-kpi-foot v9-bill-kpi-sub"><span>${esc(subTxt)}</span></div></div>`;
+    const capOn = Boolean(pill.configured && (gab?.spend_cap_reached || /cap.?reached/i.test(String(gab?.state || "")))), mtdVal = num(gab?.pst_month_spend_usd ?? gab?.spend_cap_latch?.pst_month_spend_usd, null), rstRaw = String(gab?.spend_cap_latch?.reset_time || gab?.reset_time || "").trim(), rstMs = rstRaw ? Date.parse(rstRaw) : NaN;
+    let rstDay = ""; if (Number.isFinite(rstMs)) { try { rstDay = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric" }).format(new Date(rstMs)); } catch (_e) {} }
+    const capMeta = capOn && (mtdVal != null || rstRaw || gab?.cap_reset_label) ? `${String(gab?.cap_reset_label || "").trim() || (rstDay ? `Monthly Cap \u00b7 resets ${rstDay}` : "Monthly Cap")}${mtdVal != null ? ` (${fmtUsd2(mtdVal)} MTD)` : ""}` : "";
+    const baseSub = pill.configured || w5.limit > 0 || w7.limit > 0 ? `5h ${capStr(w5)} \u00b7 7d ${capStr(w7)}` : "No budget caps configured", subTxt = capMeta ? `${capMeta} \u00b7 ${baseSub}` : baseSub;
+    return `<div class="va-kpi-gauge-card v9-kpi-card v9-bill-kpi-card" data-billing-kpi="api_gov" data-state="${esc(pill.state)}"><div class="va-kpi-gauge-head v9-bill-kpi-head"><span class="va-kpi-gauge-label v9-bill-kpi-label">${esc(`${spanTag} ${pb ? "Project Metered API" : "Metered API"}`)}</span><span class="v9-kpi-head-pill v9-bill-kpi-pill" data-mult-ok="${pill.configured && pill.state === "nominal" ? "true" : "false"}" data-gov-state="${esc(pill.state)}">${esc(pill.label)}</span></div><div class="va-kpi-gauge-val v9-bill-kpi-val v9-mono-num">${esc(fmtUsd2(apiSpend))}</div><div class="va-kpi-gauge-stats v9-kpi-foot v9-bill-kpi-sub"><span>${esc(subTxt)}</span></div></div>`;
   }
 
   function renderHomeKpis(bundle, bmArg) {
@@ -228,14 +247,9 @@
       const inTok = r.input_tokens != null ? Math.max(0, num(r.input_tokens)) : Math.max(0, num(r.uncached_input_tokens) + num(r.cached_input_tokens));
       return { inputTokens: inTok, outputTokens: r.output_tokens != null ? Math.max(0, num(r.output_tokens)) : Math.max(0, num(r.tokens) - inTok) };
     }
-    const tot = Math.max(0, num(r?.tokens ?? r?.window_tokens));
-    if (tot <= 0) return { inputTokens: 0, outputTokens: 0 };
+    const tot = Math.max(0, num(r?.tokens ?? r?.window_tokens)); if (tot <= 0) return { inputTokens: 0, outputTokens: 0 };
     const cached = Math.max(0, num(r?.cached_tokens)), hit = num(r?.cache_hit_pct);
-    if (cached > 0 && hit > 0 && hit <= 100) {
-      const inTok = Math.min(tot, Math.max(cached, Math.round(cached / (hit / 100))));
-      return { inputTokens: inTok, outputTokens: Math.max(0, tot - inTok) };
-    }
-    const inTok = Math.round(tot * 0.85);
+    const inTok = cached > 0 && hit > 0 && hit <= 100 ? Math.min(tot, Math.max(cached, Math.round(cached / (hit / 100)))) : Math.round(tot * 0.85);
     return { inputTokens: inTok, outputTokens: Math.max(0, tot - inTok) };
   }
 
@@ -335,7 +349,7 @@
       return CB.renderCaliperShareBar({ sharePct: share, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7, live5h: cal.live5, live7d: cal.live7, singleColor: true, accentColor: col, color: col, scaleMax: den, spanTag, bundle });
     }
     const fill = Math.min(100, Math.max(0, (share / den) * 100));
-    return `<span class="v9-inline-share"><span class="va-inline-bar" role="img" aria-label="${share.toFixed(1)}% cost share"><span class="va-inline-bar-fill" style="inline-size:${fill.toFixed(1)}%;background:${esc(col)}"></span></span><span class="v9-inline-pct">${share.toFixed(1)}%</span></span>`;
+    return `<span class="v9-inline-share"><span class="va-inline-bar" role="img" aria-label="${share.toFixed(1)}% market share"><span class="va-inline-bar-fill" style="inline-size:${fill.toFixed(1)}%;background:${esc(col)}"></span></span><span class="v9-inline-pct">${share.toFixed(1)}%</span></span>`;
   }
 
   function renderProjectRowHtml(r, bundle, isLive, spanTag, scaleMax, extraCls = "") {
@@ -376,10 +390,10 @@
       if (projectsExpanded) otherData.subRows.forEach((r) => parts.push(renderProjectRowHtml(r, bundle, isLive, spanTag, scaleMax, "v9-proj-other-child")));
     }
     const body = parts.length ? parts.join("") : `<tr><td colspan="6" class="v9-cell-sub">No project billing activity in this window.</td></tr>`;
-    const head = `<tr>${sortTh("billing_projects", "project", "Project", { type: "text" })}${sortTh("billing_projects", "pct", "Cost Share", { cls: "v9-col-share-caliper" })}${sortTh("billing_projects", "input", "Input", { cls: "num" })}${sortTh("billing_projects", "output", "Output", { cls: "num" })}${sortTh("billing_projects", "cost", "Cost", { cls: "num" })}${sortTh("billing_projects", "retail", "Market Value", { cls: "num" })}</tr>`;
+    const head = `<tr>${sortTh("billing_projects", "project", "Project", { type: "text" })}${sortTh("billing_projects", "pct", "Market Share", { cls: "v9-col-share-caliper" })}${sortTh("billing_projects", "input", "Input", { cls: "num" })}${sortTh("billing_projects", "output", "Output", { cls: "num" })}${sortTh("billing_projects", "cost", "API Cost", { cls: "num" })}${sortTh("billing_projects", "retail", "Market Value", { cls: "num" })}</tr>`;
     const legend = V9.UiShared?.renderTableFooterLegend ? V9.UiShared.renderTableFooterLegend("billing_projects") : "";
-    const unattr = num(bundle?.home_billing?.unattributed_market_value_usd ?? bundle?.home_billing?.unattributed_api_usd ?? bundle?.home_billing?.summary?.unattributed_api_usd);
-    const foot = unattr > 0 ? `<div class="v9-bill-foot-note">Includes ${esc(fmtUsd2(unattr))} workstation-level API spend not tied to a single repo.</div>` : "";
+    const hb = bundle?.home_billing, unattrMkt = num(hb?.unattributed_market_value_usd), unattrApi = num(hb?.unattributed_api_usd ?? hb?.summary?.unattributed_api_usd);
+    const foot = unattrMkt > 0 || unattrApi > 0 ? `<div class="v9-bill-foot-note">${unattrMkt > 0 && unattrApi > 0 ? `Includes ${esc(fmtUsd2(unattrMkt))} workstation-level Market Value (${esc(fmtUsd2(unattrApi))} metered API) not tied to a single repo.` : unattrMkt > 0 ? `Includes ${esc(fmtUsd2(unattrMkt))} workstation-level Market Value not tied to a single repo.` : `Includes ${esc(fmtUsd2(unattrApi))} workstation-level metered API spend not tied to a single repo.`}</div>` : "";
     return `<article id="v9HomeProjectsCard" class="va-card v9-card v9-bill-card" aria-labelledby="v9BillProjectsTitle"><div class="v9-card-head"><h2 id="v9BillProjectsTitle" class="v9-card-title">Client &amp; Project Cost Breakdown</h2><span class="v9-card-sub">Click any project to inspect client billing</span></div><div id="v9ProjectCostOverTimeChart" class="v9-echarts-host v9-echarts-host-daily" aria-label="Project cost over time"></div><div class="v9-bill-table-scroll" role="region" tabindex="0" aria-label="Client and project cost breakdown"><table class="v9-table booktabs v9-bill-table" data-v9-table="billing_projects"><thead>${head}</thead><tbody>${body}</tbody></table></div>${legend}${foot}</article>`;
   }
 
@@ -443,22 +457,15 @@
       const row = t?.closest?.("tr[data-bill-pid]");
       if (row) selectProject(row.getAttribute("data-bill-pid"));
     });
-    host.addEventListener("keydown", (ev) => {
-      if (ev.key !== "Enter" && ev.key !== " ") return;
-      const row = ev.target?.closest?.("tr[data-bill-pid]"); if (row) { ev.preventDefault(); selectProject(row.getAttribute("data-bill-pid")); }
-    });
+    host.addEventListener("keydown", (ev) => { if (ev.key !== "Enter" && ev.key !== " ") return; const row = ev.target?.closest?.("tr[data-bill-pid]"); if (row) { ev.preventDefault(); selectProject(row.getAttribute("data-bill-pid")); } });
   }
 
   const DAILY_POOL_CARD_HTML = '<article id="v9BillingDailyPoolCard" class="va-card v9-card v9-bill-card" data-dynamic-pool-card="1" aria-labelledby="v9DailyPoolTitle"><div class="v9-card-head"><div class="v9-analytics-bar-grp"><h2 id="v9DailyPoolTitle" class="v9-card-title">Daily Cost by Model</h2><span id="v9DailyPoolSub" class="v9-card-sub"></span></div></div><div id="v9DailyPoolCostChart" class="v9-echarts-host v9-echarts-host-daily" data-dynamic-pool-chart="1" aria-label="Daily cost chart"></div><div id="v9DailyModelTableWrap" class="v9-daily-model-table-wrap"></div></article>';
-
-  function resolveExternalPoolTarget(host) {
-    return ["v9BillingDailyPoolCard", "v9DailyPoolHost", "v9DailyPoolCostChart"].map(getEl).find((el) => el && el.getAttribute?.("data-dynamic-pool-card") !== "1" && el.getAttribute?.("data-dynamic-pool-chart") !== "1" && (!host || (el !== host && !host.contains?.(el)))) || null;
-  }
+  const resolveExternalPoolTarget = (host) => ["v9BillingDailyPoolCard", "v9DailyPoolHost", "v9DailyPoolCostChart"].map(getEl).find((el) => el && el.getAttribute?.("data-dynamic-pool-card") !== "1" && el.getAttribute?.("data-dynamic-pool-chart") !== "1" && (!host || (el !== host && !host.contains?.(el)))) || null;
 
   function render(bundle, actions) {
     if (!bundle || typeof bundle !== "object") return;
-    lastBundle = bundle;
-    if (actions !== undefined) lastActions = actions;
+    lastBundle = bundle; if (actions !== undefined) lastActions = actions;
     const isScoped = Boolean(bundle.project_scope), secPair = getEl("v9BillingSecondaryPair"), kpiGrid = getEl("v9BillingKpiGrid"), host = getEl("v9ClientBillingHost");
     if (secPair) { secPair.hidden = isScoped; secPair.classList?.toggle?.("hidden", isScoped); }
     if (kpiGrid?.classList) { kpiGrid.classList.remove("is-two-up"); kpiGrid.classList.add("va-kpi-gauge-grid", "v9-kpi-four-up"); }
@@ -481,17 +488,11 @@
   }
 
   if (typeof root.addEventListener === "function" && (!V9._v9BillingClientListenersBound || V9._v9BillingClientWin !== root)) {
-    V9._v9BillingClientListenersBound = true;
-    V9._v9BillingClientWin = root;
+    V9._v9BillingClientListenersBound = true; V9._v9BillingClientWin = root;
     const onBillingChange = () => { const b = lastBundle || V9.state?.bundle; if (b && (getEl("v9BillingKpiGrid") || getEl("v9ClientBillingHost"))) render(b, lastActions); };
     ["v9-billing-overrides-changed", "v9-billing-changed", "v9-usd-style-changed", "v9-settings-changed", "v9-display-prefs-changed", "v9-budget-changed", "v9-theme-changed", "v9-palette-changed"].forEach((ev) => root.addEventListener(ev, onBillingChange));
     let densityPending = false;
-    const onDensity = () => {
-      const raf = typeof root.requestAnimationFrame === "function" ? root.requestAnimationFrame.bind(root) : (typeof requestAnimationFrame === "function" ? requestAnimationFrame : null);
-      if (!raf) { resizeCharts(); return; }
-      if (!densityPending) { densityPending = true; try { raf(() => { densityPending = false; try { resizeCharts(); } catch (_e) {} }); } catch (_e) { densityPending = false; } }
-    };
-    root.addEventListener("v9-density-changed", onDensity);
+    root.addEventListener("v9-density-changed", () => { const raf = typeof root.requestAnimationFrame === "function" ? root.requestAnimationFrame.bind(root) : (typeof requestAnimationFrame === "function" ? requestAnimationFrame : null); if (!raf) { resizeCharts(); return; } if (!densityPending) { densityPending = true; try { raf(() => { densityPending = false; try { resizeCharts(); } catch (_e) {} }); } catch (_e) { densityPending = false; } } });
   }
 
   V9.BillingClient = { render, bindHostEvents, buildScopedFallback, formatClientSummaryMarkdown, resizeCharts, dispose };

@@ -368,14 +368,14 @@ console.log(JSON.stringify({ d2Static, d4Static, countsAfterInit, countsAfterD3,
     for key in ("m", "s", "p", "pool", "proj"):
         for x in out["d2Static"][key]:
             assert x["w"] == 1 and x["c"].lower() == seam and x["rad"] == [1, 1, 0, 0]
-            assert isinstance(x["maxW"], (int, float)) and x["maxW"] > 0 and x["catGapUndef"] is True and x["gap"] is None
-        assert out["d4Static"][key] == [{"w": 0, "c": "transparent", "rad": 0, "maxW": None, "catGap": "0%", "gap": "0%", "catGapUndef": False}]
+            assert isinstance(x["maxW"], (int, float)) and x["maxW"] > 0 and x["catGap"] == "22%" and x["catGapUndef"] is False and x["gap"] is None
+        assert out["d4Static"][key] == [{"w": 0, "c": "transparent", "rad": 0, "maxW": None, "catGap": "12%", "gap": "0%", "catGapUndef": False}]
     for cid in ("v9ModelChart", "v9SubagentChart", "v9ProjectChart", "v9DailyPoolCostChart", "v9ProjectCostOverTimeChart"):
         assert out["countsAfterD3"][cid] > out["countsAfterInit"][cid] and out["countsAfterD2"][cid] > out["countsAfterD3"][cid]
-        assert out["d3Live"][cid] == [{"w": 0, "c": "transparent", "rad": 0, "maxW": None, "catGap": "0%", "gap": "0%", "catGapUndef": False}]
+        assert out["d3Live"][cid] == [{"w": 0, "c": "transparent", "rad": 0, "maxW": None, "catGap": "12%", "gap": "0%", "catGapUndef": False}]
         for x in out["d2Live"][cid]:
             assert x["w"] == 1 and x["c"].lower() == seam and x["rad"] == [1, 1, 0, 0]
-            assert isinstance(x["maxW"], (int, float)) and x["maxW"] > 0 and x["catGapUndef"] is True and x["gap"] is None
+            assert isinstance(x["maxW"], (int, float)) and x["maxW"] > 0 and x["catGap"] == "22%" and x["catGapUndef"] is False and x["gap"] is None
 
 
 def test_v550_clamp_popover_to_viewport() -> None:
@@ -446,7 +446,7 @@ def test_v550_roadmap_6x_docs_and_hygiene_budgets() -> None:
     roadmap = (REPO_ROOT / "docs" / "ROADMAP.md").read_text(encoding="utf-8")
     shipped_idx, planned_idx = roadmap.index("## [Shipped]"), roadmap.index("## [Planned]")
     shipped_sec, planned_sec = roadmap[shipped_idx:planned_idx], roadmap[planned_idx:]
-    assert "### NEXUS-5.6.1" in shipped_sec and "### NEXUS-5.6.0" in shipped_sec and "### NEXUS-5.6.1" not in planned_sec and "### NEXUS-5.6.0" not in planned_sec
+    assert "### NEXUS-5.6.2" in shipped_sec and "### NEXUS-5.6.1" in shipped_sec and "### NEXUS-5.6.0" in shipped_sec and "### NEXUS-5.6.2" not in planned_sec and "### NEXUS-5.6.1" not in planned_sec and "### NEXUS-5.6.0" not in planned_sec
     assert "### NEXUS-5.5.3" in shipped_sec and "### NEXUS-5.5.3" not in planned_sec
     assert "### NEXUS-5.5.2" in shipped_sec
     for heading in ("### NEXUS-6.0.0", "### NEXUS-6.1.0", "### NEXUS-6.2.0"):

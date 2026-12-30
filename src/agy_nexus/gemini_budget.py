@@ -149,35 +149,36 @@ def _write_atomic_600(path: Path, data: dict[str, Any]) -> None:
 
 
 @contextlib.contextmanager
-def _locked_ledger(
-    bg_dir: str | Path | None = None, *, path: Path | None = None, now: float | None = None,
-) -> Iterator[tuple[dict[str, Any], Path]]:
-    """Exclusive flock around read-modify-write; caller mutates the dict, which is persisted on exit."""
-    if path is not None:
-        p = Path(path).expanduser()
-    elif bg_dir is not None:
-        raw_p = Path(bg_dir).expanduser()
-        p = raw_p if raw_p.suffix == ".json" else (raw_p / LEDGER_NAME)
-    else:
-        p = _ledger_path()
-    p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    lock_path = p.with_suffix(".lock")
-    if p.is_symlink() or lock_path.is_symlink():
-        raise OSError(errno.ELOOP, f"Refusing to access symlinked budget store file: {p.name}")
+def _acquire_lock_file(lock_path: Path) -> Iterator[None]:
     fd = os.open(str(lock_path), os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
     with os.fdopen(fd, "a+", encoding="utf-8") as lock_fh:
         with contextlib.suppress(OSError):
             os.chmod(lock_path, 0o600)
         flock(lock_fh.fileno(), LOCK_EX)
         try:
-            if p.is_symlink():
-                raise OSError(errno.ELOOP, f"Refusing to access symlinked budget store file: {p.name}")
-            ledger = _read_unlocked(p)
-            _prune_ledger_records(ledger, float(now) if now is not None else time.time())
-            yield ledger, p
-            _write_atomic_600(p, ledger)
+            yield
         finally:
             flock(lock_fh.fileno(), LOCK_UN)
+
+
+@contextlib.contextmanager
+def _locked_ledger(
+    bg_dir: str | Path | None = None, *, path: Path | None = None, now: float | None = None,
+) -> Iterator[tuple[dict[str, Any], Path]]:
+    """Exclusive flock around read-modify-write; caller mutates the dict, which is persisted on exit."""
+    raw_p = Path(path if path is not None else bg_dir).expanduser() if (path is not None or bg_dir is not None) else _ledger_path()
+    p = raw_p if (path is not None or bg_dir is None or raw_p.suffix == ".json") else (raw_p / LEDGER_NAME)
+    p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    lock_path = p.with_suffix(".lock")
+    if p.is_symlink() or lock_path.is_symlink():
+        raise OSError(errno.ELOOP, f"Refusing to access symlinked budget store file: {p.name}")
+    with _acquire_lock_file(lock_path):
+        if p.is_symlink():
+            raise OSError(errno.ELOOP, f"Refusing to access symlinked budget store file: {p.name}")
+        ledger = _read_unlocked(p)
+        _prune_ledger_records(ledger, float(now) if now is not None else time.time())
+        yield ledger, p
+        _write_atomic_600(p, ledger)
 
 
 def _load_google_pool(quota_info: dict[str, Any] | None, *, bg_dir: Path, now: float) -> dict[str, Any]:
@@ -185,14 +186,12 @@ def _load_google_pool(quota_info: dict[str, Any] | None, *, bg_dir: Path, now: f
     source: dict[str, Any] = {}
     if quota_info is None:
         snap_path = bg_dir / "live_quota_snapshot.json"
-        try:
+        with contextlib.suppress(Exception):
             if snap_path.is_file() and not snap_path.is_symlink():
                 from agy_nexus.ls_quota_probe import read_quota_snapshot
                 snap = read_quota_snapshot(bg_dir, now_epoch=now)
                 if isinstance(snap, dict) and snap.get("state") == "LIVE" and snap.get("is_fresh"):
                     source = snap
-        except Exception:
-            source = {}
     elif isinstance(quota_info, dict):
         lq = quota_info.get("live_quota")
         if quota_info.get("is_fresh") is False or (
@@ -319,11 +318,7 @@ def get_ledger_entries_and_limits(*, bg_dir: str | Path | None = None, now_ts: f
         ledger = _read_pruned_ledger(p, now=now_ts)
     except OSError:
         ledger = _empty_ledger()
-    return {
-        "entries": [dict(e) for e in sorted(ledger["entries"], key=_entry_ts)],
-        "holds": [dict(h) for h in ledger["holds"]],
-        "limits_micros": dict(ledger["limits_micros"]),
-    }
+    return {"entries": [dict(e) for e in sorted(ledger["entries"], key=_entry_ts)], "holds": [dict(h) for h in ledger["holds"]], "limits_micros": dict(ledger["limits_micros"])}
 
 
 def record_spend_cap_latch(
@@ -335,14 +330,9 @@ def record_spend_cap_latch(
     eff_now = float(now_ts) if now_ts is not None else time.time()
     clean_reason = gsl.redact_error_detail(reason, api_key=api_key)
     with _locked_ledger(bg_dir=eff_bg, now=eff_now) as (ledger, _p):
-        latch = gsl.set_spend_cap_latch(
-            ledger, eff_now, detail=clean_reason, source=source, model_key=model_key, kind=kind, code=code, api_key=api_key,
-        )
+        latch = gsl.set_spend_cap_latch(ledger, eff_now, detail=clean_reason, source=source, model_key=model_key, kind=kind, code=code, api_key=api_key)
     from agy_nexus.error_telemetry import record_error_event
-    record_error_event(
-        source or "gemini_api_budget", "auth_budget_offline", model_key=model_key,
-        detail=latch.get("reason") or "SPEND_CAP_REACHED", status_code=str(code or "429"), bg_dir=eff_bg, ts=eff_now,
-    )
+    record_error_event(source or "gemini_api_budget", "auth_budget_offline", model_key=model_key, detail=latch.get("reason") or "SPEND_CAP_REACHED", status_code=str(code or "429"), bg_dir=eff_bg, ts=eff_now)
     return latch
 
 
@@ -353,45 +343,59 @@ def handle_api_http_error(
     """Inspect an API HTTP error; latch the monthly spend cap when HTTP 429 indicates spend exhaustion."""
     code, detail = gsl.extract_http_error_detail(exc, api_key=api_key)
     if gsl.is_spend_cap_429(code, detail):
-        record_spend_cap_latch(
-            reason=detail, model_key=model_key, kind=kind, source=source,
-            code=code or 429, bg_dir=bg_dir, now_ts=now_ts, api_key=api_key,
-        )
+        record_spend_cap_latch(reason=detail, model_key=model_key, kind=kind, source=source, code=code or 429, bg_dir=bg_dir, now_ts=now_ts, api_key=api_key)
         return code, detail, True
     return code, detail, False
 
 
-def get_budget_status(
-    now_ts: float | None = None, *, quota_info: dict[str, Any] | None = None, bg_dir: str | Path | None = None,
-) -> dict[str, Any]:
+def get_budget_status(now_ts: float | None = None, *, quota_info: dict[str, Any] | None = None, bg_dir: str | Path | None = None, persist_expired: bool = True) -> dict[str, Any]:
     """Return a read-only Gemini API Budget snapshot (never raises; `Not Configured` without GEMINI_API_KEY)."""
     configured = is_configured()
     now = float(now_ts) if now_ts is not None else time.time()
     eff_bg = Path(bg_dir).expanduser() if bg_dir is not None else _ledger_path().parent
     clocks = _resolve_google_clocks(quota_info, bg_dir=eff_bg, now=now)
+    ledger_file = eff_bg / LEDGER_NAME
+    lock_file = ledger_file.with_suffix(".lock")
     try:
-        ledger = _read_pruned_ledger(eff_bg / LEDGER_NAME, now=now)
+        ledger = _read_unlocked(ledger_file)
+        had_latch = ledger.get("spend_cap_latch") is not None
+        _prune_ledger_records(ledger, now)
     except OSError:
-        ledger = _empty_ledger()
-    windows = _summarize(ledger, now, clocks=clocks)
+        had_latch, ledger = False, _empty_ledger()
     latch = gsl.active_spend_cap_latch(ledger, now)
+    if persist_expired and had_latch and latch is None and ledger_file.is_file() and not ledger_file.is_symlink() and not lock_file.is_symlink():
+        with contextlib.suppress(OSError), _acquire_lock_file(lock_file):
+            if ledger_file.is_file() and not ledger_file.is_symlink() and not lock_file.is_symlink():
+                locked = _read_unlocked(ledger_file)
+                raw_had = locked.get("spend_cap_latch") is not None
+                _prune_ledger_records(locked, now)
+                latch, ledger = gsl.active_spend_cap_latch(locked, now), locked
+                if raw_had and latch is None:
+                    _write_atomic_600(ledger_file, locked)
+    windows = _summarize(ledger, now, clocks=clocks)
     latched = bool(configured and latch is not None)
     if latched:
         for w in windows.values():
             w.update({"headroom_ok": False, "cap_reached": True, "headroom_pct": 0.0})
     all_ok = all(w["headroom_ok"] for w in windows.values())
     out: dict[str, Any] = {
-        "ok": True,
-        "label": "Gemini API Budget",
+        "ok": True, "label": "Gemini API Budget", "configured": configured,
         "state": "Not Configured" if not configured else ("Cap Reached" if latched else ("OK" if all_ok else "LOW HEADROOM")),
-        "configured": configured,
-        "min_headroom_usd": MIN_HEADROOM_MICROS / MICROS,
-        "spend_cap_reached": latched,
-        "api_budget_ok": bool(configured and not latched and all_ok),
-        "windows": windows,
+        "min_headroom_usd": MIN_HEADROOM_MICROS / MICROS, "spend_cap_reached": latched,
+        "api_budget_ok": bool(configured and not latched and all_ok), "windows": windows,
     }
     if latched and latch is not None:
         out["spend_cap_latch"] = latch
+        raw_rst, raw_mtd = latch.get("reset_epoch"), latch.get("pst_month_spend_usd")
+        rst_ok = isinstance(raw_rst, (int, float)) and not isinstance(raw_rst, bool) and math.isfinite(float(raw_rst))
+        rst_ep = ep if (ep := _parse_utc_epoch(latch.get("reset_time"))) is not None else (float(raw_rst) if rst_ok else None)
+        rst_dt: datetime | None = None
+        if rst_ep is not None:
+            with contextlib.suppress(ValueError, OverflowError, OSError):
+                rst_dt = datetime.fromtimestamp(rst_ep, tz=gsl.PST)
+        out["cap_reset_label"] = f"Monthly Cap \u00b7 resets {rst_dt.strftime('%b')} {rst_dt.day}" if rst_dt else "Monthly Cap"
+        mtd_ok = isinstance(raw_mtd, (int, float)) and not isinstance(raw_mtd, bool) and math.isfinite(float(raw_mtd))
+        out["pst_month_spend_usd"] = round(float(raw_mtd) if mtd_ok else (gsl.compute_pst_month_spend_micros(ledger, now) / MICROS), 4)
     return out
 
 
@@ -450,11 +454,7 @@ def acquire_start_gate(quota_info: dict[str, Any] | None = None, *, bg_dir: str 
                 return {"ok": True, "status": "CLEARED", "hold_id": hold_id}
     from agy_nexus.error_telemetry import record_error_event
     if latch is not None:
-        record_error_event(
-            "gemini_api_budget", "auth_budget_offline",
-            detail=f"SPEND_CAP_REACHED: {latch.get('reason') or 'monthly spend cap reached'}",
-            status_code="SPEND_CAP_REACHED", bg_dir=eff_bg,
-        )
+        record_error_event("gemini_api_budget", "auth_budget_offline", detail=f"SPEND_CAP_REACHED: {latch.get('reason') or 'monthly spend cap reached'}", status_code="SPEND_CAP_REACHED", bg_dir=eff_bg)
         return {
             "ok": False, "status": "BUDGET_LOW", "reason": "SPEND_CAP_REACHED",
             "budget_state": "Cap Reached", "spend_cap_reached": True,

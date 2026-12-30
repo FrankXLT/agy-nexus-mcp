@@ -19,13 +19,28 @@
     "30d": "30d", "last 30d": "30d", "90d": "90d", "last 90d": "90d", "52w": "52w",
     "1d": "Today", today: "Today",
   });
+  const SPAN_LETTER_MAP = Object.freeze({
+    ytd: "Y", "52w": "Y", year: "Y", "1y": "Y", "last year": "Y", last_year: "Y",
+    qtd: "Q", "90d": "Q", quarter: "Q", "1q": "Q", "last 90d": "Q", last_90d: "Q",
+    mtd: "M", "30d": "M", month: "M", "1mo": "M", "last month": "M", last_month: "M", current_month: "M",
+    "last 30d": "M", last_30d: "M",
+    wtd: "W", "7d": "W", week: "W", "1w": "W", "last 7d": "W", last_7d: "W",
+    today: "D", "1d": "D", day: "D",
+  });
   const TOK_KEYS = ["median_tokens", "tokens_per_run", "tokens", "tk", "tok"];
+  const COST_KEYS = ["median_cost_usd", "avg_cost_usd", "cost_usd", "cost_per_run", "cu", "cost"];
   const TREND_METRIC_KEYS = Object.freeze({
     sps: ["sec_per_step", "sps", "median_sps"],
     dur_min: ["median_dur_min", "dur_min", "dm", "median_min"],
     steps: ["avg_steps", "steps", "st", "steps_per_run"],
     tokens: TOK_KEYS,
     tokens_per_run: TOK_KEYS,
+    cu: COST_KEYS,
+    cost: COST_KEYS,
+    cost_usd: COST_KEYS,
+    median_cost_usd: COST_KEYS,
+    avg_cost_usd: ["avg_cost_usd", "median_cost_usd", "cost_usd", "cost_per_run", "cu", "cost"],
+    cost_per_run: COST_KEYS,
     clean: ["clean_pct", "clean", "fp", "first_pass_clean_pct"],
     cache: ["cache_pct", "cache", "ch", "cache_hit_pct", "cache_hit_rate_pct"],
     survival: ["survival_pct", "survival", "sv", "survival_7d_pct"],
@@ -124,8 +139,14 @@
     return svgEl("circle", a);
   }
 
-  function applyEffortRingStyle(cAttrs, tier, isDep) {
+  function applyEffortRingStyle(cAttrs, tier, isDep, isSpanCenter = false) {
     const t = String(tier || "").trim().toUpperCase();
+    if (isSpanCenter || t === "Y" || t === "Q" || t === "W" || t === "D" || t === "S" || t === "SPAN") {
+      cAttrs["stroke-width"] = "1.9";
+      if (isDep) cAttrs["stroke-dasharray"] = "2 2";
+      else delete cAttrs["stroke-dasharray"];
+      return cAttrs;
+    }
     cAttrs["stroke-width"] = t === "H" ? "2.4" : (t === "L" ? "1.45" : "1.6");
     if (isDep || t === "L") cAttrs["stroke-dasharray"] = "2 2";
     return cAttrs;
@@ -147,6 +168,21 @@
     return { week: "WTD", month: "MTD", quarter: "QTD", year: "YTD" }[tf] || (String(p.short_label || p.label || "").trim() || "Span");
   }
 
+  function resolveSpanLetter(bundle) {
+    const mapSpan = (k) => (k && Object.prototype.hasOwnProperty.call(SPAN_LETTER_MAP, k) ? SPAN_LETTER_MAP[k] : "");
+    if (typeof bundle === "string") {
+      return mapSpan(bundle.trim().toLowerCase()) || "S";
+    }
+    const p = (bundle && typeof bundle === "object" ? (bundle.period || bundle) : null) || V9.state?.period || V9.state || {};
+    const cands = [p.preset, p.kind, p.label, p.short_label, p.timeframe];
+    for (let i = 0; i < cands.length; i += 1) {
+      const hit = mapSpan(String(cands[i] == null ? "" : cands[i]).trim().toLowerCase());
+      if (hit) return hit;
+    }
+    const tag = resolveSpanTag(bundle);
+    return mapSpan(tag.toLowerCase()) || "S";
+  }
+
   function readTrendMetric(obj, axisKey) {
     if (!obj || typeof obj !== "object") return null;
     const keys = TREND_METRIC_KEYS[axisKey] || [axisKey];
@@ -164,13 +200,15 @@
   function buildTrendStops(soloItem, xKey, yKey, bundle) {
     if (!soloItem || typeof soloItem !== "object") return [];
     const hz = soloItem.horizons && typeof soloItem.horizons === "object" ? soloItem.horizons : {};
-    const spanTag = resolveSpanTag(bundle);
+    const spanLetter = resolveSpanLetter(bundle);
     const defs = [
-      { key: "span", label: spanTag, raw: hz.span || soloItem, requirePosRuns: false },
+      { key: "span", label: spanLetter, raw: hz.span || soloItem, requirePosRuns: false },
       { key: "7d", label: "7d", raw: hz["7d"], requirePosRuns: true },
       { key: "5h", label: "5h", raw: hz["5h"], requirePosRuns: true },
     ];
-    const SL = getSL(), isLogX = Boolean(SL?.isLogTokKey?.(xKey));
+    const SL = getSL();
+    const isLogX = Boolean(SL?.isLogTokKey?.(xKey) || SL?.isLogUsdKey?.(xKey));
+    const isLogY = Boolean(SL?.isLogSpsKey?.(yKey) || SL?.isLogUsdKey?.(yKey));
     const valid = [];
     defs.forEach((d) => {
       if (!d.raw || typeof d.raw !== "object") return;
@@ -178,20 +216,27 @@
       if (d.requirePosRuns && (runs == null || runs <= 0)) return;
       if (!d.requirePosRuns && runs != null && runs <= 0) return;
       const x = readTrendMetric(d.raw, xKey), y = readTrendMetric(d.raw, yKey);
-      if (x == null || y == null || (isLogX && x <= 0)) return;
+      if (x == null || y == null || (isLogX && x <= 0) || (isLogY && y <= 0)) return;
       valid.push({ key: d.key, label: d.label, x, y, runs, raw: d.raw, mergedKeys: [d.key] });
     });
     const out = [];
     valid.forEach((s) => {
       const prev = out[out.length - 1];
       const sameRuns = prev && prev.runs != null && s.runs != null && Math.round(prev.runs) === Math.round(s.runs);
-      const xNear = prev && (isLogX ? Math.abs(Math.log10(s.x) - Math.log10(prev.x)) <= 0.03 : Math.abs(s.x - prev.x) <= 0.15);
-      const near = prev && xNear && Math.abs(s.y - prev.y) <= 0.15;
+      const xNear = prev && (isLogX ? Math.abs(Math.log10(s.x) - Math.log10(prev.x)) <= 0.01 : Math.abs(s.x - prev.x) <= 0.1);
+      const yNear = prev && (isLogY ? Math.abs(Math.log10(s.y) - Math.log10(prev.y)) <= 0.01 : Math.abs(s.y - prev.y) <= 0.15);
+      const near = prev && xNear && yNear;
       if (sameRuns && near && (prev.key === "span" || s.key === "5h")) {
         prev.mergedKeys.push(s.key);
         if (H_RANK[s.key] >= H_RANK[prev.key]) {
           prev.key = s.key;
-          prev.label = prev.mergedKeys.includes("span") && s.key === "7d" && spanTag === "7d" ? spanTag : s.label;
+          if (s.key === "7d" && prev.mergedKeys.includes("span")) {
+            prev.label = spanLetter === "W" ? "W" : spanLetter + "\u00b77d";
+          } else if (s.key === "5h") {
+            prev.label = prev.mergedKeys.includes("span") ? (spanLetter === "W" ? "W\u00b75h" : spanLetter + "\u00b75h") : "5h";
+          } else {
+            prev.label = s.label;
+          }
           prev.x = s.x; prev.y = s.y; prev.raw = s.raw;
         }
         return;
@@ -208,17 +253,24 @@
       const d = Math.hypot(allPts[i].px - pt.px, allPts[i].py - pt.py);
       if (d < minDist) minDist = d;
     }
-    if (minDist >= 22 && pt.label.length <= 3) return { x: pt.px, y: pt.py, anchor: "middle", inside: true };
-    const off = r + 8;
+    if ((pt.label.length <= 2 && minDist >= 22) || (pt.label.length > 2 && r >= 12 && minDist >= 26)) {
+      return { x: pt.px, y: pt.py, anchor: "middle", inside: true };
+    }
+    const off = r + 8.5;
+    const halfW = pt.label.length * 3.2;
+    const minX = bounds.x0 + 2, maxX = bounds.x1 - 2;
+    const minY = bounds.y0 + 6, maxY = bounds.y1 - 6;
     const cands = [
       { x: pt.px, y: pt.py - off, anchor: "middle" },
       { x: pt.px + off, y: pt.py, anchor: "start" },
       { x: pt.px, y: pt.py + off + 2, anchor: "middle" },
       { x: pt.px - off, y: pt.py, anchor: "end" },
     ];
-    let best = cands[0], bestScore = -1;
+    let best = null, bestScore = -1;
     cands.forEach((c) => {
-      if (c.x < bounds.x0 + 6 || c.x > bounds.x1 - 6 || c.y < bounds.y0 + 6 || c.y > bounds.y1 - 6) return;
+      const left = c.anchor === "start" ? c.x : (c.anchor === "end" ? c.x - halfW * 2 : c.x - halfW);
+      const right = c.anchor === "start" ? c.x + halfW * 2 : (c.anchor === "end" ? c.x : c.x + halfW);
+      if (left < minX || right > maxX || c.y < minY || c.y > maxY) return;
       let score = Infinity;
       for (let i = 0; i < allPts.length; i += 1) {
         if (allPts[i] === pt) continue;
@@ -226,6 +278,14 @@
       }
       if (score > bestScore) { bestScore = score; best = c; }
     });
+    if (!best) {
+      const loX = minX + halfW, hiX = maxX - halfW;
+      best = {
+        x: loX <= hiX ? Math.max(loX, Math.min(hiX, cands[0].x)) : (minX + maxX) / 2,
+        y: Math.max(minY, Math.min(maxY, cands[0].y)),
+        anchor: cands[0].anchor,
+      };
+    }
     return Object.assign(best, { inside: false });
   }
 
@@ -252,19 +312,23 @@
     const col = ctx.col || "var(--accent-primary)", ek = ctx.ek || "", isDep = Boolean(ctx.isDep);
     const title = String(ctx.label || soloItem.label || soloItem.name || ek || "Cohort");
     const grp = svgEl("g", { class: "v9-speed-trend-grp", "data-solo-trend": "1" });
+    const minX = Math.min(ctx.x0, ctx.x1), maxX = Math.max(ctx.x0, ctx.x1);
+    const minY = Math.min(ctx.y0, ctx.y1), maxY = Math.max(ctx.y0, ctx.y1);
     const pts = stops.map((s) => {
-      const px = ctx.sx(s.x), rawY = ctx.sy(s.y);
-      if (px === null || !Number.isFinite(px) || rawY === null || !Number.isFinite(rawY)) return null;
-      const py = Math.max(ctx.y0, Math.min(ctx.y1, rawY));
-      const r = s.key === "5h" ? 9 : 8.5;
-      return Object.assign({}, s, { px, py, r, clamped: rawY > ctx.y1 ? "low" : (rawY < ctx.y0 ? "high" : "") });
+      const rawX = ctx.sx(s.x), rawY = ctx.sy(s.y);
+      if (rawX == null || !Number.isFinite(rawX) || rawY == null || !Number.isFinite(rawY)) return null;
+      const px = Math.max(minX, Math.min(maxX, rawX));
+      const py = Math.max(minY, Math.min(maxY, rawY));
+      const r = s.label.length > 2 ? 12 : (s.key === "5h" ? 9.5 : 9);
+      const clamped = rawY > maxY ? "low" : (rawY < minY ? "high" : (rawX < minX ? "low" : (rawX > maxX ? "high" : "")));
+      return Object.assign({}, s, { px, py, r, clamped });
     }).filter(Boolean);
     if (!pts.length) return false;
     for (let i = 0; i < pts.length - 1; i += 1) drawConnector(svgEl, grp, pts[i], pts[i + 1], col);
     pts.forEach((pt) => {
       const ringAttrs = {
-        cx: pt.px, cy: pt.py, r: String(pt.r), fill: "var(--bg-surface)", "fill-opacity": pt.key === "5h" ? "0.98" : "0.96",
-        stroke: col, "stroke-opacity": pt.key === "span" ? "0.45" : (pt.key === "7d" ? "0.72" : "1"),
+        cx: pt.px, cy: pt.py, r: String(pt.r), fill: "var(--bg-surface)", "fill-opacity": "0.98",
+        stroke: col, "stroke-opacity": pt.key === "span" ? "0.72" : (pt.key === "7d" ? "0.86" : "1"),
         "stroke-width": pt.key === "5h" ? "2.2" : (pt.key === "7d" ? "1.7" : "1.5"),
         class: "v9-speed-trend-ring is-" + pt.key + (isDep ? " is-dep" : ""), "data-speed-horizon": pt.key,
       };
@@ -284,7 +348,7 @@
       txt.textContent = pt.label;
       sg.appendChild(txt);
       const id = "horizon:" + ctx.view + ":" + (ctx.soloKey || ek) + ":" + pt.key;
-      const item = Object.assign({}, soloItem, pt.raw, { _horizon: pt.key, _horizonLabel: pt.label, _mergedKeys: pt.mergedKeys });
+      const item = Object.assign({}, soloItem, pt.raw, { _horizon: pt.key, _horizonLabel: pt.label, _mergedKeys: pt.mergedKeys, _horizonRaw: pt.raw });
       const entry = {
         id, kind: "horizon", title: title + " \u00b7 " + pt.label,
         subline: pt.mergedKeys.length > 1 ? "Horizon trend (" + pt.mergedKeys.join(" + ") + ")" : "Horizon trend (" + pt.label + ")",
@@ -301,6 +365,6 @@
 
   V9.SpeedTrends = {
     PROJ_SWATCH_LIGHT, PROJ_SWATCH_DARK, parseSoloKey, resolveProjectSwatch,
-    renderDifficultyDot, applyEffortRingStyle, resolveSpanTag, buildTrendStops, drawSoloHorizonTrend,
+    renderDifficultyDot, applyEffortRingStyle, resolveSpanTag, resolveSpanLetter, buildTrendStops, drawSoloHorizonTrend,
   };
 })(typeof window !== "undefined" ? window : globalThis);

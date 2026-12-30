@@ -8,7 +8,7 @@ from typing import Any
 
 import anyio
 
-from agy_nexus import __version__, lease_requests, lease_web_routes, passkey_auth, session_leases, stats_swr, web_boot
+from agy_nexus import __version__, fleet_index, lease_requests, lease_web_routes, passkey_auth, session_leases, stats_swr, web_boot
 from agy_nexus.api_digest import handle_digest_api_request
 from agy_nexus.bucket_api import handle_bucket_api_request
 from agy_nexus.budget_web_api import handle_budget_api_request
@@ -23,6 +23,9 @@ from agy_nexus.recovery_auth import is_password_login_allowed, verify_recovery_p
 from agy_nexus.relay_web_api import handle_handoff_detail_request, handle_relay_api_request
 from agy_nexus.session_gallery import build_session_gallery_payload, render_gallery_error_html, render_session_gallery_html, verify_and_resolve_gallery
 from agy_nexus.stats import build_nexus_stats_bundle; _ORIG_BUILD_STATS_BUNDLE = build_nexus_stats_bundle
+try: from agy_nexus.speed_helpers import normalize_scatter_res
+except ImportError:
+    def normalize_scatter_res(raw: Any) -> str: return ""
 from agy_nexus.uploads import handle_session_upload_request, handle_workspace_upload_request
 from agy_nexus.web_auth_routes import authorize_web_request, handle_recovery_auth_verify, handle_web_auth_or_lease_request, reject_if_cookie_csrf, reject_unapproved_password_header
 from agy_nexus.web_boot import build_boot_summary_payload, build_error_drops_payload, build_static_asset_response, handle_quota_bins_request, handle_quota_pacer_request, handle_release_metadata_request, maybe_compress_body
@@ -32,19 +35,19 @@ _DIST_ASSET_RE = re.compile(r"^v9/dist/(?:bundle_manifest\.json|[A-Za-z0-9_.-]+\
 
 PWA_ASSETS: dict[str, bytes] = {
     **{k: _CSS for k in (
-        "gallery_page.css", "v9/v9_layers.css", "v9/v9_palettes.css", "v9/v9_shell.css", "v9/v9_cockpit.css", "v9/v9_profile_drawer.css", "v9/v9_profile_drawer_ext.css", "v9/v9_rail.css", "v9/v9_analytics.css", "v9/v9_workload_unified.css", "v9/v9_period_grid.css",
+        "gallery_page.css", "v9/v9_layers.css", "v9/v9_palettes.css", "v9/v9_shell.css", "v9/v9_cockpit.css", "v9/v9_profile_drawer.css", "v9/v9_profile_drawer_ext.css", "v9/v9_rail.css", "v9/v9_analytics.css", "v9/v9_wire_card.css", "v9/v9_workload_unified.css", "v9/v9_period_grid.css",
         "v9/v9_quota_cards.css", "v9/v9_billing_client.css", "v9/v9_billing_unified.css", "v9/v9_efficiency_card.css", "v9/v9_live_quota.css", "v9/v9_workspace.css", "v9/v9_tables_and_rail.css", "v9/v9_tables_singleline.css", "v9/v9_errors_drawer.css",
-        "v9/v9_catalog_banner.css", "v9/v9_settings.css", "v9/v9_passkeys.css", "v9/v9_workspace_notes.css", "v9/v9_notifications.css", "v9/v9_overlay_shell.css", "v9/v9_git.css", "v9/v9_git_rail.css", "v9/v9_workbench_chrome.css", "v9/v9_corners.css", "v9/v9_speed_card.css", "v9/v9_plot_help.css", "v9/vendor/quiet-ui-tokens.css", "v9/vendor/quiet-evidence-bundle.css",
+        "v9/v9_catalog_banner.css", "v9/v9_settings.css", "v9/v9_passkeys.css", "v9/v9_workspace_notes.css", "v9/v9_notifications.css", "v9/v9_overlay_shell.css", "v9/v9_git.css", "v9/v9_git_rail.css", "v9/v9_workbench_chrome.css", "v9/v9_corners.css", "v9/v9_speed_card.css", "v9/v9_billing_scatter.css", "v9/v9_plot_help.css", "v9/v9_widescreen_plots.css", "v9/vendor/quiet-ui-tokens.css", "v9/vendor/quiet-evidence-bundle.css",
     )},
     **{k: _JS for k in (
         "demo_snapshot.js", "gallery_select.js", "gallery_page.js", "sheet_builder.js", "sw.js", "v9/v9_auth_boot.js", "v9/v9_ui_shared.js", "v9/v9_state.js", "v9/v9_table_sort.js", "v9/v9_spark_bars.js",
-        "v9/v9_caliper_bars.js", "v9/v9_demo_docs.js", "v9/v9_demo_git.js", "v9/v9_demo_quota.js", "v9/v9_demo_speed.js", "v9/v9_demo_recent.js", "v9/v9_demo_adapter.js", "v9/v9_catalog_banner.js", "v9/v9_billing_math.js",
-        "v9/v9_billing.js", "v9/v9_billing_pool_chart.js", "v9/v9_billing_project_chart.js", "v9/v9_billing_client.js", "v9/v9_billing_unified.js", "v9/v9_pacer_math.js", "v9/v9_burndown.js", "v9/v9_quota_caret.js", "v9/v9_charts.js", "v9/v9_heatmap.js",
+        "v9/v9_caliper_bars.js", "v9/v9_demo_docs.js", "v9/v9_demo_loader.js", "v9/v9_demo_git.js", "v9/v9_demo_quota.js", "v9/v9_demo_speed.js", "v9/v9_demo_recent.js", "v9/v9_demo_adapter.js", "v9/v9_catalog_banner.js", "v9/v9_billing_math.js",
+        "v9/v9_billing.js", "v9/v9_billing_pool_chart.js", "v9/v9_billing_project_chart.js", "v9/v9_billing_client.js", "v9/v9_billing_unified.js", "v9/v9_pacer_math.js", "v9/v9_burndown.js", "v9/v9_quota_caret.js", "v9/v9_wire_card.js", "v9/v9_charts.js", "v9/v9_heatmap.js",
         "v9/v9_quota_cards.js", "v9/v9_launch_modal.js", "v9/v9_budget_limits.js", "v9/v9_overlay_helpers.js", "v9/v9_profile_drawer.js", "v9/v9_settings.js", "v9/v9_lease_ui.js", "v9/v9_passkeys.js", "v9/v9_about_modal.js", "v9/v9_errors_drawer.js",
         "v9/v9_errors_card.js", "v9/v9_live_quota.js", "v9/v9_efficiency_card.js", "v9/v9_workload_tables.js", "v9/v9_analytics_state.js", "v9/v9_period_grid.js", "v9/v9_analytics.js", "v9/v9_workload_unified.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js",
         "v9/v9_markdown.js", "v9/v9_workspaces_state.js", "v9/v9_projects_modal.js", "v9/v9_pool_popover.js", "v9/v9_cockpit_nav.js", "v9/v9_upload.js", "v9/v9_workspace.js", "v9/v9_gallery.js", "v9/v9_lightbox_pins.js", "v9/v9_lightbox.js", "v9/v9_handoff_drawer.js", "v9/v9_handoffs_view.js",
         "v9/v9_relay_drawer.js", "v9/v9_workspace_notes.js", "v9/v9_toast.js", "v9/v9_notifications.js", "v9/v9_issue_markup.js", "v9/v9_github_auth.js", "v9/v9_issue_tracker.js", "v9/v9_git_data.js", "v9/v9_git_graph.js", "v9/v9_git_inspector.js",
-        "v9/v9_git_rail.js", "v9/v9_git_view.js", "v9/v9_speed_log.js", "v9/v9_speed_trends.js", "v9/v9_speed_plot.js", "v9/v9_speed_card.js", "v9/v9_project_palette.js", "v9/v9_plot_help.js", "v9/v9_workload_diff.js", "v9/v9_app.js", "v9/vendor/echarts.min.js", "v9/vendor/quiet-evidence-bundle.js", "v9/vendor/echarts-layout-defaults.js", "v9/vendor/echarts-quiet-adapter.js",
+        "v9/v9_git_rail.js", "v9/v9_git_view.js", "v9/v9_subagent_shared.js", "v9/v9_speed_log.js", "v9/v9_speed_trends.js", "v9/v9_speed_runs.js", "v9/v9_speed_plot.js", "v9/v9_speed_actions.js", "v9/v9_speed_card.js", "v9/v9_billing_scatter_plot.js", "v9/v9_billing_scatter.js", "v9/v9_project_palette.js", "v9/v9_plot_trend_svgs.js", "v9/v9_plot_guide_data.js", "v9/v9_plot_guide_modal.js", "v9/v9_plot_help.js", "v9/v9_workload_diff.js", "v9/v9_bucket_rollup.js", "v9/v9_smart_loader.js", "v9/v9_app.js", "v9/vendor/echarts.min.js", "v9/vendor/quiet-evidence-bundle.js", "v9/vendor/echarts-layout-defaults.js", "v9/vendor/echarts-quiet-adapter.js",
     )},
     **{k: _PNG for k in ("icon-192.png", "icon-512.png", "demo_thumb_desktop.png", "demo_thumb_workspace.png", "demo_thumb_foldable.png", "demo_thumb_mobile.png", "demo_thumb_health.png")},
     "v9/index.html": b"text/html; charset=utf-8", "manifest.webmanifest": b"application/manifest+json; charset=utf-8", "icon.svg": b"image/svg+xml", "v9/vendor/THIRD_PARTY_LICENSES.txt": b"text/plain; charset=utf-8",
@@ -140,8 +143,9 @@ def clear_web_stats_cache() -> None:
         _STATS_CACHE_GEN += 1
     stats_swr.clear_swr_cache()
 
-def _build_stats_cache_key(period_val: str, timeframe_val: str, horizon_val: str, offset_val: int, anchor_val: str, project_id_val: str, include_ascii_val: bool, compact_sessions_val: bool) -> tuple[Any, ...]:
-    return stats_swr.build_stats_cache_key(period_val, timeframe_val, horizon_val, offset_val, anchor_val, project_id_val, include_ascii_val, compact_sessions_val, data_dir=Path(AGY_DATA_DIR), brain_dir=Path(AGY_BRAIN_DIR), db_file=Path(AGY_DB_FILE), config_dir=Path(AGY_CONFIG_DIR), bg_dir=Path(AGY_BG_DIR))
+def _build_stats_cache_key(period_val: str, timeframe_val: str, horizon_val: str, offset_val: int, anchor_val: str, project_id_val: str, include_ascii_val: bool, compact_sessions_val: bool, resolution: str = "") -> tuple[Any, ...]:
+    res_n = normalize_scatter_res(resolution) if resolution else ""
+    return stats_swr.build_stats_cache_key(period_val, timeframe_val, horizon_val, offset_val, anchor_val, project_id_val, include_ascii_val, compact_sessions_val, data_dir=Path(AGY_DATA_DIR), brain_dir=Path(AGY_BRAIN_DIR), db_file=Path(AGY_DB_FILE), config_dir=Path(AGY_CONFIG_DIR), bg_dir=Path(AGY_BG_DIR), resolution=res_n)
 
 def _stats_cache_get(cache_key: tuple[Any, ...]) -> bytes | None:
     now_mono = time.monotonic()
@@ -254,22 +258,18 @@ async def _read_bounded_body(receive: Any, max_bytes: int = _AUTH_BODY_MAX_BYTES
             break
     return b"".join(chunks), False
 
-
 async def _handle_auth_verify(headers: list[tuple[bytes, bytes]], method: str, receive: Any, t0: float, send: Any, scope: dict[str, Any] | None = None) -> bool:
     """Delegate POST /web/api/auth/verify (and /web/api/unlock) to shared recovery auth handler."""
     return await handle_recovery_auth_verify(headers, method, receive, t0, send, scope=scope)
-
 
 async def _handle_catalog_api(headers: list[tuple[bytes, bytes]], req_path: str, method: str, raw_qs: str, send: Any, scope: dict[str, Any] | None = None) -> bool:
     """Authenticate and handle /web/api/catalog/{status,accept,reset} Price Book sync endpoints."""
     from agy_nexus.catalog_sync import accept_catalog_override, get_catalog_sync_status, reset_catalog_override
     from agy_nexus.model_pricing import clear_model_catalog_cache
-
     if not _authorized_web_request(headers, scope=scope):
         await _send_json_resp(send, 401, {"ok": False, "error": _AUTH_REQUIRED_MSG}, req_headers=headers, method=method)
         return True
-    if await _reject_mutating_cookie_csrf(send, headers, method, scope):
-        return True
+    if await _reject_mutating_cookie_csrf(send, headers, method, scope): return True
     action = req_path.rsplit("/web/api/catalog/", 1)[-1].strip("/")
     qs_map = urllib.parse.parse_qs(raw_qs, keep_blank_values=True) if raw_qs else {}
     if action == "status" and method in ("GET", "POST"):
@@ -288,7 +288,6 @@ async def _handle_catalog_api(headers: list[tuple[bytes, bytes]], req_path: str,
         return True
     await _send_json_resp(send, 405, {"ok": False, "error": "Unsupported catalog sync action or method."}, req_headers=headers, method=method)
     return True
-
 
 async def _serve_static_or_media(web_dir: Path, req_path: str, method: str, send: Any, req_headers: list[tuple[bytes, bytes]] | None = None, raw_qs: str = "") -> bool:
     """Serve signed /web/media/ files, ETag/gzip-aware PWA static assets, or JSON 404 for unknown non-API paths."""
@@ -324,26 +323,21 @@ async def _serve_static_or_media(web_dir: Path, req_path: str, method: str, send
 def _qs_val(qs_map: dict[str, list[str]], key: str, default: str = "") -> str:
     return (qs_map.get(key, [default])[0] or default).strip()
 
-
-def _get_warm_stats_bundle() -> dict[str, Any] | None:
+def _get_warm_stats_bundle(resolution: str = "") -> dict[str, Any] | None:
     """Return warm stats bundle from stats_swr or _STATS_CACHE for current_month."""
+    res_norm = normalize_scatter_res(resolution) if resolution else ""
     if (swr_bundle := stats_swr.get_cached_default_bundle(Path(AGY_DATA_DIR), Path(AGY_BG_DIR))) is not None:
         return swr_bundle
-    base_k = _build_stats_cache_key("current_month", "", "", 0, "", "", True, False)
-    if (cached_b := _stats_cache_get(base_k)) is None:
-        now_mono = time.monotonic()
+    keys = [_build_stats_cache_key("current_month", "", "", 0, "", "", ia, cs, resolution=res_norm) for ia, cs in ((False, True), (True, False))]
+    cached_b = next((b for k in keys if (b := _stats_cache_get(k)) is not None), None)
+    if cached_b is None:
+        now_mono, base_k = time.monotonic(), keys[0]
         with _STATS_CACHE_LOCK:
-            cached_b = next((
-                pb for k, (ts, pb) in reversed(list(_STATS_CACHE.items()))
-                if (now_mono - ts) < _STATS_CACHE_TTL and len(k) >= 13
-                and k[0] == "current_month" and k[1] in ("", "month") and k[3] == 0 and k[4] == "" and k[5] == ""
-                and k[8] == base_k[8] and k[12] == base_k[12]
-            ), None)
+            cached_b = next((pb for k, (ts, pb) in reversed(list(_STATS_CACHE.items())) if (now_mono - ts) < _STATS_CACHE_TTL and len(k) >= 13 and k[0] == "current_month" and k[1] in ("", "month") and k[3] == 0 and k[4] == "" and k[5] == "" and k[8] == base_k[8] and k[12] == base_k[12] and ((k[15] if len(k) >= 16 else "") == res_norm)), None)
     try:
         obj = json.loads(cached_b.decode("utf-8")) if cached_b is not None else None
         return obj if isinstance(obj, dict) else None
-    except Exception:
-        return None
+    except Exception: return None
 
 async def _handle_web_stats(headers: list[tuple[bytes, bytes]], raw_qs: str, t0: float, send: Any, method: str = "GET", scope: dict[str, Any] | None = None) -> bool:
     """Authenticate and return /web/api/stats JSON bundle via SWR cache, live quota overlay & coalescing."""
@@ -351,31 +345,37 @@ async def _handle_web_stats(headers: list[tuple[bytes, bytes]], raw_qs: str, t0:
         await _send_json_resp(send, 401, {"ok": False, "error": _AUTH_REQUIRED_MSG}, req_headers=headers, method=method)
         print("[agy-nexus] http=GET rpc=web_stats_unauthorized tool=- status=401 bytes=0 ms=1", flush=True)
         return True
-    if await _reject_mutating_cookie_csrf(send, headers, method, scope):
-        return True
+    if await _reject_mutating_cookie_csrf(send, headers, method, scope): return True
     qs_map = urllib.parse.parse_qs(raw_qs, keep_blank_values=True) if raw_qs else {}
     period_val, timeframe_val, horizon_val = _qs_val(qs_map, "period", "current_month"), _qs_val(qs_map, "timeframe"), _qs_val(qs_map, "horizon_mode")
     try: offset_val = int(_qs_val(qs_map, "offset", "0"))
     except ValueError: offset_val = 0
     anchor_val, project_id_val = _qs_val(qs_map, "anchor_date"), _qs_val(qs_map, "project_id")
-    include_ascii_val = _qs_val(qs_map, "include_ascii", "1").lower() not in ("0", "false", "no")
-    compact_sessions_val = _qs_val(qs_map, "compact_sessions", "0").lower() in ("1", "true", "yes")
+    res = normalize_scatter_res(_qs_val(qs_map, "res") or _qs_val(qs_map, "resolution") or _qs_val(qs_map, "slice_hours") or "")
+    stage_val, slice_val, cohort_val = _qs_val(qs_map, "stage", "").lower(), _qs_val(qs_map, "slice", "").lower(), _qs_val(qs_map, "cohort", "models").lower()
+    is_staged = stage_val in ("core", "slice")
+    include_ascii_val = (_qs_val(qs_map, "include_ascii", "0").lower() in ("1", "true", "yes")) if is_staged else (_qs_val(qs_map, "include_ascii", "1").lower() not in ("0", "false", "no"))
+    cmp_raw = _qs_val(qs_map, "compact_sessions", "")
+    compact_sessions_val = (not bool(project_id_val) if cmp_raw == "" else cmp_raw.lower() in ("1", "true", "yes")) if is_staged else (cmp_raw.lower() in ("1", "true", "yes"))
     bypass_cache = _qs_val(qs_map, "refresh", "0").lower() in ("1", "true", "yes") or _qs_val(qs_map, "nocache", "0").lower() in ("1", "true", "yes")
-
-    cache_key = _build_stats_cache_key(period_val, timeframe_val, horizon_val, offset_val, anchor_val, project_id_val, include_ascii_val, compact_sessions_val)
-    cur_build_fn = build_nexus_stats_bundle
-    ok_b = await stats_swr.get_or_serve_stats_bytes(
-        cache_key, build_fn=cur_build_fn,
-        build_kwargs={
-            "data_dir": AGY_DATA_DIR, "brain_dir": AGY_BRAIN_DIR, "db_file": AGY_DB_FILE, "config_dir": AGY_CONFIG_DIR, "bg_dir": AGY_BG_DIR,
-            "period": period_val, "timeframe": timeframe_val, "horizon_mode": horizon_val, "offset": offset_val,
-            "anchor_date": anchor_val, "project_id": project_id_val, "include_ascii": include_ascii_val, "compact_sessions": compact_sessions_val, "allow_stale_sidecars": not bypass_cache,
-        },
-        stats_ttl=_STATS_CACHE_TTL, bypass_cache=bypass_cache, is_unpatched_build_fn=(cur_build_fn is _ORIG_BUILD_STATS_BUNDLE),
-    )
+    cur_build_fn, cache_res = build_nexus_stats_bundle, ("" if is_staged else res)
+    is_unpatched = cur_build_fn is _ORIG_BUILD_STATS_BUNDLE
+    eff_build_fn = fleet_index.get_or_slice_stats_bundle if (is_staged and is_unpatched) else cur_build_fn
+    cache_key = _build_stats_cache_key(period_val, timeframe_val, horizon_val, offset_val, anchor_val, project_id_val, include_ascii_val, compact_sessions_val, resolution=cache_res)
+    build_kw: dict[str, Any] = {
+        "data_dir": AGY_DATA_DIR, "brain_dir": AGY_BRAIN_DIR, "db_file": AGY_DB_FILE, "config_dir": AGY_CONFIG_DIR, "bg_dir": AGY_BG_DIR,
+        "period": period_val, "timeframe": timeframe_val, "horizon_mode": horizon_val, "offset": offset_val,
+        "anchor_date": anchor_val, "project_id": project_id_val, "include_ascii": include_ascii_val, "compact_sessions": compact_sessions_val, "allow_stale_sidecars": not bypass_cache,
+    }
+    bp = inspect.signature(eff_build_fn).parameters
+    if "resolution" in bp or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in bp.values()): build_kw["resolution"] = cache_res
+    if is_staged:
+        ok_b = await stats_swr.get_or_serve_stage_bytes(cache_key, build_fn=eff_build_fn, build_kwargs=build_kw, stage=stage_val, slice_name=slice_val, cohort=cohort_val, requested_res=res, stats_ttl=_STATS_CACHE_TTL, bypass_cache=bypass_cache, is_unpatched_build_fn=(cur_build_fn is _ORIG_BUILD_STATS_BUNDLE))
+    else:
+        ok_b = await stats_swr.get_or_serve_stats_bytes(cache_key, build_fn=eff_build_fn, build_kwargs=build_kw, stats_ttl=_STATS_CACHE_TTL, bypass_cache=bypass_cache, is_unpatched_build_fn=is_unpatched)
     await _send_json_bytes(send, 200, ok_b, req_headers=headers, method=method)
     safe_period = re.sub(r"[^a-z0-9_-]", "", (timeframe_val or period_val).lower())[:24] or "current_month"
-    print(f"[agy-nexus] http={method} rpc=web_stats tool={safe_period} status=200 bytes={len(ok_b)} ms={int((time.time() - t0) * 1000)}", flush=True)
+    print(f"[agy-nexus] http={method} rpc={'web_stats_' + stage_val if is_staged else 'web_stats'} tool={safe_period} status=200 bytes={len(ok_b)} ms={int((time.time() - t0) * 1000)}", flush=True)
     return True
 
 async def _handle_boot_and_quota_apis(headers: list[tuple[bytes, bytes]], receive: Any, send: Any, clean_path: str, method: str, raw_qs: str, t0: float, scope: dict[str, Any] | None = None) -> bool:
@@ -446,39 +446,24 @@ async def handle_web_request(scope: dict[str, Any], receive: Any, send: Any, web
             print(f"[agy-nexus] http={method} rpc=web_ui tool=- status=200 bytes={len(html_bytes)} ms=1", flush=True)
             return True
     if ("/web/api/" in clean_path or "/api/" in clean_path) and not clean_path.endswith(("/web/api/auth/verify", "/web/api/unlock")):
-        if await reject_unapproved_password_header(send, headers, scope, extra_passphrase=_extract_query_pass(raw_qs), method=method):
-            return True
-    if await handle_notifications_or_push_request(clean_path, scope, headers, method, receive, send, raw_qs=raw_qs, check_passphrase_fn=verify_recovery_password):
-        return True
-    if await handle_web_auth_or_lease_request(clean_path, scope, headers, method, receive, t0, send, check_passphrase_fn=verify_recovery_password):
-        return True
-    if clean_path.endswith(("/web/api/auth/verify", "/web/api/unlock")):
-        return await _handle_auth_verify(headers, method, receive, t0, send, scope=scope)
-    if "/web/api/catalog/" in clean_path:
-        return await _handle_catalog_api(headers, clean_path, method, raw_qs, send, scope=scope)
+        if await reject_unapproved_password_header(send, headers, scope, extra_passphrase=_extract_query_pass(raw_qs), method=method): return True
+    if await handle_notifications_or_push_request(clean_path, scope, headers, method, receive, send, raw_qs=raw_qs, check_passphrase_fn=verify_recovery_password): return True
+    if await handle_web_auth_or_lease_request(clean_path, scope, headers, method, receive, t0, send, check_passphrase_fn=verify_recovery_password): return True
+    if clean_path.endswith(("/web/api/auth/verify", "/web/api/unlock")): return await _handle_auth_verify(headers, method, receive, t0, send, scope=scope)
+    if "/web/api/catalog/" in clean_path: return await _handle_catalog_api(headers, clean_path, method, raw_qs, send, scope=scope)
     if "/web/api/github/" in clean_path:
-        gh_path = "/web/api/github/" + clean_path.split("/web/api/github/", 1)[1]
-        if await handle_github_web_request(gh_path, scope, headers, method, receive, send, raw_qs=raw_qs):
-            return True
-    if "/web/api/git/" in clean_path and await handle_git_web_request("/web/api/git/" + clean_path.split("/web/api/git/", 1)[1], scope, headers, method, receive, send, raw_qs=raw_qs):
-        return True
-    if method in ("GET", "HEAD") and ("/web/gallery/" in clean_path or clean_path.endswith("/web/gallery")):
-        return await _handle_gallery_request(req_path, method, send, headers=headers)
-    if method in ("GET", "HEAD", "POST") and clean_path.endswith("/web/api/budget"):
-        return await handle_budget_api_request(headers, method, receive, send, scope=scope)
-    if method in ("GET", "HEAD", "POST") and clean_path.endswith("/web/api/digest"):
-        return await handle_digest_api_request(headers, method, receive, send, scope=scope)
-    if clean_path.endswith("/web/api/handoffs/detail"):
-        return await handle_handoff_detail_request(headers, raw_qs, t0, send, method=method, scope=scope)
+        if await handle_github_web_request("/web/api/github/" + clean_path.split("/web/api/github/", 1)[1], scope, headers, method, receive, send, raw_qs=raw_qs): return True
+    if "/web/api/git/" in clean_path and await handle_git_web_request("/web/api/git/" + clean_path.split("/web/api/git/", 1)[1], scope, headers, method, receive, send, raw_qs=raw_qs): return True
+    if method in ("GET", "HEAD") and ("/web/gallery/" in clean_path or clean_path.endswith("/web/gallery")): return await _handle_gallery_request(req_path, method, send, headers=headers)
+    if method in ("GET", "HEAD", "POST") and clean_path.endswith("/web/api/budget"): return await handle_budget_api_request(headers, method, receive, send, scope=scope)
+    if method in ("GET", "HEAD", "POST") and clean_path.endswith("/web/api/digest"): return await handle_digest_api_request(headers, method, receive, send, scope=scope)
+    if clean_path.endswith("/web/api/handoffs/detail"): return await handle_handoff_detail_request(headers, raw_qs, t0, send, method=method, scope=scope)
     if clean_path.endswith(("/web/api/workspace-notes", "/web/api/workspace-notes/read", "/web/api/workspace-notes/mark-status", "/web/api/relay", "/web/api/relay/read", "/web/api/relay/mark-status")):
         return await handle_relay_api_request(headers, raw_qs, t0, send, method=method, scope=scope, receive=receive, path=clean_path)
-    if await _handle_boot_and_quota_apis(headers, receive, send, clean_path, method, raw_qs, t0, scope=scope):
-        return True
-    if method in ("GET", "POST", "HEAD") and clean_path.endswith("/web/api/stats"):
-        return await _handle_web_stats(headers, raw_qs, t0, send, method=method, scope=scope)
+    if await _handle_boot_and_quota_apis(headers, receive, send, clean_path, method, raw_qs, t0, scope=scope): return True
+    if method in ("GET", "POST", "HEAD") and clean_path.endswith("/web/api/stats"): return await _handle_web_stats(headers, raw_qs, t0, send, method=method, scope=scope)
     if method in ("GET", "HEAD") and "/web/" in req_path and "/web/api/" not in clean_path:
-        if await _serve_static_or_media(web_dir, req_path, method, send, req_headers=headers, raw_qs=raw_qs):
-            return True
+        if await _serve_static_or_media(web_dir, req_path, method, send, req_headers=headers, raw_qs=raw_qs): return True
     if ("/api/workspace/" in req_path or "/api/sessions/" in req_path) and not clean_path.endswith("/upload"):
         await handle_bucket_api_request(scope, receive, send, req_path, method, headers, raw_qs=raw_qs)
         return True

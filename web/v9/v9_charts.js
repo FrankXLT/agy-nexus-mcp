@@ -127,7 +127,7 @@
     let hasHours = false;
     dates.forEach((d) => { const s = String(d || ""); if (/\s\d{2}:00$/.test(s)) hasHours = true; daySet.add(s.slice(0, 10)); });
     if (daySet.size <= 3 && hasHours) return { dates, layers: layersObj || {}, binNote: "1h" };
-    const useWeeks = daySet.size > 92, bucketIdx = new Map(), outDates = [], outLayers = {};
+    const useWeeks = daySet.size > 420, bucketIdx = new Map(), outDates = [], outLayers = {};
     (keys || []).forEach((k) => { outLayers[k] = []; });
     dates.forEach((d, idx) => {
       const dayIso = String(d || "").slice(0, 10), bKey = useWeeks ? isoWeekMonday(dayIso) : dayIso;
@@ -182,14 +182,14 @@
   const resolveProjCol = (p, b, idx, rawList) => (p?.is_rollup ? (V9.ProjectPalette?.grayscaleColor?.() || V9.UiShared?.slateColor?.() || "#64748B") : (V9.ProjectPalette?.resolveProjectColor?.(b, p?.project_id || p, p, rawList) || (typeof V9.UiShared?.resolveProjectColor === "function" ? V9.UiShared.resolveProjectColor(p, b) : (typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(p?.color_slot != null ? p.color_slot : idx) : "#2563EB"))));
 
   function makeStackedBarOption(dates, seriesList, unitLabel, t, widthPx) {
-    const formatted = dates.map((d) => formatShortDateLabel(d, false)), axisFont = readCss("--font-mono", "monospace"), isCost = unitLabel === "USD";
+    const formatted = dates.map((d) => formatShortDateLabel(d, false)), axisFont = readCss("--font-mono", "monospace"), isCost = unitLabel === "USD", w = widthPx > 0 ? widthPx : 900, targetTicks = w < 440 ? 4 : w < 760 ? 6 : w < 1200 ? 9 : 12;
     const fmtVal = (v) => (isCost ? (typeof V9.fmtUsd === "function" ? V9.fmtUsd(v) : `$${Number(v || 0).toFixed(2)}`) : (typeof V9.fmtNum === "function" ? V9.fmtNum(v) : String(Math.round(Number(v || 0)))));
     return {
       animation: false, backgroundColor: "transparent",
       tooltip: { trigger: "axis", renderMode: "richText", axisPointer: { type: "shadow" }, confine: true, backgroundColor: t.elev, borderColor: t.spine, borderWidth: 1, valueFormatter: fmtVal, textStyle: { color: t.text, fontSize: sfs(12), fontFamily: axisFont } },
       legend: { show: false },
       grid: { left: 52, right: 16, top: 32, bottom: 28, containLabel: false },
-      xAxis: { type: "category", data: formatted, axisLine: { lineStyle: { color: t.spine } }, axisTick: { show: false }, axisLabel: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont, hideOverlap: true, interval: widthPx < 440 ? Math.max(1, Math.floor(formatted.length / 4)) : "auto", formatter: shortenDisplayDate } },
+      xAxis: { type: "category", data: formatted, axisLine: { lineStyle: { color: t.spine } }, axisTick: { show: false }, axisLabel: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont, hideOverlap: true, interval: formatted.length > targetTicks * 2 ? Math.max(1, Math.floor(formatted.length / targetTicks)) : "auto", formatter: shortenDisplayDate } },
       yAxis: {
         type: "value", name: unitLabel, nameLocation: "end", nameGap: 12, nameTextStyle: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont },
         splitNumber: 4, axisLine: { show: false }, axisLabel: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont, margin: 8, formatter: fmtVal },
@@ -354,40 +354,27 @@
   }
 
   function buildWireScatterOption(b, t, cardW) {
-    const wt = b.wire_telemetry || {};
-    const calls = (Array.isArray(wt.window_calls) && wt.window_calls.length) ? wt.window_calls : (Array.isArray(wt.recent_calls) ? wt.recent_calls : []);
-    if (calls.length === 0) return { warmupCount: 0, opt: null };
-    const narrow = Number(cardW || 600) < 480, axisFont = readCss("--font-mono", "monospace");
-    const esc = (s) => (typeof V9.escHtml === "function" ? V9.escHtml(s) : String(s ?? ""));
-    const blueCol = t.chart1 || (typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(0) : "#2563EB");
-    const tealCol = t.chart2 || (typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(1) : "#0D9488");
-    const pts = calls.map((c) => {
-      const rawMs = Number(c?.duration_ms ?? c?.ms ?? 1), ms = Number.isFinite(rawMs) ? Math.max(1, rawMs || 1) : 1;
-      const kb = Number(c?.kb ?? c?.bytes_kb ?? (c?.bytes != null ? Number(c.bytes) / 1024 : 0)) || 0;
-      const prod = String(c?.product || c?.client || ""), isWeb = /(?:web|cloud|gemini)/i.test(prod) && !/antigravity|\bide\b/i.test(prod);
-      const product = prod ? (isWeb ? "Gemini Web / Cloud" : (/antigravity|\bide\b/i.test(prod) ? "Antigravity IDE" : prod)) : "MCP Client";
-      const col = isWeb ? tealCol : blueCol, overCap = c?.under_20kb_budget === false || kb > 20;
-      return {
-        value: [ms, kb], rawMs: Number.isFinite(Number(c?.duration_ms ?? c?.ms)) ? Number(c.duration_ms ?? c.ms) : ms,
-        tool: c?.tool || c?.rpc || "rpc", product,
-        itemStyle: overCap ? { color: col, borderColor: t.danger, borderWidth: 1.5 } : { color: col },
-      };
-    });
-    const maxKb = pts.reduce((m, p) => Math.max(m, Number(p.value[1] || 0)), 0), showCap = maxKb >= 14;
-    const wireSeries = { type: "scatter", symbolSize: 9, data: pts };
-    if (showCap) {
-      wireSeries.markLine = { silent: true, symbol: "none", lineStyle: { color: t.danger, type: "dashed", width: 1.4 }, data: [{ yAxis: 20, label: { formatter: "20 KB cap", position: "insideEndTop", distance: 6, color: t.danger, fontSize: sfs(11), fontWeight: 600, backgroundColor: t.surface, borderColor: t.danger, borderWidth: 1, padding: [2, 6], borderRadius: 3, textBorderColor: t.surface, textBorderWidth: 3 } }] };
+    if (V9.WireCard?.buildWireScatterOption) return V9.WireCard.buildWireScatterOption(b, t, cardW);
+    const wt = b.wire_telemetry || {}, calls = (Array.isArray(wt.window_calls) && wt.window_calls.length) ? wt.window_calls : (Array.isArray(wt.recent_calls) ? wt.recent_calls : []);
+    if (!calls.length) return { warmupCount: 0, opt: null };
+    const n = calls.length, isLarge = n >= 600, symSz = n > 2000 ? 4 : (n > 500 ? 5.5 : 9), narrow = Number(cardW || 600) < 480, axisFont = readCss("--font-mono", "monospace");
+    const esc = (s) => (typeof V9.escHtml === "function" ? V9.escHtml(s) : String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"));
+    const blueCol = t.chart1 || (typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(0) : "#2563EB"), tealCol = t.chart2 || (typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(1) : "#0D9488");
+    const pts = [], idePts = [], webPts = [], overPts = []; let maxKb = 0;
+    for (let i = 0; i < n; i += 1) {
+      const c = calls[i], r0 = Number(c?.duration_ms ?? c?.ms), rawMs = Number.isFinite(r0) ? r0 : 1, ms = Math.max(1, rawMs || 1), kb = Number(c?.kb ?? c?.bytes_kb ?? (c?.bytes != null ? Number(c.bytes) / 1024 : 0)) || 0;
+      if (kb > maxKb) maxKb = kb;
+      const prod = String(c?.product || c?.client || ""), isWeb = /(?:web|cloud|gemini)/i.test(prod) && !/antigravity|\bide\b/i.test(prod), product = prod ? (isWeb ? "Gemini Web / Cloud" : (/antigravity|\bide\b/i.test(prod) ? "Antigravity IDE" : prod)) : "MCP Client";
+      const col = isWeb ? tealCol : blueCol, overCap = isWeb && (c?.under_20kb_budget === false || kb > 20), tool = c?.tool || c?.rpc || "rpc";
+      if (!isLarge) pts.push({ value: [ms, kb, rawMs], tool, product, itemStyle: overCap ? { color: col, borderColor: t.danger, borderWidth: 1.5 } : { color: col } });
+      else { (isWeb ? webPts : idePts).push({ value: [ms, kb, rawMs], tool, product }); if (overCap) overPts.push({ value: [ms, kb, rawMs], tool, product, itemStyle: { color: col, borderColor: t.danger, borderWidth: 1.5 } }); }
     }
-    const opt = {
-      animation: false, independentXSpan: true, yUnit: "wire_kb", backgroundColor: "transparent",
-      legend: { show: true, top: 2, right: 12, itemWidth: 8, itemHeight: 8, icon: "circle", selectedMode: false, textStyle: { color: t.sub, fontSize: sfs(narrow ? 10 : 11), fontFamily: axisFont }, data: ["Antigravity IDE", "Gemini Web / Cloud"] },
-      tooltip: { trigger: "item", confine: true, backgroundColor: t.elev, borderColor: t.spine, textStyle: { color: t.text, fontSize: sfs(12) }, formatter: (p) => { const d = p?.data || {}, v = Array.isArray(d.value) ? d.value : [1, 0]; return `<strong>${esc(d.tool || "rpc")}</strong><br>${esc(d.product || "MCP Client")}<br>${Number(v[1] || 0).toFixed(2)} KB \u00b7 ${Math.round(Number(d.rawMs ?? v[0] ?? 0))} ms`; } },
-      grid: { left: narrow ? 48 : 54, right: narrow ? 42 : 44, top: 34, bottom: 44, containLabel: false },
-      xAxis: { type: "log", name: "latency", nameLocation: "middle", nameGap: 24, min: 1, nameTextStyle: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont }, axisLine: { lineStyle: { color: t.spine } }, axisLabel: { color: t.muted, fontSize: sfs(narrow ? 10 : 11), fontFamily: axisFont, hideOverlap: true, formatter: (v) => { const n = Number(v || 0); return n >= 1000 ? `${Number((n / 1000).toFixed(2))}s` : (Math.round(n) === 0 ? "0" : `${Math.round(n)}ms`); } }, splitLine: { show: false } },
-      yAxis: { type: "value", name: "KB", nameGap: 12, min: 0, max: showCap ? Math.max(22, Math.ceil(maxKb * 1.15)) : (maxKb > 0 ? null : 1), nameTextStyle: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont }, axisLine: { show: false }, axisLabel: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont, margin: 8, hideOverlap: true }, splitLine: { lineStyle: { color: t.grid, type: "dashed" } } },
-      series: [wireSeries, { name: "Antigravity IDE", type: "scatter", data: [], itemStyle: { color: blueCol }, silent: true, tooltip: { show: false } }, { name: "Gemini Web / Cloud", type: "scatter", data: [], itemStyle: { color: tealCol }, silent: true, tooltip: { show: false } }],
-    };
-    return { warmupCount: calls.length, opt };
+    const showCap = maxKb >= 14, yRaw = showCap ? Math.max(22, Math.ceil(maxKb * 1.15)) : (maxKb > 0 ? Math.max(0.1, maxKb * 1.15) : 1), yBase = yRaw / 6, yPow = 10 ** Math.floor(Math.log10(yBase || 1)), yF = yBase / yPow, yStep = (yF > 5 ? 10 : yF > 2 ? 5 : yF > 1 ? 2 : 1) * yPow;
+    const ySc = window.QuietSvgLayout?.niceScale125 ? window.QuietSvgLayout.niceScale125(0, yRaw, { targetTicks: 7, includeZero: true }) : { max: Number((Math.ceil(yRaw / yStep - 1e-9) * yStep).toFixed(10)), step: Number(yStep.toFixed(10)) };
+    const capLine = showCap ? { silent: true, symbol: "none", lineStyle: { color: t.danger, type: "dashed", width: 1.4 }, data: [{ yAxis: 20, label: { formatter: "20 KB cap", position: "insideEndTop", distance: 6, color: t.danger, fontSize: sfs(11), fontWeight: 600, backgroundColor: t.surface, borderColor: t.danger, borderWidth: 1, padding: [2, 6], borderRadius: 3, textBorderColor: t.surface, textBorderWidth: 3 } }] } : undefined;
+    const wireSeries = isLarge ? { name: "Antigravity IDE", type: "scatter", symbolSize: symSz, large: true, largeThreshold: 600, progressive: 0, itemStyle: { color: blueCol }, data: idePts, ...(capLine ? { markLine: capLine } : {}) } : { type: "scatter", symbolSize: symSz, large: false, largeThreshold: 600, progressive: 0, data: pts, ...(capLine ? { markLine: capLine } : {}) };
+    const series = isLarge ? [wireSeries, { name: "Gemini Web / Cloud", type: "scatter", symbolSize: symSz, large: true, largeThreshold: 600, progressive: 0, itemStyle: { color: tealCol }, data: webPts }, ...(overPts.length ? [{ type: "scatter", symbolSize: Math.max(symSz + 2, 6), data: overPts, z: 4 }] : [])] : [wireSeries, { name: "Antigravity IDE", type: "scatter", data: [], itemStyle: { color: blueCol }, silent: true, tooltip: { show: false } }, { name: "Gemini Web / Cloud", type: "scatter", data: [], itemStyle: { color: tealCol }, silent: true, tooltip: { show: false } }];
+    return { warmupCount: n, opt: { animation: false, independentXSpan: true, yUnit: "wire_kb", backgroundColor: "transparent", legend: { show: true, top: 2, right: 12, itemWidth: 8, itemHeight: 8, icon: "circle", selectedMode: false, textStyle: { color: t.sub, fontSize: sfs(narrow ? 10 : 11), fontFamily: axisFont }, data: ["Antigravity IDE", "Gemini Web / Cloud"] }, tooltip: { trigger: "item", confine: true, backgroundColor: t.elev, borderColor: t.spine, textStyle: { color: t.text, fontSize: sfs(12) }, formatter: (p) => { const d = p?.data || {}, v = Array.isArray(d) ? d : (Array.isArray(d.value) ? d.value : [1, 0]); return `<strong>${esc(d.tool || v[3] || "rpc")}</strong><br>${esc(d.product || v[4] || "MCP Client")}<br>${Number(v[1] || 0).toFixed(2)} KB \u00b7 ${Math.round(Number(d.rawMs ?? v[2] ?? v[0] ?? 0))} ms`; } }, grid: { left: narrow ? 48 : 54, right: narrow ? 42 : 44, top: 34, bottom: 44, containLabel: false }, xAxis: { type: "log", name: "latency", nameLocation: "middle", nameGap: 24, min: 1, nameTextStyle: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont }, axisLine: { lineStyle: { color: t.spine } }, axisLabel: { color: t.muted, fontSize: sfs(narrow ? 10 : 11), fontFamily: axisFont, hideOverlap: true, formatter: (v) => { const n0 = Number(v || 0); return n0 >= 1000 ? `${Number((n0 / 1000).toFixed(2))}s` : (Math.round(n0) === 0 ? "0" : `${Math.round(n0)}ms`); } }, splitLine: { show: false } }, yAxis: { type: "value", name: "KB", nameGap: 12, min: 0, max: ySc.max, interval: ySc.step, nameTextStyle: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont }, axisLine: { show: false }, axisLabel: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont, margin: 8, hideOverlap: true }, splitLine: { lineStyle: { color: t.grid, type: "dashed" } } }, series } };
   }
 
   let alignTimer = null;
@@ -395,13 +382,11 @@
     clearTimeout(alignTimer);
     alignTimer = setTimeout(() => { if (V9.state?.bundle && (!V9.state.cockpitView || V9.state.cockpitView === "analytics") && (!V9.state.surfaceView || V9.state.surfaceView === "analytics")) renderAllCharts(V9.state.bundle); }, 60);
   }
-
   function syncSecondaryAlignmentDom(isTwoUp) {
     const pairs = [document.getElementById("v9SecondaryPair"), document.getElementById("v9BillingSecondaryPair")].filter(Boolean), cadCard = document.getElementById("v9CadenceCard"), billCard = document.getElementById("v9BillingCard");
     if (isTwoUp) { pairs.forEach((p) => p.setAttribute("data-plot-align", "secondary-row")); cadCard?.removeAttribute("data-plot-align"); billCard?.removeAttribute("data-plot-align"); }
     else { pairs.forEach((p) => p.removeAttribute("data-plot-align")); cadCard?.setAttribute("data-plot-align", "cadence-solo"); billCard?.setAttribute("data-plot-align", "eff-solo"); }
   }
-
   function disposeOrRenderHost(hostId, opt, emptyMsg) {
     const host = document.getElementById(hostId);
     if (!host) return;
@@ -411,13 +396,11 @@
     const ch = getOrInitChart(hostId);
     if (ch) { if (isHostMeasurable(host)) ensureChartSize(host, ch); ch.setOption(opt, true); }
   }
-
   function highlightSeries(chartId, seriesName, on) {
     const ch = chartMap.get(chartId);
     if (!ch || ch.isDisposed() || !seriesName) return;
     ch.dispatchAction({ type: on ? "highlight" : "downplay", seriesName });
   }
-
   function mountPrimaryOptions(b, tokens, widthPx) {
     const t = tokens || readThemeTokens(), host1 = PRIMARY_CHART_IDS.map((id) => document.getElementById(id)).find((h) => isHostMeasurable(h)) || document.getElementById("v9ModelChart");
     const fullW = widthPx || Math.max(280, Math.round((host1 && host1.clientWidth) || (window.innerWidth - 48)));
@@ -433,15 +416,14 @@
     });
     return { t, fullW, optModel };
   }
-
   const renderModelChart = (b) => (b ? mountPrimaryOptions(b, readThemeTokens(), 0).optModel : null);
-
   function renderWireChart(b, tokens, cardW) {
-    if (!b || isDeferredHost(document.getElementById("v9WireScatterWrap"))) return null;
+    const wireHost = document.getElementById("v9WireScatterWrap");
+    if (!b || isDeferredHost(wireHost)) return null;
     const t = tokens || readThemeTokens(), host1 = document.getElementById("v9ModelChart");
-    const fullW = cardW || Math.max(280, Math.round((host1 && host1.clientWidth) || (window.innerWidth - 48)));
+    const fullW = cardW || Math.max(280, Math.round((wireHost && wireHost.clientWidth) || (host1 && host1.clientWidth) || (window.innerWidth - 48)));
     const wirePkg = buildWireScatterOption(b, t, fullW);
-    disposeOrRenderHost("v9WireScatterWrap", wirePkg.opt, "Warming up \u2014 0 samples collected");
+    disposeOrRenderHost("v9WireScatterWrap", wirePkg.opt, wirePkg.emptyMsg || "Warming up \u2014 0 samples collected");
     return wirePkg;
   }
 

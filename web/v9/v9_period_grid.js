@@ -16,6 +16,7 @@
   const CADENCE_TAGS = Object.freeze({ "6h": "(6h)", "12h": "(12h)", "1d": "(Daily)", "2d": "(2-Day)", "1w": "(Weekly)", "2w": "(2-Week)", "1mo": "(Monthly)" });
   const CADENCE_LABELS = Object.freeze({ "6h": "6h", "12h": "12h", "1d": "Daily", "2d": "2-Day", "1w": "Weekly", "2w": "2-Week", "1mo": "Monthly" });
   const STEP_HOURS = Object.freeze({ "6h": 6, "12h": 12, "1d": 24, "2d": 48, "1w": 168, "2w": 336, "1mo": 720 });
+  const MAX_RENDERABLE_BUCKETS = 420;
 
   const DAY_MS = 86400000;
   const MON_EPOCH = 4; // 1970-01-05 is the first UTC Monday (dayNum 4).
@@ -156,10 +157,12 @@
     const bucketCount = estimateBucketCount(days, r);
     const pitch = w / Math.max(1, bucketCount), barWidth = Math.min(28, pitch * 0.72);
     const allowCompactYearWeek = t === "year" && r === "1w" && pitch >= 5;
+    const allowDenseHorizon = ((t === "year" && (r === "1d" || r === "2d")) || (t === "quarter" && (r === "6h" || r === "12h"))) && w >= 760 && bucketCount <= MAX_RENDERABLE_BUCKETS && pitch >= 2.0;
     let muted = false, reason = "";
     if (bucketCount < 2) { muted = true; reason = "Fewer than 2 bars"; }
     else if ((r === "6h" || r === "12h") && !subDayAvailable) { muted = true; reason = "Daily base slots only (>92d)"; }
-    else if (barWidth < 6 && !allowCompactYearWeek) { muted = true; reason = "Bars narrower than 6px"; }
+    else if (bucketCount > MAX_RENDERABLE_BUCKETS) { muted = true; reason = `Exceeds ${MAX_RENDERABLE_BUCKETS}-bar cap`; }
+    else if (barWidth < 6 && !allowCompactYearWeek && !allowDenseHorizon) { muted = true; reason = "Bars narrower than 6px"; }
     return { tf: t, mode: hm, res: r, days, bucketCount, pitch, barWidth, muted, hideDots: pitch < 8 || barWidth < 6, reason };
   }
 
@@ -186,7 +189,13 @@
   function defaultResolutionFor(tf, mode, bundle, plotWidth, opts) {
     const o = Object.assign({ bundle }, opts || {}), t = normTf(tf), hm = normMode(mode);
     const days = computeElapsedDays(t, hm, bundle, o.offset, o.nowDate);
-    return autoCoarsenResolution(t, hm, t === "year" ? (days <= 92 ? "1d" : "1w") : "1d", plotWidth, o);
+    const w = Number(plotWidth) > 0 ? Number(plotWidth) : measureActivePlotWidth();
+    const isNarrowVp = (typeof root.innerWidth === "number" && root.innerWidth > 0 && root.innerWidth < 1024) || w < 900;
+    // Default MTD/30d to "1d" daily bars on <1024px viewports (and >=1024px), auto-coarsened if narrow.
+    let baseRes = "1d";
+    if (t === "year") baseRes = days <= 92 ? "1d" : "1w";
+    else if (t === "month" && isNarrowVp) baseRes = "1d";
+    return autoCoarsenResolution(t, hm, baseRes, plotWidth, o);
   }
 
   function bucketKeyFor(ts, res) {
@@ -481,7 +490,7 @@
   }
 
   V9.PeriodGrid = {
-    COLUMNS, ROWS, COL_LABELS, ROW_LABELS, CADENCE_TAGS, CADENCE_LABELS, STEP_HOURS,
+    COLUMNS, ROWS, COL_LABELS, ROW_LABELS, CADENCE_TAGS, CADENCE_LABELS, STEP_HOURS, MAX_RENDERABLE_BUCKETS,
     computeElapsedDays, estimateBucketCount, containerToPlotWidth, measureActivePlotWidth,
     evaluateCellState, evaluateGridMatrix, autoCoarsenResolution,
     defaultResolutionFor, shouldHideDotsForBars,

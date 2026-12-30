@@ -705,10 +705,11 @@ console.log(JSON.stringify({{ navText, navTone, navHtml, navAria, navApiCap, nav
     assert res["navApiCap"] == "true"
     assert res["navIdeState"] == "nominal"
     assert res["navTone"] is None
-    assert res["budgetPill"] == {"state": "crit", "label": "0% Cap Reached"}
-    assert 'data-gov-state="crit">0% Cap Reached</span>' in res["govHtml"]
+    assert res["budgetPill"] == {"state": "crit", "label": "Monthly Cap"}
+    assert 'data-gov-state="crit">Monthly Cap</span>' in res["govHtml"]
     assert all(lbl in res["footerHtml"] for lbl in ("Gemini Pool", "Partner Pool", "Metered API"))
-    assert all(tok not in res["footerHtml"] for tok in ("$", "%", "Cap Reached"))
+    assert "84%" in res["footerHtml"] and "92%" in res["footerHtml"] and "0% \u00b7 Monthly Cap" in res["footerHtml"]
+    assert all(tok not in res["footerHtml"] for tok in ("$", "Cap Reached", "reset in"))
 
 
 def test_swr_budget_signature_and_scoped_pill_cap_reached(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -220,9 +220,9 @@ window.innerWidth = 3400; window.dispatchEvent({ type: "resize" }); flushTimers(
 console.log(JSON.stringify({ g53, g80, beforeW, afterW: Number((host.innerHTML.match(/viewBox="0 0 (\d+)/) || [])[1] || 0) }));
 """)
     g53, g80 = hm_out["g53"], hm_out["g80"]
-    assert g53["1440"]["cellPx"] < g53["2400"]["cellPx"] <= g53["3400"]["cellPx"]
-    assert g80["1440"]["cellPx"] < g80["2400"]["cellPx"] < g80["3400"]["cellPx"]
-    assert g80["1440"]["gridW"] < g80["2400"]["gridW"] < g80["3400"]["gridW"] and hm_out["afterW"] > hm_out["beforeW"]
+    assert all(g["cellPx"] <= 18 for g in (*g53.values(), *g80.values()))
+    assert g53["1440"]["cellPx"] == 18 and g53["2400"]["cellPx"] == 18 and g80["1440"]["cellPx"] < g80["2400"]["cellPx"] <= g80["3400"]["cellPx"]
+    assert g80["1440"]["gridW"] < g80["2400"]["gridW"] <= g80["3400"]["gridW"] and hm_out["afterW"] >= hm_out["beforeW"] > 0
 
 
 def test_wave5_palettes_contrast_oklab_and_html_dot_parity() -> None:

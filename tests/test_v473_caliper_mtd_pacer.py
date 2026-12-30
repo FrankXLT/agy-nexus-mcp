@@ -343,7 +343,7 @@ def test_v473_polish_fixes_tables_colors_calibrator_billing_kpi(tmp_path: Path) 
         html = html_p.read_text(encoding="utf-8")
         m = re.search(r'<thead id="v9SubagentTableHead"><tr>(.*?)</tr></thead>', html)
         assert m and [html_mod.unescape(h) for h in re.findall(r"<th[^>]*>([^<]+)</th>", m.group(1))] == [
-            "Role", "MTD Share · 5h/7d", "Runs", "Avg Steps", "Model", "Tokens"
+            "Role", "MTD Share · 5h/7d", "Runs", "Errors", "Avg Steps", "Model", "Tokens"
         ]
 
     pal_css = (V9_DIR / "v9_palettes.css").read_text(encoding="utf-8")
@@ -397,9 +397,7 @@ console.log(JSON.stringify({ colorsBad, subHead: subHead.innerHTML, hasResolveCa
 """
     out = _run_node(tmp_path, "v473_polish.cjs", ["v9_state.js", "v9_table_sort.js", "v9_spark_bars.js", "v9_caliper_bars.js", "v9_workload_tables.js", "v9_billing.js", "v9_quota_cards.js"], body)
     assert out["colorsBad"] == []
-    assert re.findall(r'<span class="v9-th-lbl">([^<]+)</span>', out["subHead"]) == [
-        "Role", "Share · 5h/7d", "Runs", "Avg Steps", "Model", "Steps"
-    ]
+    assert re.findall(r'<span class="v9-th-lbl">([^<]+)</span>', out["subHead"]) == ["Role", "Share · 5h/7d", "Runs", "Errors", "Avg Steps", "Model", "Steps"]
     assert out["hasResolveCalibrator"] is False
     assert out["billHtml"].count("</tr>") == 5 and 'v9-plan-compare-details' not in out["billHtml"] and 'data-v9-table="billing_tiers"' in out["billHtml"] and all(t in out["billHtml"] for t in ("Google AI Plus", "Google AI Pro", "Google AI Ultra", "Google AI Ultra 20x"))
     assert "v9-billing-inactive-row" not in out["billHtml"] and " hidden" not in out["billHtml"]
@@ -474,18 +472,15 @@ def test_v473_dual_review_remediation_guards(tmp_path: Path) -> None:
     """Verify P1 multi-day isSingleTodaySpan guards and W2 SparkBars scaleMax forwarding."""
     body = """
 const equalHourMax = {
-  kpis: { active_days: 3 },
-  period: { timeframe: "month", start_date: "2026-12-01", end_date: "2026-12-03", total_days: 3 },
+  kpis: { active_days: 3 }, period: { timeframe: "month", start_date: "2026-12-01", end_date: "2026-12-03", total_days: 3 },
   hourly_whiskers: { hours: ["10h", "11h"], has_last_24h: true, active_days_count: 3, hourly_days_count: 2, steps: [{ active_days: 2, min: 10, avg: 15, max: 20, last_24h: 20 }] },
 };
 const archivedOnlyEmpty = {
-  kpis: { active_days: 3 },
-  period: { timeframe: "month", start_date: "2026-12-01", end_date: "2026-12-03", total_days: 3 },
+  kpis: { active_days: 3 }, period: { timeframe: "month", start_date: "2026-12-01", end_date: "2026-12-03", total_days: 3 },
   hourly_whiskers: { hours: ["10h"], has_last_24h: true, active_days_count: 3, hourly_days_count: 0, steps: [{ active_days: 0, min: 0, avg: 0, max: 0, last_24h: 0 }] },
 };
 const twoDayHeatmap = {
-  kpis: { active_days: 2 },
-  period: { timeframe: "month", start_date: "2026-12-01", end_date: "2026-12-02", total_days: 2 },
+  kpis: { active_days: 2 }, period: { timeframe: "month", start_date: "2026-12-01", end_date: "2026-12-02", total_days: 2 },
   heatmap_series: [{ date: "2026-12-01", steps: 10, in_window: true }, { date: "2026-12-02", steps: 12, in_window: true }],
   hourly_whiskers: { hours: ["10h"], has_last_24h: true, active_days_count: 2, steps: [{ active_days: 1, min: 10, avg: 10, max: 10, last_24h: 10 }] },
 };
@@ -500,4 +495,3 @@ console.log(JSON.stringify({ s1: cadEqual.opt.series.map((s) => s.name), s2: cad
     assert "Min–Max Range" in out["s1"] and "Min–Max Range" in out["s2"] and "Min–Max Range" in out["s3"]
     assert 'data-scale-max="50"' in out["caret5"] and "is-scaled" in out["caret5"] and "40.0%" in out["caret5"]
     assert 'data-scale-max="50"' in out["caret3"] and "is-scaled" in out["caret3"] and "40.0%" in out["caret3"]
-

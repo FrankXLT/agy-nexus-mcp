@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""scripts/export_depersonalized_showcase.py — Export Live Telemetry to Public v5.6.1 Showcases.
+"""scripts/export_depersonalized_showcase.py — Export Live Telemetry to Public v5.6.2 Showcases.
 Applies deterministic SHA-256 aliasing, writes `web/demo_snapshot.js`, and updates README.md ASCII blocks."""
 from __future__ import annotations
 import argparse, copy, hashlib, hmac, json, os, re, sys
@@ -240,8 +240,8 @@ def _depersonalize_wire_telemetry(wt: Any, dp: ShowcaseDepersonalizer) -> Any:
         buckets.extend(hs.get(lk) for lk in ("schema_servers", "mcp_servers", "other_servers"))
     for rows in buckets:
         for srv in (rows if isinstance(rows, list) else ()): _depersonalize_server_row(srv, dp) if isinstance(srv, dict) else None
-    for rc in wt.get("recent_calls") or ():
-        if isinstance(rc, dict) and isinstance(rc.get("server"), str): rc["server"] = _alias_mcp_server(rc["server"], dp)
+    for lk in ("recent_calls", "window_calls"):
+        for rc in (r for r in (wt.get(lk) or ()) if isinstance(r, dict) and isinstance(r.get("server"), str)): rc["server"] = _alias_mcp_server(rc["server"], dp)
     return _scrub_demo_val(wt, dp)
 def _sanitize_demo_run_advisor(raw_ra: Any, dp: ShowcaseDepersonalizer) -> dict[str, Any] | None:
     return depersonalize_run_advisor(raw_ra, dp, _scrub_dyn_ws, _scrub_demo_val)
@@ -444,11 +444,13 @@ def _trim_bundle_for_snapshot(b: dict[str, Any], ascii_tree_str: str) -> dict[st
     from build_github_showcase import sanitize_demo_quota_and_pools
     out = {k: b.get(k) for k in _SNAP_KEYS}
     if out.get("tier_billing") is None and isinstance(out.get("billing_comparison"), dict): out["tier_billing"] = out["billing_comparison"]
-    out["quota_and_pools"] = sanitize_demo_quota_and_pools(out.get("quota_and_pools"), out.get("model_usage_vs_target"))
-    out["usage_calibrator"] = _sanitize_demo_calibrator(out.get("usage_calibrator"), out.get("billing_comparison"), out.get("kpis"))
-    out["gemini_api_budget"] = _sanitize_demo_api_budget(out.get("gemini_api_budget"))
-    out.update({"server": b.get("server", "agy-nexus-mcp"), "version": __version__, "routing_telemetry": {"active_slots": 3, "pinned_calls": 24, "auto_resolved_calls": 11}, "project_session_tree": {"ascii_tree": ascii_tree_str}})
-    out["backup_321"] = {k: v for k, v in (b.get("backup_321") or {}).items() if k in ("ok", "short_sha", "shas_match", "age", "bundle_size_kb", "status_label")}
+    out["quota_and_pools"], out["usage_calibrator"], out["gemini_api_budget"] = sanitize_demo_quota_and_pools(out.get("quota_and_pools"), out.get("model_usage_vs_target")), _sanitize_demo_calibrator(out.get("usage_calibrator"), out.get("billing_comparison"), out.get("kpis")), _sanitize_demo_api_budget(out.get("gemini_api_budget"))
+    if isinstance((sfp := out.get("speed_first_pass")), dict) and isinstance((runs := sfp.get("scatter_runs")), list) and isinstance((cols := sfp.get("scatter_cols")), list) and "mn" in cols:
+        mn_i = cols.index("mn")
+        keep = set([i for i, r in enumerate(runs) if isinstance(r, list) and len(r) > mn_i and not r[mn_i]][:3500] + [i for i, r in enumerate(runs) if isinstance(r, list) and len(r) > mn_i and r[mn_i]][:1500])
+        if len(keep) < len(runs): out["speed_first_pass"] = {**sfp, "scatter_runs": [r for i, r in enumerate(runs) if i in keep], "scatter_cap": min(int(sfp.get("scatter_cap") or 10000), len(keep))}
+    if isinstance((wt := out.get("wire_telemetry")), dict) and isinstance((wc := wt.get("window_calls")), list) and len(wc) > 900: step = max(1, len(wc) // 900); out["wire_telemetry"] = {**wt, "window_calls": (twc := wc[::step][:900]), "recent_calls": [], "plotted_calls_count": len(twc), "truncated": True}
+    out.update({"server": b.get("server", "agy-nexus-mcp"), "version": __version__, "routing_telemetry": {"active_slots": 3, "pinned_calls": 24, "auto_resolved_calls": 11}, "project_session_tree": {"ascii_tree": ascii_tree_str}, "backup_321": {k: v for k, v in (b.get("backup_321") or {}).items() if k in ("ok", "short_sha", "shas_match", "age", "bundle_size_kb", "status_label")}})
     return out
 def _collect_shared_dates(bundles: dict[str, dict[str, Any]]) -> dict[tuple[str, ...], str]:
     seen: dict[tuple[str, ...], str] = {}

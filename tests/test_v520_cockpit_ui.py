@@ -145,12 +145,11 @@ seed("a", "v9Row2RepoLink", row2);
 const dlg = seed("dialog", "v9ProjectsDialog");
 seed("input", "v9ProjectsSearchInput", dlg, { type: "search" }); seed("div", "v9ProjectsList", dlg, { role: "listbox" }); seed("button", "v9ProjectsCloseBtn", dlg);
 [
-  "v9KpiGrid", "v9ScopedPacerBar", "v9ScopedPacerHost", "v9LiveQuotaCard", "v9EfficiencyCard", "v9ModelTableBody",
-  "v9SubagentTableBody", "v9ProjTableWrap", "v9WireClientHost", "v9HealthBody", "v9PeriodTriggerLabel", "v9PeriodPickerBtn",
-  "v9HeatHeading", "v9HeatHost", "v9HeatSummary", "v9ModelCadenceTag", "v9SubCadenceTag", "v9ProjPlotTitle", "v9ProjPlotLabel",
-  "v9ProjCadenceTag", "v9ErrorsCard", "v9ProjSessionCtrl", "v9BillingKpiGrid", "v9BillingSecondaryPair", "v9BillingCard",
-  "v9BillingBody", "v9BillingSub", "v9BillingFoot", "v9ApiBudgetCard", "v9ApiBudgetBody", "v9ApiBudgetSub", "v9ApiBudgetFoot",
-  "v9ClientBillingHost", "v9HandoffsHost", "v9Toast",
+  "v9KpiGrid", "v9ScopedPacerBar", "v9ScopedPacerHost", "v9LiveQuotaCard", "v9EfficiencyCard", "v9ModelTableBody", "v9SubagentTableBody", "v9ProjTableWrap",
+  "v9WireClientHost", "v9HealthBody", "v9PeriodTriggerLabel", "v9PeriodPickerBtn", "v9HeatHeading", "v9HeatHost", "v9HeatSummary", "v9ModelCadenceTag",
+  "v9SubCadenceTag", "v9ProjPlotTitle", "v9ProjPlotLabel", "v9ProjCadenceTag", "v9ErrorsCard", "v9ProjSessionCtrl", "v9BillingKpiGrid",
+  "v9BillingSecondaryPair", "v9BillingCard", "v9BillingBody", "v9BillingSub", "v9BillingFoot", "v9ApiBudgetCard", "v9ApiBudgetBody", "v9ApiBudgetSub",
+  "v9ApiBudgetFoot", "v9ClientBillingHost", "v9HandoffsHost", "v9Toast",
 ].forEach((id) => seed("div", id));
 seed("button", "v9ScopedPacerToggleBtn", elems.v9ScopedPacerBar, { "aria-expanded": "false" });
 seed("select", "v9AnalyticsSessionSelect", elems.v9ProjSessionCtrl);
@@ -172,7 +171,6 @@ seed("button", "v9BudgetLimitsCloseBtn", bdlg); seed("button", "v9BudgetLimitsCa
 
 class _DomTreeBuilder(HTMLParser):
     """Build a lightweight HTML node tree for structural containment assertions."""
-
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.root: dict[str, Any] = {"tag": "__root__", "attrs": {}, "children": [], "text": [], "parent": None}
@@ -200,17 +198,14 @@ def _parse_html(html_text: str) -> dict[str, Any]:
     parser = _DomTreeBuilder(); parser.feed(html_text); parser.close()
     return parser.root
 
-
 def _walk_nodes(node: dict[str, Any]) -> list[dict[str, Any]]:
     out = [node]
     for child in node["children"]:
         out.extend(_walk_nodes(child))
     return out
 
-
 def _node_text(node: dict[str, Any]) -> str:
     return "".join("".join(n.get("text", [])) for n in _walk_nodes(node)).strip()
-
 
 def _find_by_id(root: dict[str, Any], elem_id: str) -> dict[str, Any]:
     for n in _walk_nodes(root):
@@ -218,10 +213,8 @@ def _find_by_id(root: dict[str, Any], elem_id: str) -> dict[str, Any]:
             return n
     raise AssertionError(f"Missing element #{elem_id}")
 
-
 def _descendant_ids(node: dict[str, Any]) -> set[str]:
     return {n["attrs"]["id"] for n in _walk_nodes(node) if "id" in n["attrs"]}
-
 
 def _run_cockpit_vm(tmp_path: Path, name: str, test_body: str, extra_files: list[str] | None = None) -> dict[str, Any]:
     """Execute a Node VM behavioral probe against DEMO_SNAPSHOT + cockpit modules."""
@@ -258,10 +251,7 @@ def test_v520_static_bundle_and_line_budgets() -> None:
         if path.suffix == ".css":
             assert "!important" not in text, f"!important found in {path.name}"
 
-    check_js = (
-        "const { execFileSync } = require('child_process');"
-        f"for (const f of {json.dumps([str(p) for p in js_files])}) execFileSync(process.execPath, ['--check', f]);"
-    )
+    check_js = f"const {{ execFileSync }} = require('child_process'); for (const f of {json.dumps([str(p) for p in js_files])}) execFileSync(process.execPath, ['--check', f]);"
     proc = subprocess.run(["node", "-e", check_js], cwd=str(REPO_ROOT), capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
 
@@ -271,14 +261,12 @@ def test_v520_cockpit_dom_hierarchy_contracts() -> None:
     tree = _parse_html((V9_DIR / "index.html").read_text(encoding="utf-8"))
     cockpit_css = (V9_DIR / "v9_cockpit.css").read_text(encoding="utf-8")
     assert "block-size: 46px" in cockpit_css and "block-size: 38px" in cockpit_css
-
     topbar_ids = _descendant_ids(_find_by_id(tree, "v9Topbar"))
     assert {"v9ProjectPickerBtn", "v9ClearProjectBtn", "v9PoolJumpBtn", "v9LaunchCardBtn", "v9NoticeBtn", "v9ProfileBtn"} <= topbar_ids
     for forbidden_id in ("v9HomeScopeBtn", "v9CrumbSep", "v9PeriodPickerBtn", "v9MetricGroup", "v9AnalyticsSessionSelect", "v9DocsSessionSelect", "v9AboutBtn", "v9SettingsBtn", "v9LockBtn"):
         assert forbidden_id not in topbar_ids
     profile_drawer_ids = _descendant_ids(_find_by_id(tree, "v9ProfileDrawer"))
     assert {"v9DrawerNavTabs", "v9OverlaySectionPicker", "v9SettingsPanelAppearance", "v9SettingsPanelSecurity", "v9SettingsPanelNotifications", "v9SettingsPanelBudget", "v9SettingsPriceBookBtn", "v9AboutHealthSection", "v9HealthDrawer", "v9HealthBody", "v9HealthSummary", "v9HealthDrawerTitle", "v9LockBtn", "v9DrawerNewsfeedSlot", "v9DrawerIssueSlot"} <= profile_drawer_ids
-
     row2 = _find_by_id(tree, "v9Row2Bar")
     tab_nodes = [n for n in _walk_nodes(_find_by_id(row2, "v9CockpitTabs")) if "data-cockpit-tab" in n["attrs"]]
     assert [n["attrs"].get("id") for n in tab_nodes] == ["v9TabAnalytics", "v9TabBilling", "v9TabHandoffs", "v9TabRelays", "v9TabDocs", "v9TabGit"]
@@ -286,19 +274,16 @@ def test_v520_cockpit_dom_hierarchy_contracts() -> None:
     assert {"v9PeriodControlGroup", "v9MetricGroup", "v9Row2ContextPill", "v9OpenUploadBtn", "v9Row2RepoLink"} <= _descendant_ids(row2)
     assert [n["attrs"].get("data-v9-metric") for n in _walk_nodes(_find_by_id(row2, "v9MetricGroup")) if "data-v9-metric" in n["attrs"]] == ["steps", "tokens"]
     assert [n["attrs"].get("data-cockpit-tab") for n in _walk_nodes(_find_by_id(tree, "v9MobileBottomNav")) if "data-cockpit-tab" in n["attrs"]] == ["analytics", "billing", "handoffs", "relays", "docs", "git"]
-
     analytics_view = _find_by_id(tree, "v9AnalyticsView")
     assert {"v9LiveQuotaCard", "v9ScopedPacerBar", "v9WireCard", "v9ErrorsCard"} <= _descendant_ids(analytics_view)
     assert "v9HealthDrawer" not in _descendant_ids(analytics_view)
     assert "v9AnalyticsSessionSelect" in _descendant_ids(_find_by_id(analytics_view, "v9ProjSessionCtrl"))
     model_ths = [n for n in _walk_nodes(_find_by_id(analytics_view, "v9ModelTableHead")) if n["tag"] == "th"]
-    assert len(model_ths) == 4 and [n["attrs"].get("data-col") for n in model_ths] == ["model", "share", "calls", "tokens"]
-
+    assert len(model_ths) == 5 and [n["attrs"].get("data-col") for n in model_ths] == ["model", "share", "calls", "errors", "tokens"]
     billing_view = _find_by_id(tree, "v9BillingView")
     assert {"v9BillingKpiGrid", "v9BillingSecondaryPair", "v9ClientBillingHost"} <= _descendant_ids(billing_view)
     assert "v9BillingCard" in _descendant_ids(_find_by_id(billing_view, "v9BillingSecondaryPair"))
     assert "v9ApiBudgetCard" not in _descendant_ids(tree)
-
     docs_view = _find_by_id(tree, "v9DocsView")
     docs_ids = _descendant_ids(docs_view)
     assert {"v9DocsSubbar", "v9DocsSubTabs"} <= docs_ids
@@ -306,7 +291,6 @@ def test_v520_cockpit_dom_hierarchy_contracts() -> None:
     assert "v9DocTabs" not in docs_ids and "v9DocTabs" not in _descendant_ids(tree)
     assert not any("v9-doc-hdr" in n["attrs"].get("class", "").split() for n in _walk_nodes(docs_view))
     assert "v9DocsSessionSelect" in _descendant_ids(_find_by_id(docs_view, "v9DocsSessionCtrl"))
-
     handoffs_ids, relays_ids = _descendant_ids(_find_by_id(tree, "v9HandoffsView")), _descendant_ids(_find_by_id(tree, "v9RelaysView"))
     for bad in ("v9AnalyticsSessionSelect", "v9DocsSessionSelect"):
         assert bad not in handoffs_ids and bad not in relays_ids
@@ -350,12 +334,9 @@ const priv = projects.find((p) => !p.repo_provider && p.project_id !== agy.proje
 V9.ProjectsModal.open();
 const agyRow = elems.v9ProjectsList.children.find((r) => r.getAttribute("data-proj-pick") === agy.project_id);
 agyRow.dispatchEvent({ type: "click", target: agyRow });
-const afterAgy = {
-  soloProject: V9.state.soloProject, dlgOpen: Boolean(elems.v9ProjectsDialog.open),
-  repoHref: elems.v9Row2RepoLink.getAttribute("href"), repoHidden: elems.v9Row2RepoLink.classList.contains("hidden"),
-  tabBillingHidden: elems.v9TabBilling.classList.contains("hidden") || Boolean(elems.v9TabBilling.hidden),
-  tabBillingDisabled: Boolean(elems.v9TabBilling.disabled), poolPillHidden: elems.v9PoolJumpBtn.classList.contains("hidden"),
-};
+const afterAgy = { soloProject: V9.state.soloProject, dlgOpen: Boolean(elems.v9ProjectsDialog.open), repoHref: elems.v9Row2RepoLink.getAttribute("href"),
+  repoHidden: elems.v9Row2RepoLink.classList.contains("hidden"), tabBillingHidden: elems.v9TabBilling.classList.contains("hidden") || Boolean(elems.v9TabBilling.hidden),
+  tabBillingDisabled: Boolean(elems.v9TabBilling.disabled), poolPillHidden: elems.v9PoolJumpBtn.classList.contains("hidden") };
 elems.v9LiveQuotaCard.classList.add("hidden"); elems.v9ScopedPacerToggleBtn.setAttribute("aria-expanded", "false");
 const pacerView = V9.CockpitNav.jumpToQuotaPacers();
 const afterPacerJump = { pacerView, soloProject: V9.state.soloProject, cockpitView: V9.state.cockpitView, lqHidden: elems.v9LiveQuotaCard.classList.contains("hidden"), toggleExp: elems.v9ScopedPacerToggleBtn.getAttribute("aria-expanded") };
@@ -393,10 +374,7 @@ console.log(JSON.stringify({ normPoolsScoped, normBillingScoped, normPoolsHome, 
 """
     out = _run_cockpit_vm(tmp_path, "v520_clamping_budget_nav.cjs", body)
     assert out["normPoolsScoped"] == "billing" and out["normBillingScoped"] == "billing" and out["normPoolsHome"] == "billing" and out["wsNormPools"] == "billing"
-    assert out["chromeVis"] == {
-        "homeAnalytics": {"periodHidden": False, "metricHidden": False}, "homeBilling": {"periodHidden": False, "metricHidden": True},
-        "homeDocs": {"periodHidden": True, "metricHidden": True}, "scopedAnalytics": {"periodHidden": False, "metricHidden": False}, "scopedBilling": {"periodHidden": False, "metricHidden": True},
-    }
+    assert out["chromeVis"] == {"homeAnalytics": {"periodHidden": False, "metricHidden": False}, "homeBilling": {"periodHidden": False, "metricHidden": True}, "homeDocs": {"periodHidden": True, "metricHidden": True}, "scopedAnalytics": {"periodHidden": False, "metricHidden": False}, "scopedBilling": {"periodHidden": False, "metricHidden": True}}
     assert "5h Window" in out["budgetHtml"] and "7d Weekly" in out["budgetHtml"] and 'role="progressbar"' in out["budgetHtml"] and 'id="v9ApiEditLimitsBtn"' in out["budgetHtml"]
     assert "$" in out["budgetHtml"] and "$" in out["budgetSub"] and out["nav390"] == "n4" and out["nav1440"] == "r2"
 
@@ -456,14 +434,9 @@ def test_v520_wave2_billing_client_and_analytics_split(tmp_path: Path) -> None:
   V9.BillingClient.render(V9.state.bundle, { onSelectProject: (pid, opts) => { scopeCalls.push({ pid, view: opts?.view || opts }); V9.CockpitNav.selectProjectScope(pid, { view: "billing" }); } });
   const homeBillKpis = elems.v9BillingKpiGrid.textContent, homeSecHidden = Boolean(elems.v9BillingSecondaryPair.hidden || elems.v9BillingSecondaryPair.classList.contains("hidden"));
   const govCard = elems.v9BillingKpiGrid.querySelector('[data-billing-kpi="api_gov"]');
-  const tile4Gov = {
-    hasApiGov: Boolean(govCard),
-    hasBurnKey: Boolean(elems.v9BillingKpiGrid.querySelector('[data-billing-kpi="burn"]')),
-    hasGovBars: Boolean(govCard && govCard.querySelector(".v9-api-gov-bars")),
-    bars: govCard ? govCard.querySelectorAll('[role="progressbar"]').map((b) => b.getAttribute("aria-label")) : [],
-    hasPriceBtn: Boolean(govCard && govCard.querySelector("#v9ApiPriceBookBtn")),
-    hasEditBtn: Boolean(elems.v9BillingKpiGrid.querySelector("#v9ApiEditLimitsBtn")),
-  };
+  const tile4Gov = { hasApiGov: Boolean(govCard), hasBurnKey: Boolean(elems.v9BillingKpiGrid.querySelector('[data-billing-kpi="burn"]')),
+    hasGovBars: Boolean(govCard && govCard.querySelector(".v9-api-gov-bars")), bars: govCard ? govCard.querySelectorAll('[role="progressbar"]').map((b) => b.getAttribute("aria-label")) : [],
+    hasPriceBtn: Boolean(govCard && govCard.querySelector("#v9ApiPriceBookBtn")), hasEditBtn: Boolean(elems.v9BillingKpiGrid.querySelector("#v9ApiEditLimitsBtn")) };
   const firstRow = elems.v9ClientBillingHost.querySelector("tr[data-bill-pid]"), pickedPid = firstRow.getAttribute("data-bill-pid");
   firstRow.click();
   const scopedBundle = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0, pickedPid);

@@ -71,40 +71,40 @@
     "live_quota_footer_id": "v9LiveQuotaFooter",
     "live_quota_footer_pools": ["Gemini Pool", "Partner Pool", "Metered API"],
     "live_quota_footer_metrics": [],
-    "live_quota_footer_forbidden_tokens": ["$", "%", "Cap"]
+    "live_quota_footer_forbidden_tokens": ["$"]
   },
   "tables": {
     "model_workload": {
-      "base_headers": ["model", "share", "calls"],
+      "base_headers": ["model", "share", "calls", "errors"],
       "metric_headers": ["steps", "tokens"],
       "share_allowed_suffix": "0-50%/75%/100%",
-      "exact_count": 4,
+      "exact_count": 5,
       "forbidden_text": ["est $"]
     },
     "subagent_workload": {
-      "base_headers": ["role", "share", "runs", "avg steps", "model"],
+      "base_headers": ["role", "share", "runs", "errors", "avg steps", "model"],
       "metric_headers": ["steps", "tokens"],
-      "exact_count": 6,
+      "exact_count": 7,
       "forbidden_anywhere": ["mode / clean", "edits / read", "rw", ">cap", "inh"],
       "require_full_gemini_prefix": true,
       "require_other_roles_prefix": "Other Roles ("
     },
     "top_projects": {
-      "base_headers": ["project", "age", "sessions", "share"],
+      "base_headers": ["project", "age", "sessions", "share", "errors"],
       "metric_headers": ["steps", "tokens"],
       "tail_headers": ["actions"],
-      "exact_count": 6,
+      "exact_count": 7,
       "forbidden_anywhere": ["clean %", "edits/file", "g/p split prefers 5h"],
       "require_other_projects_prefix": "Other Projects ("
     },
     "daily_cost_models": {
       "exact_headers": [
         "model",
-        "cost share",
+        "market share",
         "input",
         "output",
         "market rate",
-        "cost",
+        "api cost",
         "market value"
       ],
       "exact_count": 7,
@@ -129,7 +129,7 @@
       "forbid_accordion_collapse": true
     },
     "billing_projects": {
-      "exact_headers": ["project", "cost share", "input", "output", "cost", "market value"],
+      "exact_headers": ["project", "market share", "input", "output", "api cost", "market value"],
       "exact_count": 6,
       "cost_col_index": 4,
       "market_value_col_index": 5,
@@ -170,8 +170,8 @@
     "heatmap_calendar_min_visible_cells": 365,
     "heatmap_calendar_required_date": "2026-12-31",
     "heatmap_desktop_geom_host_px": 1360,
-    "heatmap_desktop_min_cell_px": 20,
-    "heatmap_desktop_min_grid_w": 1200,
+    "heatmap_desktop_min_cell_px": 18,
+    "heatmap_desktop_min_grid_w": 1100,
     "heatmap_narrow_min_pitch_px": 11,
     "heatmap_forbidden_char": "$",
     "wire_scatter_x_axis_type": "log",

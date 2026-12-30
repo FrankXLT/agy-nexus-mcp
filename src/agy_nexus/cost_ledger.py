@@ -10,6 +10,10 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from agy_nexus.cost_ledger_slots import (
+    accumulate_day_model_to_6h_slots, extract_day_slot_6h,
+    extract_session_day_weights, init_s1_buckets, resolve_effective_now,
+)
 from agy_nexus.file_lock import LOCK_EX, LOCK_UN, flock, safe_fchmod_600
 from agy_nexus.model_drift import (
     filter_drift_findings as filter_drift_findings,
@@ -17,12 +21,11 @@ from agy_nexus.model_drift import (
     normalize_drift_status,
 )
 from agy_nexus.model_pricing import (
-    classify_model_key,
-    compute_step_cost_micros,
-    get_canonical_model_keys,
-    resolve_rate_epoch,
-    split_estimated_tokens,
+    classify_model_key, compute_step_cost_micros, get_canonical_model_keys,
+    resolve_rate_epoch, split_estimated_tokens,
 )
+from agy_nexus.role_aliases import resolve_canonical_role
+from agy_nexus.speed_cost import epoch_to_display_date
 from agy_nexus.stats_metrics import fold_subagent_run_sample, init_subagent_role_record
 
 LEDGER_VERSION = 1
@@ -30,11 +33,7 @@ _LEDGER_LOCK = threading.Lock()
 
 
 def compute_cache_savings_micros(
-    model_key: str,
-    date_iso: str,
-    cached_input_tokens: int,
-    *,
-    bg_dir: Path | None = None,
+    model_key: str, date_iso: str, cached_input_tokens: int, *, bg_dir: Path | None = None,
 ) -> int:
     """Compute micro-USD saved by cached input tokens versus uncached input pricing."""
     c_tok = max(0, int(cached_input_tokens or 0))
@@ -91,13 +90,7 @@ def read_model_drift_status(bg_dir: Path) -> dict[str, Any]:
                 return normalize_drift_status(data, bg_dir=bg_dir)
         except Exception:
             pass
-    return {
-        "status": "NOT_RUN",
-        "checked_at": "",
-        "drift_count": 0,
-        "summary": "Drift check not yet run",
-        "findings": [],
-    }
+    return {"status": "NOT_RUN", "checked_at": "", "drift_count": 0, "summary": "Drift check not yet run", "findings": []}
 
 
 def build_conv_ledger_entry(
@@ -115,7 +108,11 @@ def build_conv_ledger_entry(
     bg_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Build deterministic date x model ledger summary for one scanned conversation."""
+    from agy_nexus.speed_ledger import guard_partner_model_key
+
+    role_key = resolve_canonical_role(agent_name) if is_subagent else ""
     by_date_model: dict[str, dict[str, dict[str, int]]] = {}
+    by_slot_6h: dict[str, dict[str, int]] = {}
     day_models = cdata.get("day_models") or {}
     day_mtoks = cdata.get("day_model_tokens") or {}
     day_mcost = cdata.get("day_model_cost_micros") or {}
@@ -135,6 +132,8 @@ def build_conv_ledger_entry(
         for mk_raw in sorted(m_set):
             mk_orig = classify_model_key(mk_raw)
             mk = resolved_model or mk_orig
+            if is_subagent:
+                mk = guard_partner_model_key(role_key, mk if resolved_model else mk_raw, mk)
             sp = dsp.get(mk_raw) or [0, 0, 0]
             tok = int(dtk.get(mk_raw, 0))
             u_in, c_in, out_t = int(sp[0]), int(sp[1]), int(sp[2])
@@ -156,12 +155,16 @@ def build_conv_ledger_entry(
             prev["cost_usd_micros"] += cm
             prev["forecast_cost_usd_micros"] += fm
         by_date_model[ds] = day_out
+        if slot_6h := extract_day_slot_6h(cdata, ds):
+            by_slot_6h[ds] = slot_6h
     out: dict[str, Any] = {
         "conversation_id": cid, "title": title or cid[:8], "project_id": project_id,
         "project_name": project_name, "workspace": workspace, "is_subagent": bool(is_subagent),
         "parent_id": parent_id, "agent_name": agent_name,
         "mtime": cdata.get("mtime", 0), "size": cdata.get("size", 0), "by_date_model": by_date_model,
     }
+    if by_slot_6h:
+        out["by_slot_6h"] = by_slot_6h
     if is_subagent and isinstance(cdata.get("sub_turns"), list):
         out["sub_turns"] = list(cdata["sub_turns"])
     return out
@@ -179,6 +182,7 @@ def merge_and_persist_cost_ledger(
     agent_target_map: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Atomically merge live conv_cache into persistent cost_ledger.json with canonical metadata."""
+    from agy_nexus.speed_ledger import guard_partner_model_key
     from agy_nexus.stats_series import (
         normalize_workspace_name,
         resolve_canonical_project,
@@ -221,8 +225,10 @@ def merge_and_persist_cost_ledger(
                 role = str(meta.get("agent_name") or "subagent")
                 res_mk = ""
                 if is_sub:
+                    role_key = resolve_canonical_role(role)
                     last_day = max((cdata.get("day_steps") or {"": 0}).keys(), default="")
                     res_mk = resolve_subagent_model(role, root_cid, pmod, eff_main_mk, main_switch_date, last_day, atmap)[0]
+                    res_mk = guard_partner_model_key(role_key, res_mk, res_mk)
                 entry = build_conv_ledger_entry(
                     cid, cdata,
                     title=str(meta.get("title") or (existing or {}).get("title") or cid[:8]),
@@ -249,7 +255,7 @@ def _resolve_archived_project_meta(entry: dict[str, Any], projects_map: dict[str
     raw_pid = str(entry.get("project_id") or "").strip()
     raw_pname = str(entry.get("project_name") or "").strip()
     raw_ws = str(entry.get("workspace") or "").strip()
-    if raw_pid:
+    if raw_pid and not raw_pid.startswith("ws:"):
         p_info = pmap.get(raw_pid) or {}
         if not raw_ws and (p_paths := p_info.get("workspace_paths") or []):
             raw_ws = str(p_paths[0])
@@ -264,18 +270,20 @@ def _fold_archived_subagent_turns(
 ) -> None:
     """Fold stored per-dispatch sub_turns into subagent role stats, or fall back to whole-conv sample."""
     turns, run_ts = entry.get("sub_turns"), float(entry.get("mtime") or 0.0)
+    mtime_day = epoch_to_display_date(run_ts) if run_ts > 0.0 else ""
     if isinstance(turns, list) and turns:
         matched = 0
         for t in turns:
             if not isinstance(t, dict):
                 continue
-            t_date = str(t.get("date") or "")
-            if t_date and not (s_iso <= t_date <= e_iso):
+            t_ts = float(t.get("ts") or run_ts)
+            t_date = str(t.get("date") or "")[:10] or (epoch_to_display_date(t_ts) if t_ts > 0.0 else mtime_day)
+            if not (t_date and s_iso <= t_date <= e_iso):
                 continue
             t_st, t_tk, t_cm = int(t.get("steps") or 0), int(t.get("tokens") or 0), int(t.get("cost_micros") or 0)
             if t_st <= 0 and t_tk <= 0:
                 continue
-            fold_subagent_run_sample(sr, t_st, t_tk, t_cm, run_ts=float(t.get("ts") or run_ts), over_120=(t_st > 120))
+            fold_subagent_run_sample(sr, t_st, t_tk, t_cm, run_ts=t_ts, over_120=(t_st > 120))
             matched += 1
         if matched > 0:
             return
@@ -313,18 +321,22 @@ def collect_archived_ledger_totals(
     allowed_project_id: str = "",
     bg_dir: Path | None = None,
     projects_map: dict[str, dict[str, Any]] | None = None,
+    today_iso: str = "",
+    now_hour: int | None = None,
 ) -> dict[str, Any]:
-    """Aggregate historical spend, 1h slot series, and project totals from pruned ledger entries."""
+    """Aggregate historical spend, 6h/1h slot series, and project totals from pruned ledger entries."""
+    from agy_nexus.speed_ledger import guard_partner_model_key
+
+    eff_today, eff_hour = resolve_effective_now(today_iso, now_hour)
     convs, m_keys = ledger.get("conversations") or {}, get_canonical_model_keys()
     model_steps, model_tokens = {k: 0 for k in m_keys}, {k: 0 for k in m_keys}
     model_cost, model_fore = {k: 0 for k in m_keys}, {k: 0 for k in m_keys}
     model_tok_splits, model_cache_savings = {k: [0, 0, 0] for k in m_keys}, {k: 0 for k in m_keys}
     day_steps, day_tokens, day_cost, out_day_cost = {}, {}, {}, {}
-    s1_tot_steps, s1_tot_toks, s1_tot_cost = {}, {}, {}
-    s1_mod_steps, s1_mod_toks, s1_mod_cost = {k: {} for k in m_keys}, {k: {} for k in m_keys}, {k: {} for k in m_keys}
-    s1_sub_steps, s1_sub_toks, s1_sub_cost, s1_ws_steps = {}, {}, {}, {}
+    s1 = init_s1_buckets(m_keys)
     ws_map: dict[str, dict[str, Any]] = {}
     subagent_roles: dict[str, dict[str, Any]] = {}
+    role_model_votes: dict[str, dict[str, int]] = {}
     archived_projects: dict[str, dict[str, Any]] = {}
     split_tot, archived_convs = [0, 0, 0], 0
     for cid, entry in convs.items():
@@ -335,12 +347,14 @@ def collect_archived_ledger_totals(
             continue
         ws_n = str(entry.get("workspace_short") or "").strip() or (Path(wpath).name if wpath else "unassigned")
         is_sub, role = bool(entry.get("is_subagent")), str(entry.get("agent_name") or "subagent")
+        role_key = resolve_canonical_role(role) if is_sub else ""
         used, conv_st, conv_tk, conv_cm, conv_sav = False, 0, 0, 0, 0
         c_s1_st, c_s1_tk, c_s1_cs, c_mod_cost, c_mod_splits, c_split = {}, {}, {}, {}, {}, [0, 0, 0]
         for ds, dmap in (entry.get("by_date_model") or {}).items():
             if not isinstance(dmap, dict):
                 continue
-            in_win, sl_k = s_iso <= ds <= e_iso, f"{ds}T12"
+            in_win = s_iso <= ds <= e_iso
+            slot_w = extract_session_day_weights(entry, ds) if in_win else None
             for mk_raw, mv in dmap.items():
                 if not isinstance(mv, dict):
                     continue
@@ -348,24 +362,28 @@ def collect_archived_ledger_totals(
                 if not in_win:
                     out_day_cost[ds] = out_day_cost.get(ds, 0) + cm
                     continue
-                mk = classify_model_key(mk_raw)
+                mk_orig = classify_model_key(mk_raw)
+                mk = guard_partner_model_key(role_key, mk_raw, mk_orig) if is_sub else mk_orig
                 st, tk, fm = int(mv.get("steps") or 0), max(0, int(mv.get("tokens") or 0)), int(mv.get("forecast_cost_usd_micros") or 0)
                 if any(mv.get(k) is not None for k in ("uncached_input_tokens", "cached_input_tokens", "output_tokens")):
                     u_in, c_in, out_t = max(0, int(mv.get("uncached_input_tokens") or 0)), max(0, int(mv.get("cached_input_tokens") or 0)), max(0, int(mv.get("output_tokens") or 0))
                     if (u_in + c_in + out_t) == 0 and tk > 0: u_in, c_in, out_t = split_estimated_tokens(tk)
                 else: u_in, c_in, out_t = split_estimated_tokens(tk)
+                if is_sub and mk != mk_orig:
+                    cm = compute_step_cost_micros(mk, ds, u_in, c_in, out_t, bg_dir=bg_dir)
+                    fm = compute_step_cost_micros(mk, ds, u_in, c_in, out_t, forecast=True, bg_dir=bg_dir)
                 cs_sav = compute_cache_savings_micros(mk, ds, c_in, bg_dir=bg_dir)
                 model_steps[mk], model_tokens[mk], model_cost[mk], model_fore[mk] = model_steps.get(mk, 0) + st, model_tokens.get(mk, 0) + tk, model_cost.get(mk, 0) + cm, model_fore.get(mk, 0) + fm
                 ms_slot = model_tok_splits.setdefault(mk, [0, 0, 0])
                 ms_slot[0], ms_slot[1], ms_slot[2] = ms_slot[0] + u_in, ms_slot[1] + c_in, ms_slot[2] + out_t
                 model_cache_savings[mk] = model_cache_savings.get(mk, 0) + cs_sav
                 day_steps[ds], day_tokens[ds], day_cost[ds] = day_steps.get(ds, 0) + st, day_tokens.get(ds, 0) + tk, day_cost.get(ds, 0) + cm
-                s1_tot_steps[sl_k], s1_tot_toks[sl_k], s1_tot_cost[sl_k] = s1_tot_steps.get(sl_k, 0) + st, s1_tot_toks.get(sl_k, 0) + tk, s1_tot_cost.get(sl_k, 0) + cm
-                for m_dst, val in ((s1_mod_steps, st), (s1_mod_toks, tk), (s1_mod_cost, cm)): m_dst.setdefault(mk, {})[sl_k] = m_dst.get(mk, {}).get(sl_k, 0) + val
-                s1_ws_steps.setdefault(ws_n, {})[sl_k] = s1_ws_steps.get(ws_n, {}).get(sl_k, 0) + st
-                if is_sub:
-                    for s_dst, val in ((s1_sub_steps, st), (s1_sub_toks, tk), (s1_sub_cost, cm)): s_dst.setdefault(role, {})[sl_k] = s_dst.get(role, {}).get(sl_k, 0) + val
-                c_s1_st[sl_k], c_s1_tk[sl_k], c_s1_cs[sl_k] = c_s1_st.get(sl_k, 0) + st, c_s1_tk.get(sl_k, 0) + tk, c_s1_cs.get(sl_k, 0) + cm
+                accumulate_day_model_to_6h_slots(
+                    s1, (c_s1_st, c_s1_tk, c_s1_cs), ds, mk, ws_n, role, is_sub,
+                    st, tk, cm, fm, slot_weights=slot_w, today_iso=eff_today, now_hour=eff_hour,
+                )
+                if is_sub and st > 0 and str(mk_raw or "").strip().lower() not in (inv := ("", "unknown", "default", "inherit", "none", "null")) and mk and mk.lower() not in inv:
+                    role_model_votes.setdefault(role, {})[mk] = role_model_votes.get(role, {}).get(mk, 0) + st
                 c_mod_cost[mk] = c_mod_cost.get(mk, 0) + cm
                 cms = c_mod_splits.setdefault(mk, {"steps": 0, "tokens": 0, "uncached_in": 0, "cached_in": 0, "output": 0, "cost_micros": 0, "cache_savings_micros": 0})
                 cms["steps"] += st; cms["tokens"] += tk; cms["uncached_in"] += u_in; cms["cached_in"] += c_in; cms["output"] += out_t; cms["cost_micros"] += cm; cms["cache_savings_micros"] += cs_sav
@@ -384,10 +402,8 @@ def collect_archived_ledger_totals(
         "model_tok_splits": model_tok_splits, "model_cache_savings": model_cache_savings,
         "day_steps": day_steps, "day_tokens": day_tokens, "day_cost_micros": day_cost,
         "out_of_window_daily_cost": out_day_cost, "ws_map": ws_map, "subagent_roles": subagent_roles,
-        "token_split": split_tot, "s1_tot_steps": s1_tot_steps, "s1_tot_toks": s1_tot_toks,
-        "s1_tot_cost": s1_tot_cost, "s1_mod_steps": s1_mod_steps, "s1_mod_toks": s1_mod_toks,
-        "s1_mod_cost": s1_mod_cost, "s1_sub_steps": s1_sub_steps, "s1_sub_toks": s1_sub_toks,
-        "s1_sub_cost": s1_sub_cost, "s1_ws_steps": s1_ws_steps, "archived_projects": archived_projects,
+        "role_model_votes": role_model_votes, "token_split": split_tot, **s1,
+        "archived_projects": archived_projects,
     }
 
 

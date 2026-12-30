@@ -24,10 +24,11 @@
   }
   .v9-th-sort .v9-th-lbl { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .v9-table th.num .v9-th-sort { justify-content: flex-end; text-align: end; }
+  .v9-table th.num .v9-th-sort, .v9-speed-table th .v9-th-sort { padding-inline-end: 0.85rem; }
   .v9-th-sort:hover { background: var(--bg-surface); color: var(--text-primary); }
   .v9-th-sort:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; color: var(--text-primary); }
   .v9-th-sort > svg, .v9-sort-ind { flex-shrink: 0; }
-  .v9-sort-ind { color: var(--text-muted); }
+  .v9-sort-ind { color: var(--text-muted); margin-inline-end: 1px; flex-shrink: 0; }
   .v9-sort-ind .v9-sort-up, .v9-sort-ind .v9-sort-dn { opacity: 0.22; transition: opacity 0.12s ease; }
   .v9-th-sort:hover .v9-sort-up, .v9-th-sort:hover .v9-sort-dn { opacity: 0.55; }
   th[aria-sort] .v9-th-sort { color: var(--text-primary); }
@@ -41,6 +42,7 @@
     font-family: var(--font-mono); margin-inline-start: 0.14rem; white-space: nowrap;
   }
   th.v9-col-share-caliper .v9-th-sort, th:has(> [data-sort-key="share"]) .v9-th-sort, th[data-col="share"] .v9-th-sort { padding-inline-end: 1rem; }
+  .v9-speed-table th:last-child:not(.v9-col-actions-sticky) .v9-th-sort { padding-inline-end: 0.95rem; }
 
   /* Rail Pin Toggle Button (Visible >= 1100px Desktop Only) */
   .v9-rail-hdr-actions { display: inline-flex; align-items: center; gap: calc(var(--density-row-py, 0.4rem) * 0.5); flex-shrink: 0; }
@@ -261,8 +263,10 @@
   @media (max-width: 639px) {
     .v9-stage .v9-table th:has(> .v9-th-sort) { padding: 0; }
     .v9-stage .v9-th-sort { min-inline-size: 0; min-block-size: calc(18px + var(--density-row-py, 0.4rem) * 3.1); padding: calc(var(--density-row-py, 0.4rem) * 0.55) calc(var(--density-row-px, 0.65rem) * 0.35); font-size: var(--ts-xs); gap: 0.12rem; }
+    .v9-stage .v9-table th.num .v9-th-sort, .v9-stage .v9-speed-table th .v9-th-sort { padding-inline-end: 0.75rem; }
     .v9-stage .v9-billing-table :is(.v9-th-sort, .v9-th-lbl) { font-size: var(--ts-xs); letter-spacing: 0.02em; }
     .v9-stage .v9-table th:is(.v9-col-share-caliper, :has(> [data-sort-key="share"]), [data-col="share"]) .v9-th-sort { padding-inline-end: 1rem; }
+    .v9-stage .v9-speed-table th:last-child:not(.v9-col-actions-sticky) .v9-th-sort { padding-inline-end: 0.9rem; }
     .v9-stage .v9-bar-cell { min-inline-size: 74px; }
     .v9-stage .v9-sub-unreg-child td:first-child { padding-inline-start: calc(var(--density-row-px, 0.65rem) + 0.25rem); }
     .v9-stage .v9-sub-rollup-btn { min-block-size: 26px; white-space: normal; line-height: 1.25; }

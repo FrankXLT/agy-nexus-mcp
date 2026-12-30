@@ -235,7 +235,7 @@ def test_switchers_svg_icons_mobile_collapse_and_css_rules(tmp_path: Path) -> No
         assert "block-size: 26px" in css and "block-size: 22px" in css
 
     assert not _EXT_URL_RE.search((V9_DIR / "v9_project_palette.js").read_text(encoding="utf-8"))
-    probe = _vm_prelude(("v9_project_palette.js", "v9_workload_diff.js", "v9_workload_unified.js", "v9_speed_card.js")) + r"""
+    probe = _vm_prelude(("v9_project_palette.js", "v9_workload_diff.js", "v9_workload_unified.js", "v9_speed_runs.js", "v9_speed_card.js")) + r"""
 ctx.V9.WorkloadUnified.init({ model_series: { dates: ["2026-12-26"], keys: ["hydrogen"], layers: { hydrogen: [5] } } });
 assert.ok(stack.classList.contains("is-wlu-unified"));
 const wTabs = stack.querySelectorAll('[role="tab"]');
@@ -262,7 +262,7 @@ def test_bridge_auto_hide_and_scatter_caption_clearance(tmp_path: Path) -> None:
         "agy_v9_workload_diff": "split",
         "agy_v9_speed_card": json.dumps({"view": "models", "overlay": "scatter", "preset": "cache", "difficulty": "split", "showDeprecated": False}),
     }
-    probe = _vm_prelude(("v9_project_palette.js", "v9_workload_diff.js", "v9_workload_unified.js", "v9_speed_trends.js", "v9_speed_plot.js", "v9_speed_card.js"), init_store) + r"""
+    probe = _vm_prelude(("v9_project_palette.js", "v9_workload_diff.js", "v9_workload_unified.js", "v9_speed_runs.js", "v9_speed_trends.js", "v9_speed_plot.js", "v9_speed_card.js"), init_store) + r"""
 const caretEl = mkNode("div", "v9ModelCaretToggle"), sessCtrlEl = mkNode("div", "v9ProjSessionCtrl");
 docBody.querySelector("#v9ModelCard").appendChild(caretEl); docBody.querySelector("#v9ProjCard").appendChild(sessCtrlEl);
 const oneTierBundle = {
@@ -300,23 +300,23 @@ assert.strictEqual(caretEl.hidden, true);
 
 const spData = {
   total_runs: 5, model_total_runs: 5, has_cache_data: false,
-  by_model: [{ key: "hydrogen", label: "Hydrogen", runs: 5, clean_pct: 95, sec_per_step: 2.0, effort: "M", deprecated: false }],
-  by_role: [{ key: "repo-scout", label: "Repo Scout", runs: 5, clean_pct: 95, sec_per_step: 2.0, effort: "L", deprecated: false }],
-  by_project: [{ key: "p1", label: "Project 1", runs: 5, clean_pct: 95, sec_per_step: 2.0, effort: "M", deprecated: true }],
-  effort_medians: { models: [{ key: "hydrogen", effort: "M", runs: 5, clean_pct: 95, sec_per_step: 2.0 }], projects: [{ key: "p1", effort: "M", runs: 5, clean_pct: 95, sec_per_step: 2.0 }] },
-  runs: [{ r: "repo-scout", m: "hydrogen", e: "M", b: "5h", sps: 2.0, fp: 95 }],
+  by_model: [{ key: "hydrogen", label: "Hydrogen", runs: 5, clean_pct: 95, sec_per_step: 2.0, tokens: 5000, effort: "M", deprecated: false }],
+  by_role: [{ key: "repo-scout", label: "Repo Scout", runs: 5, clean_pct: 95, sec_per_step: 2.0, tokens: 5000, effort: "L", deprecated: false }],
+  by_project: [{ key: "p1", label: "Project 1", runs: 5, clean_pct: 95, sec_per_step: 2.0, tokens: 5000, effort: "M", deprecated: true }],
+  effort_medians: { models: [{ key: "hydrogen", effort: "M", runs: 5, clean_pct: 95, sec_per_step: 2.0, tokens: 5000 }], projects: [{ key: "p1", effort: "M", runs: 5, clean_pct: 95, sec_per_step: 2.0, tokens: 5000 }] },
+  runs: [{ r: "repo-scout", m: "hydrogen", e: "M", b: "5h", sps: 2.0, tk: 5000, fp: 95 }],
 };
 ctx.V9.SpeedCard.render({ speed_first_pass: spData });
 const spHtml = speedCard.innerHTML;
-assert.ok(!spHtml.includes('value="cache"') && spHtml.includes('value="first_pass" selected'));
+assert.ok(!spHtml.includes('value="cache"') && spHtml.includes('value="pace" selected') && spHtml.includes(">Runs</button>") && spHtml.includes(">Off</button>"));
 assert.strictEqual(JSON.parse(store.agy_v9_speed_card).preset, "cache");
 assert.ok(!spHtml.includes("v9-speed-diff-seg") && !spHtml.includes("data-speed-dep-toggle") && !spHtml.includes("data-speed-reset"));
 
-const spDep = Object.assign({}, spData, { by_model: [spData.by_model[0], { key: "argon", label: "Argon", runs: 2, clean_pct: 90, sec_per_step: 3.0, effort: "H", deprecated: true }] });
+const spDep = Object.assign({}, spData, { by_model: [spData.by_model[0], { key: "argon", label: "Argon", runs: 2, clean_pct: 90, sec_per_step: 3.0, tokens: 6000, effort: "H", deprecated: true }] });
 ctx.V9.SpeedCard.render({ speed_first_pass: spDep });
 assert.ok(speedCard.innerHTML.includes("data-speed-dep-toggle"));
 speedCard.querySelector = (s) => (s === "#v9SpeedPlotHost" ? plotHost : null);
-store.agy_v9_speed_card = JSON.stringify({ view: "projects", overlay: "off", preset: "first_pass", difficulty: "combined", showDeprecated: false });
+store.agy_v9_speed_card = JSON.stringify({ view: "projects", overlay: "off", preset: "pace", difficulty: "combined", showDeprecated: false });
 vm.runInNewContext(fs.readFileSync(""" + json.dumps(str(V9_DIR / "v9_speed_card.js")) + r""", "utf-8"), ctx);
 ctx.V9.SpeedCard.render({ speed_first_pass: spDep });
 assert.ok(!speedCard.innerHTML.includes("data-speed-dep-toggle"), "Deprecated hidden on Projects view");
@@ -335,7 +335,7 @@ const topGridY = Math.min(...gridLines.map((l) => Number(l.getAttribute("y1"))))
 const ring = svg.querySelector(".v9-speed-trend-ring") || svg.querySelector(".v9-speed-ring circle");
 const ringTop = Number(ring.getAttribute("cy")) - Number(ring.getAttribute("r"));
 const maxXTickY = Math.max(...tickLbls.map((t) => Number(t.getAttribute("y"))));
-assert.strictEqual(yCapY, 11);
+assert.strictEqual(yCapY, 12);
 assert.ok(yCapY < topGridY && yCapY < ringTop);
 assert.ok(xCapY === vb[3] - 8 && xCapY > maxXTickY);
 console.log(JSON.stringify({ ok: true }));
@@ -345,7 +345,7 @@ console.log(JSON.stringify({ ok: true }));
 
 def test_top10_recency_palette_parity_across_cards(tmp_path: Path) -> None:
     """Verify Top-10 most-recent projects (not heaviest) share exact swatches across Workload & Speed cards, rank 11+ grayscale."""
-    probe = _vm_prelude(("v9_ui_shared.js", "v9_project_palette.js", "v9_speed_trends.js", "v9_speed_plot.js", "v9_speed_card.js")) + r"""
+    probe = _vm_prelude(("v9_ui_shared.js", "v9_project_palette.js", "v9_speed_runs.js", "v9_speed_trends.js", "v9_speed_plot.js", "v9_speed_card.js")) + r"""
 const oldHeavy = Array.from({ length: 4 }, (_, i) => ({ project_id: "old_" + i, project_name: "Old " + i, window_steps: 9000 - i, last_updated_ts: 1000 + i }));
 const newLight = Array.from({ length: 10 }, (_, i) => ({ project_id: "new_" + i, project_name: "New " + i, window_steps: 20 + i, last_updated_ts: 2000 + i }));
 const byProject = [...oldHeavy, ...newLight].map((p) => ({ key: p.project_id, project_id: p.project_id, label: p.project_name, runs: p.window_steps > 100 ? 90 : 2, clean_pct: 92, sec_per_step: 2.5, last_updated_ts: p.last_updated_ts }));
@@ -379,14 +379,14 @@ def test_carets_pruning_subagent_models_persistence_and_plot_help(tmp_path: Path
     """Verify zero-row pruning, subagent tier model labels, 5h/7d carets, localStorage boot reset, and V9.PlotHelp."""
     init_store = {
         "agy_v9_workload_tab": "subagents", "agy_v9_workload_diff": "split",
-        "agy_v9_speed_card": json.dumps({"view": "subagents", "overlay": "age", "preset": "survival", "difficulty": "split", "showDeprecated": True, "soloKey": "stale_solo", "popoverId": "stale_pop"}),
+        "agy_v9_speed_card": json.dumps({"view": "subagents", "overlay": "scatter", "preset": "cache", "difficulty": "split", "showDeprecated": True, "soloKey": "stale_solo", "popoverId": "stale_pop"}),
     }
-    probe = _vm_prelude(("v9_project_palette.js", "v9_plot_help.js", "v9_workload_diff.js", "v9_workload_unified.js", "v9_speed_card.js"), init_store) + r"""
+    probe = _vm_prelude(("v9_project_palette.js", "v9_plot_help.js", "v9_workload_diff.js", "v9_workload_unified.js", "v9_speed_runs.js", "v9_speed_card.js"), init_store) + r"""
 ["v9HeatHeading", "v9LiveQuotaTitle", "v9SpeedTitle", "v9WireTitle", "v9CadenceTitle"].forEach((hid) => docBody.appendChild(mkNode("h2", hid)));
 ctx.AgyV9.state.soloModel = "old_m"; ctx.AgyV9.state.soloSubagent = "old_s"; ctx.AgyV9.state.soloProject = "old_p";
 assert.strictEqual(ctx.V9.SpeedCard.getState().soloKey, "");
 assert.strictEqual(ctx.V9.SpeedCard.getState().popoverId, "");
-assert.strictEqual(ctx.V9.SpeedCard.getState().preset, "survival");
+assert.strictEqual(ctx.V9.SpeedCard.getState().preset, "cache");
 
 const bundle = {
   project_scope: { project_name: "Alpha Scope" },
@@ -433,7 +433,7 @@ ctx.V9.WorkloadUnified.setTab("models"); ctx.V9.WorkloadUnified.setDifficulty("c
 const cModComb = ctx.V9.PlotHelp.getContent("workload");
 assert.ok(cModComb.answers !== cSubSplit.answers && cModComb.guides.includes("Combined"));
 const cSpd = ctx.V9.PlotHelp.getContent("speed");
-assert.ok(/survival/i.test(cSpd.title) && cSpd.answers.includes("L-M-H effort tiers"));
+assert.ok(/cache efficiency/i.test(cSpd.title) && cSpd.answers.includes("L-M-H effort tiers") && cSpd.guides.includes("Locked Scales"));
 
 for (const [w, h] of [[390, 844], [860, 1080], [1440, 900]]) {
   vw = w; vh = h;

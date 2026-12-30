@@ -360,7 +360,7 @@ def test_wave6_addendum_wire_drawer_errors_card_and_line_budgets(tmp_path: Path)
     """Wave 6 Addendum: #v9WireCallsDrawer, Show All N toggle, ErrorsCard 4-cell strip, zero snake_case, <=500L caps."""
     res = _run_v9_vm(tmp_path, "wave6_addendum.js", [
         "v9_state.js", "v9_workspaces_state.js", "v9_demo_docs.js", "v9_demo_quota.js", "v9_demo_recent.js",
-        "v9_demo_adapter.js", "v9_analytics.js", "v9_errors_card.js",
+        "v9_demo_adapter.js", "v9_wire_card.js", "v9_analytics.js", "v9_errors_card.js",
     ], """
 const bEmpty = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0);
 bEmpty.wire_telemetry = { total_recorded_calls: 0, avg_kb: 0, max_kb: 0, budget_compliance_pct: 100, recent_calls: [], protocol_handshakes: { mcp_servers: [
@@ -386,7 +386,7 @@ const expandedOrder = expandedTrs.map((tr) => { const tds = tr.querySelectorAll(
 const wireClientHtml = elems.v9WireClientHost.innerHTML, wireClientText = elems.v9WireClientHost.textContent || "";
 const bCalls = Object.assign({}, bEmpty, { wire_telemetry: Object.assign({}, bEmpty.wire_telemetry, { total_recorded_calls: 2, recent_calls: [{ ts: "2026-12-07T12:00:00Z", server: "srv-a", tool: "polyglot_search", product: "antigravity_ide", kb: 1.5, duration_ms: 42 }, { ts: "2026-12-07T12:00:01Z", server: "srv-a", tool: "[rpc:prompts/list]", product: "antigravity_ide", kb: 0.4, duration_ms: 5 }] }) });
 V9.Analytics.renderWireSection(bCalls);
-const populatedDrawer = { hidden: elems.v9WireCallsDrawer.hidden, hasHiddenCls: elems.v9WireCallsDrawer.classList.contains("hidden"), display: elems.v9WireCallsDrawer.style.display || "", colHeaders: elems.v9WireCallsHost.querySelectorAll("th").map((th) => th.textContent), rowCount: elems.v9WireCallsHost.querySelector("tbody").querySelectorAll("tr").length };
+const populatedDrawer = { hidden: elems.v9WireCallsDrawer.hidden, hasHiddenCls: elems.v9WireCallsDrawer.classList.contains("hidden"), display: elems.v9WireCallsDrawer.style.display || "", colHeaders: elems.v9WireCallsHost.querySelectorAll("th").map((th) => th.querySelector("span")?.textContent || th.textContent), rowCount: elems.v9WireCallsHost.querySelector("tbody").querySelectorAll("tr").length };
 const drawerTools = elems.v9WireCallsHost.querySelector("tbody").querySelectorAll("tr").map((tr) => tr.querySelector(".v9-wire-subtool-name")?.textContent || tr.querySelectorAll("td")[0]?.textContent || "");
 const drawerHtml = elems.v9WireCallsHost.innerHTML;
 const bErr = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0);
@@ -413,7 +413,7 @@ console.log(JSON.stringify({
     assert ["18.4" in res["expandedOrder"][0][1], "12.1" in res["expandedOrder"][1][1], "8.2" in res["expandedOrder"][2][1], "5.1" in res["expandedOrder"][3][1]] == [True, True, True, True]
     assert "Unused in Window" not in res["wireClientText"] and "Window Calls" not in res["wireClientText"]
     assert "v9-adj-pill" not in res["wireClientHtml"] and "unused_mcps" not in res["wireClientHtml"]
-    assert res["populatedDrawer"] == {"hidden": False, "hasHiddenCls": False, "display": "", "colHeaders": ["Sub-Tool", "Calls", "Avg ms", "Avg KB", "<20 KB %"], "rowCount": 1}
+    assert res["populatedDrawer"] == {"hidden": False, "hasHiddenCls": False, "display": "", "colHeaders": ["Sub-Tool", "Calls", "P50 / P95 ms", "P50 / P95 KB", "Gemini <20 KB"], "rowCount": 1}
     assert res["drawerTools"] == ["polyglot_search"] and "[rpc:prompts/list]" not in res["drawerHtml"] and 'data-v9-table="top_mcp_subtools"' in res["drawerHtml"]
     assert res["hasSummaryStrip"] and res["kpiCount"] == 4 and res["startupTagText"] == "Startup probes" and res["insightHidden"]
     assert not _SNAKE_UI_RE.search(res["errText"]) and not _SNAKE_UI_RE.search(res["errHtml"])

@@ -397,7 +397,7 @@ console.log(JSON.stringify({{ legAll, sumAll, leg5h, leg7d, lqHtml, pacerProj5, 
     assert "Carbon dup" not in out["legAll"] and "Misclassified 7d" not in out["legAll"] and "Misclassified 7d" not in out["leg5h"]
     assert "5 series" in out["sumAll"] and "waiting for telemetry" not in out["sumAll"]
     assert out["lqHtml"].count('<section class="v9-pacer-panel') == 2
-    assert out["lqHtml"].count('class="v9-pacer-svg"') == 2 and "Standby" not in out["lqHtml"] and "Standby" not in out["resetsHtml"]
+    assert out["lqHtml"].count('class="v9-pacer-svg"') == 2 and "100% \u00b7 Standby" in out["lqHtml"] and "Standby" not in out["resetsHtml"]
     assert "v9-pacer-legend" in out["lqHtml"] and "Actual" in out["lqHtml"] and "Active Avg" in out["lqHtml"] and "Expected" in out["lqHtml"]
     for removed_pacer_cls in ("v9-pacer-exp-chip", "v9-pacer-bars", "v9-pacer-track", "v9PacerStatus"):
         assert removed_pacer_cls not in out["lqHtml"]

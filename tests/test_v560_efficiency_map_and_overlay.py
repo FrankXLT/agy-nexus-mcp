@@ -161,7 +161,7 @@ function mkEl(tag, id) {{
       _html = String(val || "");
       const mkB = (a) => Array.from(_html.matchAll(new RegExp(`<button[^>]*${{a}}="([^"]+)"`, "g"))).map((m) => {{ const b = mkEl("button"); b.setAttribute(a, m[1]); return b; }});
       const tM = _html.match(/<h2[^>]*id="v9SpeedTitle"[^>]*>([\\s\\S]*?)<\\/h2>/), sM = _html.match(/<select[^>]*data-speed-preset-select="([^"]+)"/);
-      const sEl = sM ? Object.assign(mkEl("select"), {{ value: "first_pass" }}) : null;
+      const sEl = sM ? Object.assign(mkEl("select"), {{ value: "cache" }}) : null;
       if (sEl) sEl.setAttribute("data-speed-preset-select", sM[1]);
       node._q = {{ "[data-speed-view]": mkB("data-speed-view"), "[data-speed-overlay]": mkB("data-speed-overlay"), "[data-speed-preset-select]": sEl ? [sEl] : [], "#v9SpeedPlotHost": _html.includes('id="v9SpeedPlotHost"') ? mkEl("div", "v9SpeedPlotHost") : null, "#v9SpeedTitle": tM ? Object.assign(mkEl("h2", "v9SpeedTitle"), {{ textContent: tM[1].replace(/<[^>]+>/g, "") }}) : null }};
     }},
@@ -179,9 +179,9 @@ const ctx = {{
   localStorage: {{ getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => {{ store[k] = String(v); }}, removeItem: (k) => {{ delete store[k]; }} }},
 }};
 ctx.AgyV9 = ctx.V9; ctx.window = ctx.globalThis = ctx;
-for (const fp of {json.dumps([str(V9_DIR / f) for f in ("v9_table_sort.js", "v9_speed_plot.js", "v9_speed_card.js", "v9_plot_help.js")])}) vm.runInNewContext(fs.readFileSync(fp, "utf-8"), ctx);
-const mkRow = (k, lbl, c, eF) => ({{ key: k, [eF]: k, label: lbl, runs: 5, sps: 2.0, dur_min: 1.5, steps: 6, clean_pct: c, survival_pct: c, cache_pct: c, rework_rate_pct: 100 - c, p25_clean: Math.max(0, c - 3), p75_clean: Math.min(100, c + 3), p25_survival: Math.max(0, c - 3), p75_survival: Math.min(100, c + 3), p25_cache: Math.max(0, c - 3), p75_cache: Math.min(100, c + 3), p25_rework: Math.max(0, 97 - c), p75_rework: Math.min(100, 103 - c), p25_sps: 1.2, p75_sps: 2.8, p25_steps: 4, p75_steps: 8, p25_dur_min: 1.0, p75_dur_min: 2.2 }});
-const mkRun = (idF, k, c) => ({{ id: k + "_" + c, [idF]: k, e: "H", b: "5h", n: 1, sps: 2.1, dm: 1.5, st: 6, fp: c, sv: c, ch: c, rework: c === 0 ? 0 : 100 - c }});
+for (const fp of {json.dumps([str(V9_DIR / f) for f in ("v9_table_sort.js", "v9_speed_runs.js", "v9_speed_plot.js", "v9_speed_card.js", "v9_plot_help.js")])}) vm.runInNewContext(fs.readFileSync(fp, "utf-8"), ctx);
+const mkRow = (k, lbl, c, eF) => ({{ key: k, [eF]: k, label: lbl, runs: 5, sps: 2.0, dur_min: 1.5, steps: 6, clean_pct: c, cache_pct: c, p25_clean: Math.max(0, c - 3), p75_clean: Math.min(100, c + 3), p25_cache: Math.max(0, c - 3), p75_cache: Math.min(100, c + 3), p25_sps: 1.2, p75_sps: 2.8, p25_steps: 4, p75_steps: 8, p25_dur_min: 1.0, p75_dur_min: 2.2 }});
+const mkRun = (idF, k, c) => ({{ id: k + "_" + c, [idF]: k, e: "H", b: "5h", n: 1, sps: 2.1, dm: 1.5, st: 6, fp: c, ch: c }});
 const speedData = {{
   total_runs: 11, model_total_runs: 11, has_cache_data: true, bucket_label: "6h",
   by_role: [mkRow("gemini-surgeon", "Surgeon", 91, "role"), Object.assign(mkRow("repo-scout", "Scout", 0, "role"), {{ runs: 1 }})],
@@ -197,11 +197,12 @@ for (const v of [{{ btn: "models", scoped: null }}, {{ btn: "subagents", scoped:
   cardEl.querySelectorAll("[data-speed-view]").find((b) => b.getAttribute("data-speed-view") === v.btn).click();
   assert.strictEqual(cardEl.querySelector("#v9SpeedTitle").textContent, "Efficiency MapEfficiency Map");
   assert.ok(!cardEl.innerHTML.includes("Speed & First-Pass Success") && !cardEl.innerHTML.includes("Speed &amp; First-Pass Success"));
+  assert.ok(cardEl.innerHTML.includes(">Runs</button>") && cardEl.innerHTML.includes(">Off</button>"));
 }}
-for (const preset of ["first_pass", "cache", "survival", "rework"]) {{
+for (const preset of ["cache", "pace"]) {{
   const sel = cardEl.querySelectorAll("[data-speed-preset-select]")[0]; sel.value = preset; sel.change();
   const help = ctx.AgyV9.PlotHelp.getContent("speed");
-  assert.ok(help.title.startsWith("Efficiency Map") && help.guides.includes("0% to 100%"));
+  assert.ok(help.title.startsWith("Efficiency Map") && help.guides.includes(preset === "cache" ? "0%\\u2013100%" : "0.5s\\u201360s"));
 }}
 const tightData = {{
   by_role: [mkRow("gemini-surgeon", "Surgeon", 88, "role"), mkRow("repo-scout", "Scout", 95, "role")],
@@ -213,17 +214,22 @@ const tightData = {{
   effort_medians: speedData.effort_medians,
 }};
 const walk = (n, out = []) => {{ out.push(n); (n.children || []).forEach((c) => walk(c, out)); return out; }};
-for (const dataset of [speedData, tightData]) for (const view of ["models", "subagents", "projects", "sessions"]) for (const yKey of ["clean", "cache", "survival", "rework"]) for (const overlay of ["scatter", "spread", "off"]) {{
+const soloByView = {{ models: "hydrogen", subagents: "gemini-surgeon", projects: "proj-a", sessions: "sess-a" }};
+for (const dataset of [speedData, tightData]) for (const view of ["models", "subagents", "projects", "sessions"]) for (const yKey of ["cache", "clean"]) for (const overlay of ["scatter", "off"]) for (const soloKey of ["", soloByView[view]]) {{
   const host = mkEl("div");
-  ctx.AgyV9.SpeedPlot.renderPlot(host, {{ data: dataset, view, overlay, xKey: "sps", yKey }});
+  ctx.AgyV9.SpeedPlot.renderPlot(host, {{ data: dataset, view, overlay, xKey: "sps", yKey, soloKey }});
   const all = walk(host), svg = all.find((n) => n.tagName === "SVG");
   assert.ok(svg && String(svg.getAttribute("aria-label") || "").startsWith("Efficiency Map:"));
   const yTicks = all.filter((n) => (n.getAttribute("class") || "").includes("v9-speed-tick-lbl")).map((n) => n.textContent).filter((t) => t.endsWith("%"));
   assert.deepStrictEqual(yTicks, ["0%", "25%", "50%", "75%", "100%"]);
   const caps = all.filter((n) => (n.getAttribute("class") || "").includes("v9-speed-axis-cap"));
-  assert.strictEqual(Number(caps[0].getAttribute("y")), 11);
+  assert.strictEqual(Number(caps[0].getAttribute("y")), 12);
   assert.strictEqual(Number(caps[1].getAttribute("y")), Number(svg.getAttribute("height")) - 8);
   assert.strictEqual(all.filter((n) => n.getAttribute("data-clamped") === "low").length, 0);
+  const spanRings = all.filter((n) => n.getAttribute("data-span-badge") === "S");
+  assert.strictEqual(spanRings.length, soloKey ? 1 : 2);
+  const dots = all.filter((n) => String(n.getAttribute("class") || "").split(/\\s+/).includes("v9-speed-dot"));
+  assert.strictEqual(dots.length, overlay === "off" ? 0 : (soloKey ? 1 : 2));
 }}
 console.log(JSON.stringify({{ ok: true }}));
 """

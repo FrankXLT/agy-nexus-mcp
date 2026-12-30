@@ -7,10 +7,14 @@ import math
 from typing import Any
 
 from agy_nexus.model_pricing import is_model_sunset
-from agy_nexus.speed_helpers import _EFFORT_LABELS, _fin, _quantile, _sint
+from agy_nexus.speed_helpers import (
+    DEFAULT_MAX_SCATTER_RUNS, _EFFORT_LABELS, _fin, _quantile, _sint, select_per_view_scatter_runs,
+)
 
 WINDOW_5H_S, WINDOW_7D_S = 18000.0, 604800.0
 SCATTER_KEYS = ("r", "m", "ml", "e", "b", "ts", "st", "sps", "dm", "rw", "fp", "sv", "sf", "rl", "fs", "eo", "ch", "dep", "n", "tk")
+SCATTER_COLS: tuple[str, ...] = ("r", "m", "e", "b", "ts", "st", "sps", "dm", "rw", "fp", "sv", "sf", "rl", "fs", "eo", "ch", "tk", "p", "c", "mn", "cu", "cs")
+_BUCKET_CODES = {"5h": 0, "7d": 1, "older": 2}
 _EFFORT_ORDER = ("L", "M", "H")
 
 
@@ -65,13 +69,16 @@ def _horizon_slice(items: list[dict[str, Any]]) -> dict[str, Any]:
             "rework_rate_pct": 0.0, "sec_per_step": None, "median_dur_min": None, "avg_steps": 0.0,
             "total_tokens": 0, "tokens_per_run": 0, "median_tokens": 0,
         }
-    rework_runs = sum(_sint(x.get("rw")) for x in items)
-    gross_lines = sum(max(0, _sint(x.get("_gl"))) for x in items)
-    surv_lines = sum(max(0, _sint(x.get("_sl"))) for x in items)
-    rework_rate_pct = _safe_round((rework_runs / runs) * 100.0, 1)
-    rw_base = rework_rate_pct if rework_rate_pct is not None else 0.0
-    clean_pct = _safe_round(max(0.0, 100.0 - rw_base), 1)
-    survival_pct = _safe_round((surv_lines / gross_lines) * 100.0, 1) if gross_lines > 0 else clean_pct
+    rw_items = [x for x in items if not x.get("_no_rw")]
+    if rw_items:
+        rework_runs = sum(_sint(x.get("rw")) for x in rw_items)
+        gross_lines = sum(max(0, _sint(x.get("_gl"))) for x in rw_items)
+        surv_lines = sum(max(0, _sint(x.get("_sl"))) for x in rw_items)
+        rework_rate_pct = _safe_round((rework_runs / len(rw_items)) * 100.0, 1)
+        clean_pct = _safe_round(max(0.0, 100.0 - (rework_rate_pct if rework_rate_pct is not None else 0.0)), 1)
+        survival_pct = _safe_round((surv_lines / gross_lines) * 100.0, 1) if gross_lines > 0 else clean_pct
+    else:
+        rework_rate_pct = clean_pct = survival_pct = None
     tot_in = sum(max(0, _sint(x.get("_in"))) for x in items)
     tot_ch = sum(max(0, _sint(x.get("_ch"))) for x in items)
     cache_pct = _safe_round(max(0.0, min(100.0, (tot_ch / tot_in) * 100.0)), 1) if tot_in > 0 else None
@@ -126,25 +133,27 @@ def summarize_cohort(
     w5, w7 = _fin(window_5h_s, WINDOW_5H_S), _fin(window_7d_s, WINDOW_7D_S)
     items_5h = [x for x in items if math.isfinite(a := _fin(x.get("_age_s"), math.nan)) and a <= w5]
     items_7d = [x for x in items if math.isfinite(a := _fin(x.get("_age_s"), math.nan)) and a <= w7]
+    rw_items = [x for x in items if not x.get("_no_rw")]
+    rw_5h, rw_7d = [x for x in items_5h if not x.get("_no_rw")], [x for x in items_7d if not x.get("_no_rw")]
     span = _horizon_slice(items)
     runs, runs_5h, runs_7d = span["runs"], len(items_5h), len(items_7d)
-    gross_lines = sum(max(0, _sint(x.get("_gl"))) for x in items)
-    surv_lines = sum(max(0, _sint(x.get("_sl"))) for x in items)
-    clean_5h = _safe_round(max(0.0, 100.0 - (sum(_sint(x.get("rw")) for x in items_5h) / runs_5h) * 100.0), 1) if runs_5h else None
-    clean_7d = _safe_round(max(0.0, 100.0 - (sum(_sint(x.get("rw")) for x in items_7d) / runs_7d) * 100.0), 1) if runs_7d else None
+    gross_lines = sum(max(0, _sint(x.get("_gl"))) for x in rw_items)
+    surv_lines = sum(max(0, _sint(x.get("_sl"))) for x in rw_items)
+    clean_5h = _safe_round(max(0.0, 100.0 - (sum(_sint(x.get("rw")) for x in rw_5h) / len(rw_5h)) * 100.0), 1) if rw_5h else None
+    clean_7d = _safe_round(max(0.0, 100.0 - (sum(_sint(x.get("rw")) for x in rw_7d) / len(rw_7d)) * 100.0), 1) if rw_7d else None
     sps_vals = [float(x["sps"]) for x in items if x.get("sps") is not None and math.isfinite(_fin(x.get("sps"), math.nan))]
     dm_vals = [float(x["dm"]) for x in items if x.get("dm") is not None and math.isfinite(_fin(x.get("dm"), math.nan))]
     step_vals = [float(max(0, _sint(x.get("st")))) for x in items]
-    fp_vals = [float(_fin(x.get("fp"), 0.0)) for x in items]
-    sv_vals = [float(_fin(x.get("sv"), 0.0)) for x in items]
+    fp_vals = [float(_fin(x.get("fp"), 0.0)) for x in rw_items]
+    sv_vals = [float(_fin(x.get("sv"), 0.0)) for x in rw_items]
     ch_vals = [float(x["ch"]) for x in items if x.get("ch") is not None and math.isfinite(_fin(x.get("ch"), math.nan))]
-    real_sv = [float(_fin(x.get("sv"), 0.0)) for x in items if not x.get("sf")]
+    real_sv = [float(_fin(x.get("sv"), 0.0)) for x in rw_items if not x.get("sf")]
     sv_q_vals = real_sv or sv_vals
     rw_pct_vals = [round(100.0 - v, 1) for v in fp_vals]
     toks = [float(t) for x in items if (t := _sint(x.get("_tok"))) > 0]
     return {
         "runs": runs, "runs_5h": runs_5h, "runs_7d": runs_7d,
-        "rework_runs": sum(_sint(x.get("rw")) for x in items),
+        "rework_runs": sum(_sint(x.get("rw")) for x in rw_items) if rw_items else None,
         "rework_loops": sum(max(0, _sint(x.get("rl"))) for x in items),
         "failed_steps": sum(max(0, _sint(x.get("fs"))) for x in items),
         "edit_ops": sum(max(0, _sint(x.get("eo"))) for x in items),
@@ -260,6 +269,47 @@ def stratified_scatter_runs(
     return [{k: (x.get("n", 1) if k == "n" else (x["tk"] if x.get("tk") is not None else max(0, _sint(x.get("_tok")))) if k == "tk" else x[k]) for k in keep_keys} for x in chosen]
 
 
+def _ind_sort_key(x: dict[str, Any]) -> tuple[int, int, str, str, str, str]:
+    """Newest-first sort key for individual scatter runs."""
+    return (-_sint(x.get("ts")), -_sint(x.get("st")), str(x.get("r") or ""), str(x.get("m") or ""), str(x.get("_pid") or x.get("p") or ""), str(x.get("_cid") or x.get("cid") or ""))
+
+
+def pack_individual_scatter_runs(
+    all_runs: list[dict[str, Any]], max_scatter_runs: int = DEFAULT_MAX_SCATTER_RUNS,
+) -> dict[str, Any]:
+    """Pack up to max_scatter_runs newest individual runs into interned 22-col arrays."""
+    cap = max(0, _sint(max_scatter_runs, 0))
+    if cap == 0 or not all_runs:
+        return {"scatter_mode": "individual", "scatter_cap": cap, "scatter_tables": {"r": [], "m": [], "p": [], "c": []}, "scatter_cols": list(SCATTER_COLS), "scatter_runs": []}
+    chosen = select_per_view_scatter_runs(all_runs, cap, _ind_sort_key)
+    tbls: dict[str, list[str]] = {"r": [], "m": [], "p": [], "c": []}
+    maps: dict[str, dict[str, int]] = {"r": {}, "m": {}, "p": {}, "c": {}}
+
+    def _intern(k: str, val: str) -> int:
+        if (i := maps[k].get(val)) is not None:
+            return i
+        maps[k][val] = (i := len(tbls[k]))
+        tbls[k].append(val)
+        return i
+
+    rows: list[list[Any]] = []
+    for x in chosen:
+        cid = str(x.get("_cid") or x.get("cid") or "")
+        no_rw = bool(x.get("_no_rw"))
+        fp_v, sv_v = (None, None) if no_rw else (_safe_round(x.get("fp"), 1), _safe_round(x.get("sv"), 1))
+        rows.append([
+            _intern("r", str(x.get("r") or "")), _intern("m", str(x.get("m") or "")), str(x.get("e") or ""),
+            _BUCKET_CODES.get(str(x.get("b") or ""), 2), _sint(x.get("ts")), max(0, _sint(x.get("st"))),
+            _safe_round(x.get("sps"), 2), _safe_round(x.get("dm"), 2), 1 if _sint(x.get("rw")) else 0,
+            None if no_rw else (0.0 if fp_v is None else fp_v), None if no_rw else (0.0 if sv_v is None else sv_v), 1 if x.get("sf") else 0,
+            max(0, _sint(x.get("rl"))), max(0, _sint(x.get("fs"))), max(0, _sint(x.get("eo"))),
+            _safe_round(x.get("ch"), 1), max(0, _sint(x.get("_tok") if x.get("_tok") is not None else x.get("tk"))),
+            _intern("p", str(x.get("_pid") or x.get("p") or "")), _intern("c", cid) if cid else -1, 1 if x.get("_main") else 0,
+            round(_fin(x.get("cu"), 0.0), 6), round(_fin(x.get("cs"), 0.0), 6),
+        ])
+    return {"scatter_mode": "individual", "scatter_cap": cap, "scatter_tables": tbls, "scatter_cols": list(SCATTER_COLS), "scatter_runs": rows}
+
+
 def _resolve_run_identity(
     x: dict[str, Any], db_convs: dict[str, dict[str, Any]], projects_map: dict[str, dict[str, Any]],
 ) -> tuple[str, str, str, str]:
@@ -346,9 +396,10 @@ def build_project_and_session_speed(
     model_labels: dict[str, str] | None = None,
     bucket_s: int = 21600,
     now_ep: float = 0.0,
-    max_scatter_runs: int = 280,
+    max_scatter_runs: int = DEFAULT_MAX_SCATTER_RUNS,
     target_pid: str = "",
     p_hier: dict[str, Any] | None = None,
+    include_legacy_slices: bool = True,
 ) -> dict[str, Any]:
     """Build by_project, project_runs, effort_medians_projects, and target-scoped session speed cohorts."""
     db_map, p_map, m_labels = db_convs or {}, projects_map or {}, model_labels or {}
@@ -394,8 +445,10 @@ def build_project_and_session_speed(
         by_project, sum(_sint(r.get("runs_5h")) for r in by_project), sum(_sint(r.get("runs_7d")) for r in by_project),
     )
 
-    proj_sliced = bucket_scatter_runs(norm_runs, bucket_s, now_ep, m_labels, group_mode="project")
-    project_runs = stratified_scatter_runs(proj_sliced, max_scatter_runs, "p", extra_keys=("p", "pl", "cid"))
+    project_runs = (
+        stratified_scatter_runs(bucket_scatter_runs(norm_runs, bucket_s, now_ep, m_labels, group_mode="project"), max_scatter_runs, "p", extra_keys=("p", "pl", "cid"))
+        if include_legacy_slices else []
+    )
     effort_medians_projects = _build_entity_effort_rows(proj_eff_groups, is_session=False)
 
     if not clean_target_pid:
@@ -419,8 +472,10 @@ def build_project_and_session_speed(
         by_session, sum(_sint(r.get("runs_5h")) for r in by_session), sum(_sint(r.get("runs_7d")) for r in by_session),
     )
 
-    sess_sliced = bucket_scatter_runs(target_runs, bucket_s, now_ep, m_labels, group_mode="session")
-    session_runs = stratified_scatter_runs(sess_sliced, max_scatter_runs, "cid", extra_keys=("cid", "sl"))
+    session_runs = (
+        stratified_scatter_runs(bucket_scatter_runs(target_runs, bucket_s, now_ep, m_labels, group_mode="session"), max_scatter_runs, "cid", extra_keys=("cid", "sl"))
+        if include_legacy_slices else []
+    )
     effort_medians_sessions = _build_entity_effort_rows(sess_eff_groups, is_session=True, target_pid=clean_target_pid)
     return {
         "by_project": by_project, "effort_medians_projects": effort_medians_projects, "project_runs": project_runs,

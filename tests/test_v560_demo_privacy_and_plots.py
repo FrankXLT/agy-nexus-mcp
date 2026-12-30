@@ -298,7 +298,7 @@ def test_v560_demo_snapshot_has_real_telemetry_and_clean_project_names() -> None
     )
     proc = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True)
     info = json.loads(proc.stdout.strip())
-    assert info["ver"] == "5.6.1"
+    assert info["ver"] == "5.6.2"
     assert info["runs"] > 0
     assert info["hasDw"] is True
     assert info["hasDcp"] is True

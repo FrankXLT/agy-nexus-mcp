@@ -1,16 +1,16 @@
 {
   "bundles": {
     "v9_auth_boot": {
-      "bytes": 12727,
+      "bytes": 20836,
       "ext": "js",
-      "filename": "v9_auth_boot.2c4d7a58.min.js",
-      "hash": "2c4d7a58",
-      "rel_path": "v9/dist/v9_auth_boot.2c4d7a58.min.js",
-      "sha256": "2c4d7a58462eb10e83d9865b15e811d9ba88bed6cdf7c9f3bcdb2e7b5490bd3e",
+      "filename": "v9_auth_boot.ee4348d7.min.js",
+      "hash": "ee4348d7",
+      "rel_path": "v9/dist/v9_auth_boot.ee4348d7.min.js",
+      "sha256": "ee4348d74d2d8da420d79d6c84d3f913b347e753638194c77ca624e74e975187",
       "sources": [
         "web/v9/v9_auth_boot.js"
       ],
-      "web_path": "/web/v9/dist/v9_auth_boot.2c4d7a58.min.js"
+      "web_path": "/web/v9/dist/v9_auth_boot.ee4348d7.min.js"
     },
     "v9_gallery_tools": {
       "bytes": 29398,
@@ -26,12 +26,12 @@
       "web_path": "/web/v9/dist/v9_gallery_tools.cc494492.min.js"
     },
     "v9_studio_css": {
-      "bytes": 814991,
+      "bytes": 843499,
       "ext": "css",
-      "filename": "v9_studio_css.556f7801.min.css",
-      "hash": "556f7801",
-      "rel_path": "v9/dist/v9_studio_css.556f7801.min.css",
-      "sha256": "556f7801b7b4c86efd9abcf8f9103f06f7fe0b2fcae607e224fb81da1ae1b341",
+      "filename": "v9_studio_css.76257413.min.css",
+      "hash": "76257413",
+      "rel_path": "v9/dist/v9_studio_css.76257413.min.css",
+      "sha256": "76257413e41dbc97583e2305b4c524255acd27bf6cb97c66c014f30443352415",
       "sources": [
         "web/v9/v9_layers.css",
         "web/v9/vendor/quiet-ui-tokens.css",
@@ -43,6 +43,7 @@
         "web/v9/v9_profile_drawer_ext.css",
         "web/v9/v9_rail.css",
         "web/v9/v9_analytics.css",
+        "web/v9/v9_wire_card.css",
         "web/v9/v9_workload_unified.css",
         "web/v9/v9_plot_help.css",
         "web/v9/v9_period_grid.css",
@@ -51,6 +52,7 @@
         "web/v9/v9_billing_unified.css",
         "web/v9/v9_efficiency_card.css",
         "web/v9/v9_speed_card.css",
+        "web/v9/v9_billing_scatter.css",
         "web/v9/v9_live_quota.css",
         "web/v9/v9_workspace.css",
         "web/v9/v9_tables_and_rail.css",
@@ -65,21 +67,24 @@
         "web/v9/v9_git.css",
         "web/v9/v9_git_rail.css",
         "web/v9/v9_workbench_chrome.css",
-        "web/v9/v9_corners.css"
+        "web/v9/v9_corners.css",
+        "web/v9/v9_widescreen_plots.css"
       ],
-      "web_path": "/web/v9/dist/v9_studio_css.556f7801.min.css"
+      "web_path": "/web/v9/dist/v9_studio_css.76257413.min.css"
     },
     "v9_studio_js": {
-      "bytes": 2221906,
+      "bytes": 2554710,
       "ext": "js",
-      "filename": "v9_studio_js.f0f039c0.min.js",
-      "hash": "f0f039c0",
-      "rel_path": "v9/dist/v9_studio_js.f0f039c0.min.js",
-      "sha256": "f0f039c0906d33c6e7dcb8d82f31665be9f7c671bc3e1d7a2e3a2d049caf9214",
+      "filename": "v9_studio_js.d0a3c0ca.min.js",
+      "hash": "d0a3c0ca",
+      "rel_path": "v9/dist/v9_studio_js.d0a3c0ca.min.js",
+      "sha256": "d0a3c0ca20571e1ef6e9a61f32d99859a01a0f843189f7e10e5c1072278fd9ac",
       "sources": [
         "web/v9/v9_ui_shared.js",
         "web/v9/v9_project_palette.js",
         "web/v9/v9_state.js",
+        "web/v9/v9_bucket_rollup.js",
+        "web/v9/v9_smart_loader.js",
         "web/v9/v9_analytics_state.js",
         "web/v9/v9_period_grid.js",
         "web/v9/v9_workspaces_state.js",
@@ -89,7 +94,11 @@
         "web/v9/v9_table_sort.js",
         "web/v9/v9_spark_bars.js",
         "web/v9/v9_caliper_bars.js",
+        "web/v9/v9_plot_trend_svgs.js",
+        "web/v9/v9_plot_guide_data.js",
+        "web/v9/v9_plot_guide_modal.js",
         "web/v9/v9_plot_help.js",
+        "web/v9/v9_demo_loader.js",
         "web/v9/v9_demo_docs.js",
         "web/v9/v9_demo_quota.js",
         "web/v9/v9_demo_speed.js",
@@ -106,6 +115,7 @@
         "web/v9/v9_pacer_math.js",
         "web/v9/v9_burndown.js",
         "web/v9/v9_quota_caret.js",
+        "web/v9/v9_wire_card.js",
         "web/v9/v9_charts.js",
         "web/v9/v9_heatmap.js",
         "web/v9/v9_quota_cards.js",
@@ -122,10 +132,15 @@
         "web/v9/v9_errors_card.js",
         "web/v9/v9_live_quota.js",
         "web/v9/v9_efficiency_card.js",
+        "web/v9/v9_subagent_shared.js",
         "web/v9/v9_speed_log.js",
         "web/v9/v9_speed_trends.js",
+        "web/v9/v9_speed_runs.js",
         "web/v9/v9_speed_plot.js",
+        "web/v9/v9_speed_actions.js",
         "web/v9/v9_speed_card.js",
+        "web/v9/v9_billing_scatter_plot.js",
+        "web/v9/v9_billing_scatter.js",
         "web/v9/v9_project_view.js",
         "web/v9/v9_workload_tables.js",
         "web/v9/v9_analytics.js",
@@ -153,24 +168,24 @@
         "web/v9/v9_git_view.js",
         "web/v9/v9_app.js"
       ],
-      "web_path": "/web/v9/dist/v9_studio_js.f0f039c0.min.js"
+      "web_path": "/web/v9/dist/v9_studio_js.d0a3c0ca.min.js"
     },
     "v9_vendor": {
-      "bytes": 1160500,
+      "bytes": 1160820,
       "ext": "js",
-      "filename": "v9_vendor.6e33bb74.min.js",
-      "hash": "6e33bb74",
-      "rel_path": "v9/dist/v9_vendor.6e33bb74.min.js",
-      "sha256": "6e33bb740235af5002faaeddc3c2b6b42723f004b3358d32845d2c9fc68a7764",
+      "filename": "v9_vendor.514f18d2.min.js",
+      "hash": "514f18d2",
+      "rel_path": "v9/dist/v9_vendor.514f18d2.min.js",
+      "sha256": "514f18d23f15e97c0e71ef0b79be079dafe27bca2a97fcd78bd190f161e3503a",
       "sources": [
         "web/v9/vendor/echarts.min.js",
         "web/v9/vendor/quiet-evidence-bundle.js",
         "web/v9/vendor/echarts-layout-defaults.js",
         "web/v9/vendor/echarts-quiet-adapter.js"
       ],
-      "web_path": "/web/v9/dist/v9_vendor.6e33bb74.min.js"
+      "web_path": "/web/v9/dist/v9_vendor.514f18d2.min.js"
     }
   },
   "partial": false,
-  "version": "5.6.1"
+  "version": "5.6.2"
 }

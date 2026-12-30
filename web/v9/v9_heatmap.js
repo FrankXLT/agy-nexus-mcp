@@ -99,7 +99,7 @@
     if (isWide) {
       let bestRem = Infinity;
       for (const g of [3, 4]) {
-        const c = Math.max(11, Math.min(28, Math.floor((availGridW - Math.max(0, count - 1) * g) / count)));
+        const c = Math.max(11, Math.min(18, Math.floor((availGridW - Math.max(0, count - 1) * g) / count)));
         const rem = availGridW - (count * c + Math.max(0, count - 1) * g);
         if (rem >= 0 && rem < bestRem) { bestRem = rem; gapPx = g; cellPx = c; }
       }

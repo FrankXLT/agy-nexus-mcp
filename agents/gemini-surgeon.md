@@ -31,10 +31,10 @@ Serve as the primary high-throughput workhorse for **everyday implementation, me
 - Cohesive module splits (`<= 500 lines`/file, ceiling `650 lines`, functions `<= 100 lines`)
 - Unit-test fixture expansions and CRUD/boilerplate wiring
 
-Leave fast Gemini Helium first-pass prototyping (layout exploration, spacing rhythm, draft micro-copy in standalone scratch UI prototypes, new isolated test files, or optional worktrees) to `rapid-prototyper`, and leave intricate SVG/ECharts geometry, complex multi-viewport grid math, and deep concurrency/state-machine modules to `gemini-specialist`.
+Leave fast Gemini Helium first-pass prototyping (greenfield scratch UI layouts, standalone SVG/diagram components, and net-new isolated test suites across 390px/860px/1440px and all 4 Quiet UI themes under Strong-Spec Guardrail Contract) to `rapid-prototyper`, and leave intricate SVG/ECharts geometry, complex multi-viewport grid math, and deep concurrency/state-machine modules to `gemini-specialist`.
 
 ### Execution Protocol & Step Budget (`<= 120` Steps)
-1. **AST-First Scoped Read**: Inspect ONLY assigned `OWNED_FILES`—pull single-symbol AST slices first via `polyglot_outline(..., symbol=...)` / `symbol:<path>#<sym>` (`agy-praxis-mcp` / `serena`) before `view_file(StartLine=..., EndLine=...)` or full-file reads; avoid scanning unrelated directories.
+1. **AST-First Scoped Read**: Inspect ONLY assigned `OWNED_FILES`—pull single-symbol AST slices first via `polyglot_outline(..., symbol=...)` / `symbol:<path>#<sym>` (`agy-praxis-mcp` / `serena`) before `view_file(StartLine=..., EndLine=...)` or full-file reads, and always pass an explicit `symbol=` filter on `polyglot_outline` calls for files `>= 300L` (`< 20 KB` payload); avoid scanning unrelated directories.
 2. **Sequential Surgical Edits**: Apply precise modifications using `multi_replace_file_content` (falling back to `replace_file_content` if unavailable in the active runtime), `write_to_file`, or Serena symbolic editing via `call_mcp_tool` while keeping cohesive modules `<= 500 lines` (ceiling `650 lines`, functions `<= 100 lines`). Never edit one file concurrently, and preserve all unrelated comments and docstrings.
 3. **Targeted Mid-Wave Validation**: Run only targeted single-file checks (`pytest <touched_test_file>` or syntax checks) via `run_command` mid-wave—leaving the full `pytest` suite, `--self-test`, and visual matrix to `test-auditor` at closeout.
 4. **Summary**: Report exact diff summary and modified file paths back to the Orchestrator.

@@ -368,25 +368,40 @@
   }
   function decorateWireTelemetry(b) {
     const prev = b.wire_telemetry && typeof b.wire_telemetry === "object" ? b.wire_telemetry : {};
-    if (Array.isArray(prev.window_calls) && prev.window_calls.length >= 24 && Array.isArray(prev.top_subtools) && prev.top_subtools.length > 0) {
-      if (!Array.isArray(prev.recent_calls) || prev.recent_calls.length < 24) prev.recent_calls = prev.window_calls.slice().reverse();
+    const p = b.period || {}, tf = String(p.timeframe || "").toLowerCase();
+    const sMs = p.start_date ? Date.parse(`${String(p.start_date).slice(0, 10)}T00:00:00Z`) : NaN;
+    const eMs = p.end_date ? Date.parse(`${String(p.end_date).slice(0, 10)}T23:59:59Z`) : NaN;
+    const spanDays = Number(p.total_days || p.window_days || (Number.isFinite(sMs) && Number.isFinite(eMs) ? Math.max(1, Math.round((eMs - sMs) / 86400000) + 1) : 0))
+      || (tf === "year" ? 180 : (tf === "quarter" ? 75 : (tf === "month" ? 21 : 7)));
+    const targetN = spanDays <= 7 ? 48 : (spanDays <= 35 ? 160 : (spanDays <= 100 ? 420 : 900));
+    if (Array.isArray(prev.window_calls) && prev.window_calls.length >= targetN && Array.isArray(prev.top_subtools) && prev.top_subtools.length > 0) {
+      if (!Array.isArray(prev.recent_calls) || prev.recent_calls.length < targetN) prev.recent_calls = prev.window_calls.slice().reverse();
+      if (prev.plotted_calls_count == null) prev.plotted_calls_count = prev.window_calls.length;
+      if (prev.truncated == null) prev.truncated = false;
       return;
     }
-    const baseTs = Date.UTC(2026, 11, 8, 10, 45, 0);
-    const winCalls = WIRE_SEED.map(([pi, srv, sub, ms, kb], i) => {
-      const bytes = Math.round(kb * 1024), cKb = r2(bytes / 1024);
-      return { ts: new Date(baseTs - (WIRE_SEED.length - 1 - i) * 47000).toISOString(), rpc: "tools/call", server: srv, subtool: sub, tool: sub, product: WIRE_PRODUCTS[pi], bytes, kb: cKb, est_tokens: Math.max(1, Math.round(bytes / 4)), under_20kb_budget: true, duration_ms: ms };
-    });
-    const byProd = {}, kbSum = winCalls.reduce((s, c) => s + c.kb, 0), maxKb = winCalls.reduce((m, c) => Math.max(m, c.kb), 0);
-    let totTok = 0;
-    winCalls.forEach((c) => {
-      totTok += c.est_tokens;
-      const p = byProd[c.product] || (byProd[c.product] = { calls: 0, tokens: 0, bytes: 0, kb: 0 });
-      p.calls += 1; p.tokens += c.est_tokens; p.bytes += c.bytes; p.kb = r2(p.bytes / 1024);
-    });
+    const spanEndMs = Number.isFinite(eMs) ? eMs : Date.UTC(2026, 11, 8, 22, 45, 0);
+    const spanStartMs = Number.isFinite(sMs) && sMs <= spanEndMs ? sMs : spanEndMs - Math.max(1, spanDays) * 86400000;
+    const spanDurMs = Math.max(60000, spanEndMs - spanStartMs), winCalls = [], byProd = {};
+    let kbSum = 0, maxKb = 0, totTok = 0, u20 = 0;
+    for (let i = 0; i < targetN; i += 1) {
+      const [pi, srv, sub, baseMs, baseKb] = WIRE_SEED[i % WIRE_SEED.length];
+      const h1 = hashStr(`${tf}:${spanDays}:${i}:${srv}:${sub}`), h2 = hashStr(`w:${i}:${baseMs}:${baseKb}`);
+      const u1 = (h1 % 10000) / 10000, u2 = ((h1 >>> 14) % 10000) / 10000, u3 = (h2 % 10000) / 10000;
+      const ms = Math.max(8, Math.round(baseMs * (0.65 + u1 * 0.85)));
+      const rawKb = baseKb > 17 && (i % 53 === 0) ? 20.6 + u2 * 2.8 : Math.min(19.8, Math.max(0.45, baseKb * (0.72 + u2 * 0.56)));
+      const bytes = Math.round(rawKb * 1024), cKb = r2(bytes / 1024), under20 = cKb <= 20, estTok = Math.max(1, Math.round(bytes / 4));
+      const ts = new Date(Math.round(spanStartMs + ((i + 0.1 + u3 * 0.8) / targetN) * spanDurMs)).toISOString(), prod = WIRE_PRODUCTS[pi];
+      if (under20) u20 += 1;
+      kbSum += cKb; maxKb = Math.max(maxKb, cKb); totTok += estTok;
+      const bp = byProd[prod] || (byProd[prod] = { calls: 0, tokens: 0, bytes: 0, kb: 0 });
+      bp.calls += 1; bp.tokens += estTok; bp.bytes += bytes; bp.kb = r2(bp.bytes / 1024);
+      winCalls.push({ ts, rpc: "tools/call", server: srv, subtool: sub, tool: sub, product: prod, bytes, kb: cKb, est_tokens: estTok, under_20kb_budget: under20, duration_ms: ms });
+    }
     b.wire_telemetry = Object.assign({}, prev, {
-      total_recorded_calls: winCalls.length, avg_kb: r2(kbSum / winCalls.length), max_kb: r2(maxKb), total_mcp_tokens: totTok,
-      budget_compliance_pct: 100.0, by_product: byProd, protocol_handshakes: prev.protocol_handshakes || {},
+      total_recorded_calls: winCalls.length, plotted_calls_count: winCalls.length, truncated: false,
+      avg_kb: r2(kbSum / winCalls.length), max_kb: r2(maxKb), total_mcp_tokens: totTok,
+      budget_compliance_pct: r1((u20 / winCalls.length) * 100), by_product: byProd, protocol_handshakes: prev.protocol_handshakes || {},
       schema_servers: prev.schema_servers || prev.protocol_handshakes?.schema_servers || [],
       top_subtools: buildTopSubtools(winCalls), window_calls: winCalls, recent_calls: winCalls.slice().reverse(),
     });

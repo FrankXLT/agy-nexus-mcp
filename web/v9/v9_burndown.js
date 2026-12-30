@@ -105,18 +105,19 @@
   });
   const splitProjPointsAt20 = pmCall("splitProjPointsAt20", () => ({ abovePts: [], belowPts: [] }));
 
+  const PACER_Y_TICKS = [0, 25, 50, 75, 100];
   function buildPacerAxis(isX, winKey, t, narrow) {
     const name = isX ? (winKey === "7d" ? "Elapsed (0d .. 7d)" : "Elapsed (0h .. 5h)") : "Remaining %";
     return {
-      type: "value", min: 0, max: 100, interval: isX ? (narrow ? 50 : (winKey === "7d" ? 25 : 20)) : 25,
+      type: "value", min: isX ? 0 : -4, max: isX ? 100 : 104, interval: isX ? (narrow ? 50 : (winKey === "7d" ? 25 : 20)) : 25,
       name, nameLocation: "middle", nameGap: isX ? (narrow ? 20 : 21) : (narrow ? 39 : 41), nameTextStyle: { color: t.muted, fontSize: sfs(11), fontFamily: t.fontMono },
-      axisLine: isX ? { lineStyle: { color: t.spine } } : { show: false }, axisTick: { show: false },
+      axisLine: isX ? { onZero: false, lineStyle: { color: t.spine } } : { show: false }, axisTick: isX ? { show: false } : { show: false, customValues: PACER_Y_TICKS },
       axisLabel: {
         color: t.muted, fontSize: sfs(narrow ? 10 : 10.5), fontFamily: t.fontMono, margin: 8,
-        ...(isX ? { alignMinLabel: "left", alignMaxLabel: "right" } : {}),
-        formatter: (v) => (!isX ? `${v}%` : (winKey === "7d" ? (v === 0 ? "0d" : (v === 100 ? "7d" : `${((v * 7) / 100).toFixed(1)}d`)) : `${Math.round((v * 5) / 10) / 10}h`)),
+        ...(isX ? { alignMinLabel: "left", alignMaxLabel: "right" } : { customValues: PACER_Y_TICKS }),
+        formatter: (v) => (!isX ? (PACER_Y_TICKS.includes(v) ? `${v}%` : "") : (winKey === "7d" ? (v === 0 ? "0d" : (v === 100 ? "7d" : `${((v * 7) / 100).toFixed(1)}d`)) : `${Math.round((v * 5) / 10) / 10}h`)),
       },
-      splitLine: { lineStyle: { color: t.grid, type: "dashed" } },
+      splitLine: isX ? { lineStyle: { color: t.grid, type: "dashed" } } : { show: false },
     };
   }
 
@@ -152,6 +153,15 @@
     }
   }
 
+  function resolvePacerCenterNotice(winKey, pacerDoc, bundle, stateOpts) {
+    const opts = stateOpts && typeof stateOpts === "object" ? stateOpts : {}, filter = normalizePoolFilter(opts.poolFilter);
+    if (!(filter.google || filter.partner)) return null;
+    const lq = bundle?.quota_and_pools?.live_quota || {}, isDemo = Boolean(V9.state?.demoMode || bundle?.demo_mode), hasLq = Boolean(lq.state || typeof lq.ls_alive === "boolean");
+    if (!isDemo && hasLq && (String(lq.state || "").toUpperCase() === "IDE_OFFLINE" || lq.ls_alive === false) && !lq.is_fresh) return { kind: "offline", text: "IDE offline \u2014 open Antigravity IDE to refresh live quota" };
+    const proj = opts.proj || computeWindowProjection(normalizeWindowFilter(winKey) === "7d" ? "7d" : "5h", pacerDoc, bundle, opts.metric || V9.state?.metric || "steps", filter);
+    const isSb100 = (m) => Boolean(m && (m.isStandby || m.state === "STANDBY") && (m.curRem == null || m.curRem >= 99.95));
+    return isSb100(proj?.pools?.google) && isSb100(proj?.pools?.partner) ? { kind: "standby", text: "All IDE pools at 100% standby \u2014 run an IDE prompt to start window" } : null;
+  }
   function buildPacerChartOption(winKey, pacerDoc, bundle, stateOpts) {
     const opts = stateOpts && typeof stateOpts === "object" ? stateOpts : {};
     const normWin = normalizeWindowFilter(winKey) === "7d" ? "7d" : "5h", t = readThemeTokens(opts.themeDoc || getDoc());
@@ -160,6 +170,7 @@
     const visible = [filter.google ? [proj.pools.google, t.poolGemini] : null, filter.partner ? [proj.pools.partner, t.poolPartner] : null, filter.api ? [proj.pools.api, t.poolApi] : null].filter(Boolean);
     const flat100 = visible.map(([m]) => m).filter((m) => Boolean(m && m.activePts?.length >= 2 && m.activePts.every(([, y]) => y >= 99.95)));
     visible.forEach(([m, col]) => pushPacerPoolSeries(series, m, col, t, normWin, flat100.length >= 2 ? flat100.indexOf(m) : -1));
+    if (series.length) series[0].markLine = { silent: true, symbol: "none", animation: false, z: 0, tooltip: { show: false }, label: { show: false }, lineStyle: { color: t.grid, type: "dashed", width: 1 }, data: PACER_Y_TICKS.map((yAxis) => ({ yAxis })) };
     return {
       animation: false, backgroundColor: "transparent", legend: { show: false },
       tooltip: {
@@ -177,20 +188,16 @@
       xAxis: buildPacerAxis(true, normWin, t, narrow), yAxis: buildPacerAxis(false, normWin, t, narrow), series,
     };
   }
-
-  function buildPacerSvgPath(xy) {
-    return `M${xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" L")}`;
-  }
-
-  function renderPacerFallbackSvg(host, winKey, opt, tokens) {
+  const buildPacerSvgPath = (xy) => `M${xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" L")}`;
+  function renderPacerFallbackSvg(host, winKey, opt, tokens, hasNotice) {
     if (!host) return;
     const t = tokens || readThemeTokens(getDoc()), normWin = normalizeWindowFilter(winKey) === "7d" ? "7d" : "5h";
     const w = 480, h = 208, padL = 54, padR = 16, padT = 14, padB = 36, pw = w - padL - padR, ph = h - padT - padB;
-    const pxN = (x) => padL + (clampPct(x) / 100) * pw, pyN = (y) => padT + ((100 - clampPct(y)) / 100) * ph;
+    const pxN = (x) => padL + (clampPct(x) / 100) * pw, pyN = (y) => padT + ((104 - (Number.isFinite(Number(y)) ? Math.max(-4, Math.min(104, Number(y))) : 0)) / 108) * ph;
     const px = (x) => pxN(x).toFixed(1), py = (y) => pyN(y).toFixed(1);
     const xTicks = normWin === "7d" ? [0, 25, 50, 75, 100] : [0, 20, 40, 60, 80, 100];
     const xGrid = xTicks.map((tk) => `<line x1="${px(tk)}" y1="${padT}" x2="${px(tk)}" y2="${padT + ph}" stroke="${esc(t.grid)}" stroke-dasharray="3 3" /><text x="${px(tk)}" y="${padT + ph + 16}" text-anchor="${tk === 0 ? "start" : (tk === 100 ? "end" : "middle")}" fill="${esc(t.muted)}" font-size="${sfs(10)}" font-family="${esc(t.fontMono)}">${normWin === "7d" ? (tk === 0 ? "0d" : (tk === 100 ? "7d" : `${((tk * 7) / 100).toFixed(1)}d`)) : `${Math.round((tk * 5) / 100)}h`}</text>`).join("");
-    const yGrid = [0, 25, 50, 75, 100].map((tk) => `<line x1="${padL}" y1="${py(tk)}" x2="${padL + pw}" y2="${py(tk)}" stroke="${esc(t.grid)}" stroke-dasharray="3 3" /><text x="${padL - 8}" y="${Number(py(tk)) + 3}" text-anchor="end" fill="${esc(t.muted)}" font-size="${sfs(10)}" font-family="${esc(t.fontMono)}">${tk}%</text>`).join("");
+    const yGrid = PACER_Y_TICKS.map((tk) => `<line x1="${padL}" y1="${py(tk)}" x2="${padL + pw}" y2="${py(tk)}" stroke="${esc(t.grid)}" stroke-dasharray="3 3" /><text x="${padL - 8}" y="${Number(py(tk)) + 3}" text-anchor="end" fill="${esc(t.muted)}" font-size="${sfs(10)}" font-family="${esc(t.fontMono)}">${tk}%</text>`).join("");
     const ordered = (opt?.series || []).slice().sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
     const sHtml = ordered.map((sr) => {
       const col = esc(sr.lineStyle?.color || t.poolGemini), lt = sr.lineStyle?.type || "solid", op = sr.lineStyle?.opacity ?? 1;
@@ -205,7 +212,7 @@
       const dotEl = dotPt ? `<circle cx="${px(dotPt[0])}" cy="${py(dotPt[1])}" r="${dotR}" fill="${dotCol}" stroke="var(--bg-card, ${esc(t.surface)})" stroke-width="${dotBw}" />` : "";
       return `${pathEl}${dotEl}`;
     }).join("");
-    const emptyMsg = !ordered.length ? `<text x="${padL + pw / 2}" y="${padT + ph / 2}" text-anchor="middle" fill="${esc(t.sunsetMuted)}" font-size="${sfs(11)}" font-family="${esc(t.fontMono)}">No active cycle samples</text>` : "";
+    const emptyMsg = !ordered.length && !hasNotice ? `<text x="${padL + pw / 2}" y="${padT + ph / 2}" text-anchor="middle" fill="${esc(t.sunsetMuted)}" font-size="${sfs(11)}" font-family="${esc(t.fontMono)}">No active cycle samples</text>` : "";
     host.innerHTML = `<svg class="v9-pacer-svg" style="font-variant-numeric:tabular-nums;" viewBox="0 0 ${w} ${h}" role="img" aria-label="${normWin === "7d" ? "7-Day Pacer" : "5-Hour Pacer"} chart">${xGrid}${yGrid}<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + ph}" stroke="${esc(t.spine)}" /><line x1="${padL}" y1="${padT + ph}" x2="${padL + pw}" y2="${padT + ph}" stroke="${esc(t.spine)}" />${sHtml}${emptyMsg}</svg>`;
   }
 
@@ -479,7 +486,7 @@
     renderBurndown, setWindowFilter, dispose, extractBurndownWindows, collectVisibleSeries, splitProjPointsAt20,
     readThemeTokens, THEMES, POOL_HUE_ORDER, clampPct, numOrNull, normalizePoolFilter, computeApiPacerModel, computeIdePacerModel,
     sanitizeCurvePairs, projectCurveTail, buildAvgCurvePts, resolvePacerBucket, formatExhaustDuration, fmtMetricValue,
-    buildPacerChartOption, computeWindowProjection, renderPacerFallbackSvg,
+    buildPacerChartOption, computeWindowProjection, renderPacerFallbackSvg, resolvePacerCenterNotice,
     ...syncApis,
   };
   V9.Burndown = api;

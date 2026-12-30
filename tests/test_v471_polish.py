@@ -182,29 +182,14 @@ def test_v471_wire_schemas_enabled_only_and_dedup(tmp_path: Path, monkeypatch: p
     mcp_dir = data_dir / "mcp"
     data_dir.mkdir(parents=True, exist_ok=True)
     (cfg_dir / "plugins" / "gemini-api").mkdir(parents=True)
-    (cfg_dir / "plugins" / "gemini-api" / "mcp_config.json").write_text(
-        json.dumps({"mcpServers": {"gemini-api-docs": {}}}), encoding="utf-8",
-    )
-    (cfg_dir / "config.json").write_text(json.dumps({
-        "plugins": {
-            "data-agent-kit-plugin": {"enabled": False},
-            "science": {"enabled": False},
-            "gemini-api": {"enabled": True},
-        }
-    }), encoding="utf-8")
-    (data_dir / "mcp_config.json").write_text(json.dumps({
-        "mcpServers": {"agy-nexus-mcp": {"enabled": True}, "manual-off": {"enabled": False}}
-    }), encoding="utf-8")
+    (cfg_dir / "plugins" / "gemini-api" / "mcp_config.json").write_text(json.dumps({"mcpServers": {"gemini-api-docs": {}}}), encoding="utf-8")
+    (cfg_dir / "config.json").write_text(json.dumps({"plugins": {
+        "data-agent-kit-plugin": {"enabled": False}, "science": {"enabled": False}, "gemini-api": {"enabled": True},
+    }}), encoding="utf-8")
+    (data_dir / "mcp_config.json").write_text(json.dumps({"mcpServers": {"agy-nexus-mcp": {"enabled": True}, "manual-off": {"enabled": False}}}), encoding="utf-8")
 
-    for srv, sz in (
-        ("data-agent-kit-plugin", 400),
-        ("data-agent-kit-plugin_helper", 400),
-        ("science", 500),
-        ("manual-off", 300),
-        ("agy-nexus-mcp", 800),
-        ("gemini-api_gemini-api-docs", 600),
-        ("gemini-api-docs", 600),
-    ):
+    for srv, sz in (("data-agent-kit-plugin", 400), ("data-agent-kit-plugin_helper", 400), ("science", 500),
+                    ("manual-off", 300), ("agy-nexus-mcp", 800), ("gemini-api_gemini-api-docs", 600), ("gemini-api-docs", 600)):
         sd = mcp_dir / srv
         sd.mkdir(parents=True)
         (sd / "tool.json").write_text("x" * sz, encoding="utf-8")
@@ -259,37 +244,25 @@ def test_v471_error_telemetry_and_vendor_family(tmp_path: Path) -> None:
     assert error_telemetry.classify_error_category("403", "Permission denied") == "auth_budget_offline"
 
     specs = model_pricing.get_model_specs_map()
-    agg = {
-        "model_totals": {"carbon": 10, "claude_opus_5_5": 5},
-        "model_tokens": {"carbon": 1000, "claude_opus_5_5": 500},
-        "model_cost": {"carbon": 1000, "claude_opus_5_5": 500},
-        "model_fore": {}, "s1_mod_steps": {}, "s1_mod_toks": {}, "s1_mod_cost": {},
-    }
+    agg = {"model_totals": {"carbon": 10, "claude_opus_5_5": 5}, "model_tokens": {"carbon": 1000, "claude_opus_5_5": 500},
+           "model_cost": {"carbon": 1000, "claude_opus_5_5": 500}, "model_fore": {}, "s1_mod_steps": {}, "s1_mod_toks": {}, "s1_mod_cost": {}}
     rows = stats_metrics.build_model_comparison_rows(
         agg, {}, "2026-12-01", set(), False,
         canonical_keys=["carbon", "neon", "hydrogen", "claude_opus_5_5", "claude_sonnet_5_5", "gpt_oss_120b"],
         specs=specs, short_labels={k: str(specs[k].get("short_label", k)) for k in specs},
-        resolve_rate_epoch_fn=lambda _mk, _d, **_kw: {"input_micros": 1_000_000, "output_micros": 2_000_000},
-        bg_dir=tmp_path,
-    )
+        resolve_rate_epoch_fn=lambda _mk, _d, **_kw: {"input_micros": 1_000_000, "output_micros": 2_000_000}, bg_dir=tmp_path)
     vf = {r["model_key"]: r["vendor_family"] for r in rows}
-    assert vf == {
-        "carbon": "google", "neon": "google", "hydrogen": "google",
-        "claude_opus_5_5": "partner", "claude_sonnet_5_5": "partner", "gpt_oss_120b": "partner",
-    }
+    assert vf == {"carbon": "google", "neon": "google", "hydrogen": "google", "claude_opus_5_5": "partner", "claude_sonnet_5_5": "partner", "gpt_oss_120b": "partner"}
 
 
 def test_v471_calibrator_active_pool_python_and_node(tmp_path: Path) -> None:
     """Verify ascii_default.summarize_calibrator factual quota % left and V9.Billing clean billing surface."""
-    calibrator = {
-        "fleet_session_averages": {"avg_steps": 120.0, "avg_touched_files": 4.0, "avg_diff_lines": 80.0},
-        "quota_projection": {"windows": {
-            "google.5h": {"pool": "google", "window": "5h", "calibration_status": "CALIBRATED", "remaining_pct": 90.0},
-            "google.weekly": {"pool": "google", "window": "weekly", "calibration_status": "CALIBRATED", "remaining_pct": 77.0},
-            "partner.5h": {"pool": "partner", "window": "5h", "calibration_status": "CALIBRATED", "remaining_pct": 95.0},
-            "partner.weekly": {"pool": "partner", "window": "weekly", "calibration_status": "CALIBRATED", "remaining_pct": 88.0},
-        }},
-    }
+    calibrator = {"fleet_session_averages": {"avg_steps": 120.0, "avg_touched_files": 4.0, "avg_diff_lines": 80.0}, "quota_projection": {"windows": {
+        "google.5h": {"pool": "google", "window": "5h", "calibration_status": "CALIBRATED", "remaining_pct": 90.0},
+        "google.weekly": {"pool": "google", "window": "weekly", "calibration_status": "CALIBRATED", "remaining_pct": 77.0},
+        "partner.5h": {"pool": "partner", "window": "5h", "calibration_status": "CALIBRATED", "remaining_pct": 95.0},
+        "partner.weekly": {"pool": "partner", "window": "weekly", "calibration_status": "CALIBRATED", "remaining_pct": 88.0},
+    }}}
     q_google = {"active_mainchat_model": {"model_key": "carbon", "pool_key": "google"}}
     q_partner = {"active_mainchat_model": {"model_key": "claude_sonnet_5_5", "pool_key": "claude"}}
 
@@ -310,11 +283,7 @@ const billBundle = {
 };
 V9.Billing.renderBillingCard(billBundle);
 V9.BillingClient.render(billBundle);
-console.log(JSON.stringify({
-  hasResolveCalibrator,
-  billHtml: mkEl("v9BillingBody").innerHTML,
-  billKpiHtml: mkEl("v9BillingKpiGrid").innerHTML,
-}));
+console.log(JSON.stringify({ hasResolveCalibrator, billHtml: mkEl("v9BillingBody").innerHTML, billKpiHtml: mkEl("v9BillingKpiGrid").innerHTML }));
 """)
     assert out["hasResolveCalibrator"] is False
     assert "v9-billing-table" in out["billHtml"] and "v9-tier-cur-pill" in out["billHtml"] and "Google AI Ultra (20x)" in out["billHtml"]
@@ -324,7 +293,7 @@ console.log(JSON.stringify({
 
 
 def test_v471_node_colors_caret_halo_workload_table_and_span(tmp_path: Path) -> None:
-    """Verify V9.getModelColor tokens, QuotaCaret 2px cardBg halos, 9-column Workload table & QTD span legends."""
+    """Verify V9.getModelColor tokens, QuotaCaret 2px cardBg halos, Model 5-col Workload table & QTD span legends."""
     body = """
 Object.assign(cssVars, {
   "--v9-g-1": "VAR_G1", "--v9-g-2": "VAR_G2", "--v9-g-3": "VAR_G3",
@@ -335,8 +304,7 @@ const colors = {
   carbon: V9.getModelColor("carbon"), neon: V9.getModelColor("neon"), helium: V9.getModelColor("helium"), hydrogen: V9.getModelColor("hydrogen"),
   opus: V9.getModelColor("claude_opus_5_5"), sonnet: V9.getModelColor("claude_sonnet_5_5"),
   argon: V9.getModelColor("argon"), flash: V9.getModelColor("flash_3_8"), gpt: V9.getModelColor("gpt_oss_120b"),
-  depObj: V9.getModelColor({ model_key: "custom_x", is_deprecated: true }),
-  depLegacy: V9.getModelColor({ key: "legacy_2_5", deprecated: true }),
+  depObj: V9.getModelColor({ model_key: "custom_x", is_deprecated: true }), depLegacy: V9.getModelColor({ key: "legacy_2_5", deprecated: true }),
 };
 const bins = { pools: { google: { "7d": { time_bins: [{ date: "2026-12-01", avg_remaining_pct: 82, min_remaining_pct: 80, sample_count: 2 }] } } } };
 docEl.dataset.theme = "white"; cssVars["--bg-surface"] = "#FAFAFA";
@@ -382,11 +350,11 @@ console.log(JSON.stringify({
     assert out["ovDark"] == {"bw": 1, "bc": "#0F1624", "ebw": 1, "ebc": "#0F1624"}
 
     headers = re.findall(r'<span class="v9-th-lbl">(.*?)</span>', out["theadHtml"])
-    assert headers == ["Model", "Share", "Calls", "Steps"]
+    assert headers == ["Model", "Share", "Calls", "Errors", "Steps"]
     assert "· 0–50%" not in out["theadHtml"]
     dep_row = re.search(r'<tr[^>]*data-deprecated-summary="1"[^>]*>(.*?)</tr>', out["tbodyHtml"], re.S)
     assert dep_row is not None and "colspan" not in dep_row.group(1)
-    assert len(re.findall(r"<td\b", dep_row.group(1))) == 4
+    assert len(re.findall(r"<td\b", dep_row.group(1))) == 5
     assert "QTD share" in out["legendHtml"]
     assert 'title="QTD: 40.0%' in out["caliperHtml"] and "Window:" not in out["caliperHtml"]
 
@@ -516,13 +484,9 @@ def test_v471_css_contracts() -> None:
     foot_block = re.search(r"\.v9-kpi-foot,\s*\.v9-kpi-sub\s*\{([^}]+)\}", qc_css)
     card_foot_block = re.search(r"\.v9-kpi-card\s+\.v9-kpi-foot\b[^{]*\{([^}]+)\}", qc_css)
     stage_foot_block = re.search(r"\.v9-stage\s+:is\(#v9KpiGrid[^)]*\)\s*:is\([^)]*\.v9-kpi-foot[^)]*\)\s*\{([^}]+)\}", qc_css)
-    chrome_foot_block = re.search(
-        r":is\(#v9KpiGrid,\s*#v9BillingKpiGrid\)\s*:is\([^)]*\.v9-kpi-foot[^)]*\)[^{]*\{([^}]+)\}",
-        chrome_css,
-    )
+    chrome_foot_block = re.search(r":is\(#v9KpiGrid,\s*#v9BillingKpiGrid\)\s*:is\([^)]*\.v9-kpi-foot[^)]*\)[^{]*\{([^}]+)\}", chrome_css)
     assert card_foot_block is not None and "white-space: nowrap" not in card_foot_block.group(1) and "text-overflow: ellipsis" not in card_foot_block.group(1)
     for blk in (foot_block, stage_foot_block, chrome_foot_block):
         assert blk is not None
         assert "white-space: normal" in blk.group(1) and "overflow: visible" in blk.group(1) and "text-overflow: clip" in blk.group(1)
         assert "white-space: nowrap" not in blk.group(1) and "text-overflow: ellipsis" not in blk.group(1)
-

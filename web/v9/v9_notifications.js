@@ -8,9 +8,12 @@
   let config = null, notices = [], pendingRequests = [], activePushSub = null;
   const dismissedReqIds = new Set();
   let sseWanted = false, sseAbort = null, sseTimer = null, sseBackoffMs = 2000, sseLeaseSeq = 0;
-  let activeModalReqId = "", modalExpiryAtMs = 0, activeModalHasExpiry = false, modalExpiryHandled = false, modalTimer = null, pendingDeepLinkId = "";
+  let activeModalReqId = "", activeModalReq = null, modalExpiryAtMs = 0, activeModalHasExpiry = false, modalExpiryHandled = false, modalTimer = null, pendingDeepLinkId = "";
   let selectedDurationHours = 4, selectedIdleSeconds = 3600, controlsWired = false, lastVisCheckMs = 0, visListenerBound = false, pendingPollInFlight = null;
-  let modalBusy = false, webhookBusy = false, pushBusy = false, swListenerBound = false, syncInFlight = null;
+  let modalBusy = false, webhookBusy = false, pushBusy = false, swListenerBound = false, syncInFlight = null, openReqInFlightId = "", openReqInFlightPromise = null;
+  const PENDING_APPROVE_KEY = "agy_pending_approve_req";
+  const SAFE_REQ_RE = /^lreq_[A-Za-z0-9_-]+$/;
+  const cleanMeta = (v, maxLen) => String(v || "").replace(/[\x00-\x1f\x7f<>]/g, "").trim().slice(0, maxLen);
 
   const getV9 = () => { const v9 = root.AgyV9 || root.V9 || {}; if (!root.AgyV9) root.AgyV9 = v9; if (!root.V9) root.V9 = v9; return v9; };
   const getState = () => { const V9 = getV9(); return (V9.state = V9.state || {}); };
@@ -26,31 +29,22 @@
   };
   const isPushSupported = () => Boolean(typeof root !== "undefined" && "Notification" in root && typeof navigator !== "undefined" && "serviceWorker" in navigator && "PushManager" in root);
   const syncLiveCount = () => getV9().CatalogBanner?.setLiveCount?.(notices.length);
+  function stashPendingApprove(rid, meta) {
+    const m = meta && typeof meta === "object" ? meta : {}, id = String(rid || m.request_id || "").trim(); if (!SAFE_REQ_RE.test(id)) return;
+    const prev = readPendingApprove(), samePrev = prev && prev.request_id === id ? prev : null; pendingDeepLinkId = id;
+    const matchCode = cleanMeta(m.match_code, 16) || (samePrev ? samePrev.match_code : ""), projectName = cleanMeta(m.project_name || m.caller_project, 80) || (samePrev ? samePrev.project_name : "");
+    try { root.sessionStorage?.setItem?.(PENDING_APPROVE_KEY, JSON.stringify({ request_id: id, match_code: matchCode, project_name: projectName })); } catch (_e) {}
+  }
+  function readPendingApprove() {
+    try { const raw = root.sessionStorage?.getItem?.(PENDING_APPROVE_KEY); if (raw) { const p = JSON.parse(raw), id = String(p?.request_id || "").trim(); if (SAFE_REQ_RE.test(id) && (!pendingDeepLinkId || pendingDeepLinkId === id)) return { request_id: id, match_code: cleanMeta(p.match_code, 16), project_name: cleanMeta(p.project_name, 80) }; } } catch (_e) {}
+    return SAFE_REQ_RE.test(pendingDeepLinkId) ? { request_id: pendingDeepLinkId, match_code: "", project_name: "" } : null;
+  }
+  function clearPendingApprove() { pendingDeepLinkId = ""; try { root.sessionStorage?.removeItem?.(PENDING_APPROVE_KEY); root.sessionStorage?.removeItem?.("pending_approve_request_id"); } catch (_e) {} }
 
-  function el(tag, className, text, attrs) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text !== undefined && text !== null) node.textContent = String(text);
-    if (attrs) Object.entries(attrs).forEach(([k, v]) => (k === "role" || k.startsWith("aria-") || k.startsWith("data-") ? node.setAttribute(k, String(v)) : (node[k] = v)));
-    return node;
-  }
-  function mkBtn(className, text, onClick, attrs) {
-    const b = el("button", className, text, Object.assign({ type: "button" }, attrs || {}));
-    if (typeof onClick === "function") b.addEventListener("click", onClick);
-    return b;
-  }
-  function mkToggleRow(rowCls, titleText, inpAttrs, onChange) {
-    const row = el("label", rowCls, null, inpAttrs.id ? { htmlFor: inpAttrs.id } : null), meta = el("span", "v9-toggle-meta");
-    meta.appendChild(el("span", "v9-toggle-title", titleText));
-    const inp = el("input", "v9-switch", null, Object.assign({ type: "checkbox" }, inpAttrs));
-    if (typeof onChange === "function") inp.addEventListener("change", () => onChange(Boolean(inp.checked), inp));
-    row.append(meta, inp); return row;
-  }
-  function bindOnce(node, evt, handler) {
-    if (!node || typeof node.addEventListener !== "function" || (boundEls && boundEls.has(node))) return;
-    if (boundEls) boundEls.add(node);
-    node.addEventListener(evt, handler);
-  }
+  function el(tag, className, text, attrs) { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined && text !== null) node.textContent = String(text); if (attrs) Object.entries(attrs).forEach(([k, v]) => (k === "role" || k.startsWith("aria-") || k.startsWith("data-") ? node.setAttribute(k, String(v)) : (node[k] = v))); return node; }
+  function mkBtn(className, text, onClick, attrs) { const b = el("button", className, text, Object.assign({ type: "button" }, attrs || {})); if (typeof onClick === "function") b.addEventListener("click", onClick); return b; }
+  function mkToggleRow(rowCls, titleText, inpAttrs, onChange) { const row = el("label", rowCls, null, inpAttrs.id ? { htmlFor: inpAttrs.id } : null), meta = el("span", "v9-toggle-meta"); meta.appendChild(el("span", "v9-toggle-title", titleText)); const inp = el("input", "v9-switch", null, Object.assign({ type: "checkbox" }, inpAttrs)); if (typeof onChange === "function") inp.addEventListener("change", () => onChange(Boolean(inp.checked), inp)); row.append(meta, inp); return row; }
+  function bindOnce(node, evt, handler) { if (!node || typeof node.addEventListener !== "function" || (boundEls && boundEls.has(node))) return; if (boundEls) boundEls.add(node); node.addEventListener(evt, handler); }
   async function apiJson(subPath, init) {
     const V9 = getV9(), st = getState(), opts = Object.assign({ credentials: "same-origin" }, init || {});
     if (typeof V9.apiFetch === "function" && !st.apiRoot) return V9.apiFetch(subPath, opts);
@@ -63,22 +57,9 @@
     return data;
   }
   const postJson = (subPath, body) => apiJson(subPath, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
-  function urlBase64ToUint8Array(b64Str) {
-    const clean = String(b64Str || "").trim().replace(/-/g, "+").replace(/_/g, "/");
-    const bin = atob(clean + (clean.length % 4 ? "=".repeat(4 - (clean.length % 4)) : "")), out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
-    return out;
-  }
-  function setFeedback(id, msg, tone) {
-    const node = getEl(id); if (!node) return;
-    node.textContent = String(msg || "").trim(); node.classList?.toggle?.("is-ok", tone === "ok"); node.classList?.toggle?.("is-error", tone === "error");
-    if (tone) node.setAttribute?.("data-tone", tone); else node.removeAttribute?.("data-tone");
-  }
-  function formatNoticeTime(ts, iso) {
-    const num = Number(ts), d = Number.isFinite(num) && num > 0 ? new Date(num * 1000) : (iso ? new Date(iso) : null);
-    if (!d || Number.isNaN(d.getTime())) return "";
-    const V9 = getV9(); return typeof V9?.fmtClock === "function" ? V9.fmtClock(d) : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  }
+  function urlBase64ToUint8Array(b64Str) { const clean = String(b64Str || "").trim().replace(/-/g, "+").replace(/_/g, "/"), bin = atob(clean + (clean.length % 4 ? "=".repeat(4 - (clean.length % 4)) : "")), out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i); return out; }
+  function setFeedback(id, msg, tone) { const node = getEl(id); if (!node) return; node.textContent = String(msg || "").trim(); node.classList?.toggle?.("is-ok", tone === "ok"); node.classList?.toggle?.("is-error", tone === "error"); if (tone) node.setAttribute?.("data-tone", tone); else node.removeAttribute?.("data-tone"); }
+  function formatNoticeTime(ts, iso) { const num = Number(ts), d = Number.isFinite(num) && num > 0 ? new Date(num * 1000) : (iso ? new Date(iso) : null); if (!d || Number.isNaN(d.getTime())) return ""; const V9 = getV9(); return typeof V9?.fmtClock === "function" ? V9.fmtClock(d) : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
   function closeNoticePopover() { getEl("v9NoticePopover")?.classList?.add?.("hidden"); getEl("v9NoticeBtn")?.setAttribute?.("aria-expanded", "false"); getV9().CatalogBanner?.closePopover?.(false); }
   function focusTelemetryNotice(notice) {
     const V9 = getV9(), targetId = String(notice?.data?.focus_target || "v9EfficiencyCard").trim() || "v9EfficiencyCard";
@@ -95,36 +76,16 @@
     if (hIdx >= 0) { root.location.hash = s.slice(hIdx); closeNoticePopover(); return; }
     root.location.assign(s);
   }
-  function normalizeNotice(raw, fallbackEvent) {
-    if (!raw || typeof raw !== "object") return null;
-    const id = String(raw.id || raw.notice_id || "").trim();
-    return (!id || raw.dismissed) ? null : Object.assign({}, raw, { id, event: String(raw.event || fallbackEvent || "notice") });
-  }
-  function noticeDedupeKey(n) {
-    const dk = String(n?.dedupe_key || "").trim();
-    if (dk) return dk;
-    return (n?.event === "lease_approval" && n?.data?.request_id) ? `lease_approval:${String(n.data.request_id).trim()}` : `${n?.event || "notice"}:${String(n?.title || "").trim()}`;
-  }
-  function dedupeNotices(list) {
-    if (!Array.isArray(list)) return [];
-    const seen = new Set(), out = [];
-    for (const n of list.filter((x) => x && typeof x === "object" && !x.dismissed && x.event !== "telemetry_refresh").sort((a, b) => ((Number(b.seq) || 0) - (Number(a.seq) || 0)) || ((Number(b.ts) || 0) - (Number(a.ts) || 0)))) {
-      const k = noticeDedupeKey(n); if (!seen.has(k)) { seen.add(k); out.push(n); if (out.length >= 40) break; }
-    }
-    return out;
-  }
+  function normalizeNotice(raw, fallbackEvent) { if (!raw || typeof raw !== "object") return null; const id = String(raw.id || raw.notice_id || "").trim(); return (!id || raw.dismissed) ? null : Object.assign({}, raw, { id, event: String(raw.event || fallbackEvent || "notice") }); }
+  function noticeDedupeKey(n) { const dk = String(n?.dedupe_key || "").trim(); return dk || ((n?.event === "lease_approval" && n?.data?.request_id) ? `lease_approval:${String(n.data.request_id).trim()}` : `${n?.event || "notice"}:${String(n?.title || "").trim()}`); }
+  function dedupeNotices(list) { if (!Array.isArray(list)) return []; const seen = new Set(), out = []; for (const n of list.filter((x) => x && typeof x === "object" && !x.dismissed && x.event !== "telemetry_refresh").sort((a, b) => ((Number(b.seq) || 0) - (Number(a.seq) || 0)) || ((Number(b.ts) || 0) - (Number(a.ts) || 0)))) { const k = noticeDedupeKey(n); if (!seen.has(k)) { seen.add(k); out.push(n); if (out.length >= 40) break; } } return out; }
   function buildReqFromNotice(n) {
     const d = (n && n.data && typeof n.data === "object") ? n.data : {}, rid = String(d.request_id || "").trim();
     if (!rid) return null;
     const ea = Number(d.expires_at), hasEa = Number.isFinite(ea) && ea > 0;
     return Object.assign({ request_id: rid, match_code: String(d.match_code || "----"), status: "PENDING", request_kind: String(d.request_kind || (d.discovery ? "discovery" : "direct")), discovery: Boolean(d.discovery || d.request_kind === "discovery"), create_new_project: Boolean(d.create_new_project || d.request_kind === "new_project"), requested_slug: String(d.requested_slug || ""), requested_query: String(d.requested_query || ""), caller_project: String(d.caller_project || ""), project_id: String(d.project_id || ""), project_name: String(d.project_name || ""), session_id: String(d.session_id || ""), short_session_id: String(d.short_session_id || ""), session_title: String(d.session_title || ""), chat_label: String(d.chat_label || ""), scope: String(d.scope || "read_only"), standing: Boolean(d.standing), reason: String(d.reason || ""), expires_at: hasEa ? ea : 0 }, hasEa ? { remaining_s: Math.max(0, Math.round(ea - Date.now() / 1000)) } : {});
   }
-  function openNoticeItem(n) {
-    if (!n) return;
-    if (n.event === "lease_approval" && n.data?.request_id) { closeNoticePopover(); openRequestById(String(n.data.request_id), true, buildReqFromNotice(n)); }
-    else if (n.data?.focus_target) focusTelemetryNotice(n);
-    else if (n.url) navigateToNoticeUrl(n.url);
-  }
+  function openNoticeItem(n) { if (!n) return; if (n.event === "lease_approval" && n.data?.request_id) { closeNoticePopover(); openRequestById(String(n.data.request_id), true, buildReqFromNotice(n)); } else if (n.data?.focus_target) focusTelemetryNotice(n); else if (n.url) navigateToNoticeUrl(n.url); }
   function renderLiveAlerts() {
     const host = getEl("v9LiveAlertsHost"); if (!host) return; host.textContent = "";
     notices.forEach((n) => {
@@ -142,14 +103,8 @@
       row.appendChild(actions); host.appendChild(row);
     });
   }
-  async function dismissNotice(noticeId) {
-    const nid = String(noticeId || "").trim(); if (!nid) return; notices = notices.filter((n) => n.id !== nid); renderLiveAlerts(); syncLiveCount();
-    if (isLiveUnlocked()) { try { await postJson("/web/api/notifications/dismiss", { notice_id: nid }); } catch (_e) {} }
-  }
-  async function dismissAllLive() {
-    notices = []; renderLiveAlerts(); syncLiveCount(); if (!isLiveUnlocked()) return { ok: true };
-    try { return await postJson("/web/api/notifications/dismiss", { all: true }); } catch (_e) { return { ok: false }; }
-  }
+  async function dismissNotice(noticeId) { const nid = String(noticeId || "").trim(); if (!nid) return; notices = notices.filter((n) => n.id !== nid); renderLiveAlerts(); syncLiveCount(); if (isLiveUnlocked()) { try { await postJson("/web/api/notifications/dismiss", { notice_id: nid }); } catch (_e) {} } }
+  async function dismissAllLive() { notices = []; renderLiveAlerts(); syncLiveCount(); if (!isLiveUnlocked()) return { ok: true }; try { return await postJson("/web/api/notifications/dismiss", { all: true }); } catch (_e) { return { ok: false }; } }
   const SCOPE_LABELS = { standing_read_only: "Standing Read-Only", read_write: "Timed Write & Relay", read_handoff: "Read + Handoff", read_only: "Read-Only" };
   const findLeaseActionBtn = (dlg, h) => dlg?.querySelector?.(`[data-v9-lease-hours="${h}"]`) || Array.from(dlg?.querySelectorAll?.("[data-v9-lease-action]") || []).find((b) => String(b?.getAttribute?.("data-v9-lease-hours") || "") === String(h)) || null;
   const pickNearest = (val, choices, fb) => { const n = Number(val); return !Number.isFinite(n) || n <= 0 ? fb : choices.reduce((b, c) => (Math.abs(c - n) < Math.abs(b - n) ? c : b), choices[0]); };
@@ -196,7 +151,7 @@
   function closeApprovalModal(markDismissed = true) {
     if (modalTimer) { clearInterval(modalTimer); modalTimer = null; }
     if (markDismissed && activeModalReqId) dismissedReqIds.add(activeModalReqId);
-    activeModalReqId = ""; modalExpiryAtMs = 0; activeModalHasExpiry = false; modalExpiryHandled = false; modalBusy = false;
+    activeModalReqId = ""; activeModalReq = null; modalExpiryAtMs = 0; activeModalHasExpiry = false; modalExpiryHandled = false; modalBusy = false;
     const dlg = getEl("v9LeaseApprovalDialog");
     if (dlg) { if (dlg.open && typeof dlg.close === "function") dlg.close(); else { dlg.open = false; dlg.removeAttribute?.("open"); } }
     setFeedback("v9ApprovalStatus", ""); getEl("v9ApprovalStatus")?.classList?.add?.("hidden");
@@ -216,7 +171,7 @@
     if (dlg.dataset) dlg.dataset.v9NotifBound = "1";
     getEl("v9ApprovalCloseBtn")?.addEventListener?.("click", () => closeApprovalModal(true));
     dlg.addEventListener?.("cancel", (ev) => { ev?.preventDefault?.(); closeApprovalModal(true); });
-    dlg.addEventListener?.("close", () => { if (modalTimer) { clearInterval(modalTimer); modalTimer = null; } if (activeModalReqId) dismissedReqIds.add(activeModalReqId); activeModalReqId = ""; activeModalHasExpiry = false; modalExpiryHandled = false; });
+    dlg.addEventListener?.("close", () => { if (modalTimer) { clearInterval(modalTimer); modalTimer = null; } if (activeModalReqId) dismissedReqIds.add(activeModalReqId); activeModalReqId = ""; activeModalReq = null; activeModalHasExpiry = false; modalExpiryHandled = false; });
     let downOut = false;
     const isOut = (ev) => typeof dlg.getBoundingClientRect === "function" && (() => { const r = dlg.getBoundingClientRect(); return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom; })();
     dlg.addEventListener?.("pointerdown", (ev) => { downOut = ev.target === dlg && isOut(ev); });
@@ -228,7 +183,7 @@
     const rid = String(req.request_id); if (!forceOpen && dismissedReqIds.has(rid)) return;
     if (forceOpen) dismissedReqIds.delete(rid);
     const dlg = getEl("v9LeaseApprovalDialog"); if (!dlg || (!forceOpen && activeModalReqId === rid && dlg.open)) return;
-    bindApprovalModalEvents(); activeModalReqId = rid; modalExpiryHandled = false;
+    bindApprovalModalEvents(); activeModalReqId = rid; activeModalReq = req; modalExpiryHandled = false;
     const isFin = (v) => v !== undefined && v !== null && Number.isFinite(Number(v));
     const remSec = isFin(req.remaining_s) && Number(req.remaining_s) > 0 ? Number(req.remaining_s) : (isFin(req.expires_in_s) && Number(req.expires_in_s) > 0 ? Number(req.expires_in_s) : (isFin(req.expires_at) && Number(req.expires_at) > 0 ? Math.max(0, Math.round(Number(req.expires_at) - Date.now() / 1000)) : 0));
     activeModalHasExpiry = isFin(req.remaining_s) || isFin(req.expires_in_s) || (isFin(req.expires_at) && Number(req.expires_at) > 0);
@@ -262,6 +217,7 @@
   }
   function removeResolvedRequest(reqId, persistDismiss = false) {
     const rid = String(reqId || "").trim(); if (!rid) return; sseLeaseSeq += 1;
+    if (readPendingApprove()?.request_id === rid) clearPendingApprove();
     const staleIds = notices.filter((n) => n.event === "lease_approval" && String(n.data?.request_id || "").trim() === rid).map((n) => String(n.id || "")).filter(Boolean);
     closeSwLeaseNotifications(rid);
     if (persistDismiss && isLiveUnlocked()) { if (staleIds.length) staleIds.forEach((nid) => postJson("/web/api/notifications/dismiss", { notice_id: nid }).catch(() => {})); else postJson("/web/api/notifications/dismiss", { request_id: rid }).catch(() => {}); }
@@ -270,7 +226,7 @@
   }
   async function respondToActiveLease(action, durationHours) {
     const V9 = getV9(), rid = activeModalReqId, dlg = getEl("v9LeaseApprovalDialog"); if (!rid || modalBusy || !isLiveUnlocked()) return;
-    const activeReq = pendingRequests.find((r) => String(r.request_id) === String(activeModalReqId)), isDisc = Boolean(activeReq && (activeReq.discovery || activeReq.request_kind === "discovery")), rawScope = String(getEl("v9ApprovalScopeSelect")?.value || "read_only"), scope = isDisc && rawScope !== "standing_read_only" ? "read_only" : rawScope; modalBusy = true; setModalButtonsDisabled(true);
+    const activeReq = pendingRequests.find((r) => String(r.request_id) === String(activeModalReqId)) || activeModalReq, isDisc = Boolean(activeReq && (activeReq.discovery || activeReq.request_kind === "discovery")), rawScope = String(getEl("v9ApprovalScopeSelect")?.value || "read_only"), scope = isDisc && rawScope !== "standing_read_only" ? "read_only" : rawScope; modalBusy = true; setModalButtonsDisabled(true);
     const statusEl = getEl("v9ApprovalStatus"); if (statusEl) { statusEl.textContent = ""; statusEl.classList?.add?.("hidden"); }
     try {
       const hasIdle = (dlg?.querySelectorAll?.("[data-v9-lease-idle]")?.length || 0) > 0, hrs = hasIdle ? selectedDurationHours : Number(durationHours || selectedDurationHours || 4);
@@ -284,28 +240,56 @@
       V9.showToast?.(action !== "approve" ? "Denied remote lease request" : (scope === "standing_read_only" ? `Approved ${lbl} lease` : `Approved ${body.duration_hours}h ${lbl} lease`));
       return res;
     } catch (err) {
-      const msg = (err && err.message) || "Failed to respond to lease request.";
+      if (err && (err.status === 401 || err.status === 403)) {
+        stashPendingApprove(rid, activeReq); modalBusy = false; closeApprovalModal(false);
+        const mc = String(activeReq?.match_code || "").trim(), code = mc ? ` [${mc}]` : "";
+        V9.handleUnauthorized?.(`Session expired — sign in with Passkey to approve lease${code}.`);
+        return null;
+      }
+      const isExp = Boolean(err && (err.status === 410 || err.code === "REQUEST_EXPIRED")), isRes = Boolean(err && (err.status === 409 || err.status === 410 || (err.status === 404 && /^REQUEST_(NOT_FOUND|ALREADY_RESOLVED|EXPIRED)$/.test(String(err.code || "")))));
+      const msg = isExp ? "Request expired — trigger a new request from chat." : (isRes ? "Already approved or resolved." : ((err && err.message) || "Failed to respond to lease request."));
       if (statusEl) { statusEl.textContent = msg; statusEl.classList?.remove?.("hidden"); }
-      const isRes = Boolean(err && (err.status === 409 || err.status === 410 || (err.status === 404 && /^REQUEST_(NOT_FOUND|ALREADY_RESOLVED|EXPIRED)$/.test(String(err.code || "")))));
+      if (isRes) V9.showToast?.(msg, 6500);
       modalBusy = false; if (isRes) { removeResolvedRequest(rid, true); dlg?.querySelectorAll?.('[data-v9-lease-action="approve"]')?.forEach((b) => { b.disabled = true; }); } else { setModalButtonsDisabled(false); if (activeModalHasExpiry) updateModalCountdown(); } return null;
     }
   }
-  async function openRequestById(requestId, forceOpen = true, fallbackReq = null) {
-    const rid = String(requestId || "").trim(); if (!rid || !isLiveUnlocked()) return;
-    let found = pendingRequests.find((r) => String(r.request_id) === rid), fetchedOk = false;
-    if (!found) { const seq0 = sseLeaseSeq; try { const res = await apiJson("/web/api/leases/requests"); if (res?.lease_defaults) applyLeaseDefaults(res.lease_defaults); if (Array.isArray(res?.requests) && sseLeaseSeq === seq0) { fetchedOk = true; pendingRequests = res.requests; found = pendingRequests.find((r) => String(r.request_id) === rid); } } catch (_e) {} }
-    if (!found && fetchedOk) { removeResolvedRequest(rid, true); getV9().showToast?.("Lease request already resolved or expired"); return; }
-    if (!found && fallbackReq) found = fallbackReq;
-    if (found) openApprovalModal(found, forceOpen); else getV9().showToast?.("Lease request already resolved or expired");
+  function openRequestById(requestId, forceOpen = true, fallbackReq = null) {
+    const rid = String(requestId || "").trim(); if (!rid || !isLiveUnlocked()) return Promise.resolve();
+    if (openReqInFlightPromise && openReqInFlightId === rid) return openReqInFlightPromise;
+    let settled = false; openReqInFlightId = rid;
+    const p = (async () => {
+      try {
+        let found = pendingRequests.find((r) => String(r.request_id) === rid), fetchedOk = false;
+        if (!found) {
+          const seq0 = sseLeaseSeq;
+          try {
+            const res = await apiJson("/web/api/leases/requests");
+            if (res?.lease_defaults) applyLeaseDefaults(res.lease_defaults);
+            if (Array.isArray(res?.requests) && sseLeaseSeq === seq0) { fetchedOk = true; pendingRequests = res.requests; found = pendingRequests.find((r) => String(r.request_id) === rid); }
+          } catch (err) {
+            if (err && (err.status === 401 || err.status === 403)) {
+              stashPendingApprove(rid || (fallbackReq && fallbackReq.request_id), fallbackReq);
+              const mc = String(fallbackReq?.match_code || "").trim(), code = mc ? ` [${mc}]` : "";
+              getV9().handleUnauthorized?.(`Session expired — sign in with Passkey to approve lease${code}.`); return;
+            }
+          }
+        }
+        if (!found && fetchedOk) { removeResolvedRequest(rid, true); clearPendingApprove(); getV9().showToast?.("Lease request already approved or expired — trigger a new request from chat if needed.", 6500); return; }
+        if (!found && fallbackReq) found = fallbackReq;
+        if (found) { openApprovalModal(found, forceOpen); clearPendingApprove(); } else { clearPendingApprove(); getV9().showToast?.("Lease request already approved or expired — trigger a new request from chat if needed.", 6500); }
+      } finally { settled = true; if (openReqInFlightPromise === p) { openReqInFlightPromise = null; openReqInFlightId = ""; } }
+    })();
+    if (!settled) openReqInFlightPromise = p; else if (openReqInFlightId === rid) { openReqInFlightId = ""; openReqInFlightPromise = null; }
+    return p;
   }
   function hydrateFromBootAuth() {
     const boot = root.__AGY_BOOT_AUTH; if (!boot || typeof boot !== "object" || getState().demoMode) return false;
     if (boot.lease_defaults) applyLeaseDefaults(boot.lease_defaults);
     if (!boot.unlocked || !Array.isArray(boot.pending_lease_requests) || !boot.pending_lease_requests.length) return false;
     pendingRequests = boot.pending_lease_requests.slice();
-    const qId = pendingDeepLinkId || (typeof root.location?.search === "string" ? new URLSearchParams(root.location.search).get("lease_request") || "" : "");
+    const qId = pendingDeepLinkId || readPendingApprove()?.request_id || (typeof root.location?.search === "string" ? new URLSearchParams(root.location.search).get("lease_request") || "" : "");
     const match = qId ? (pendingRequests.find((r) => String(r.request_id) === String(qId)) || null) : pendingRequests[0];
-    if (match && !getEl("v9LeaseApprovalDialog")?.open) openApprovalModal(match, Boolean(qId));
+    if (match && !getEl("v9LeaseApprovalDialog")?.open) { openApprovalModal(match, Boolean(qId)); if (qId) clearPendingApprove(); }
     return Boolean(match);
   }
   async function pollPendingRequests() {
@@ -326,17 +310,27 @@
     return pendingPollInFlight;
   }
   const checkPendingRequestsNow = () => (isLiveUnlocked() ? pollPendingRequests() : Promise.resolve([]));
-  function handleDeepLinkLease(requestId) {
+  function handleDeepLinkLease(requestId, payloadMeta) {
     const rid = String(requestId || "").trim(); if (!rid) return;
-    if (!isLiveUnlocked()) { pendingDeepLinkId = rid; return; }
-    pendingDeepLinkId = "";
+    if (!isLiveUnlocked()) {
+      stashPendingApprove(rid, payloadMeta);
+      const mc = String(payloadMeta?.match_code || "").trim(), code = mc ? ` [${mc}]` : "";
+      getV9().handleUnauthorized?.(`Session expired — sign in with Passkey to approve lease${code}.`);
+      return;
+    }
     if (typeof root.history?.replaceState === "function" && root.location?.search) {
       const sp = new URLSearchParams(root.location.search);
       if (sp.has("lease_request")) { sp.delete("lease_request"); const qs = sp.toString(); root.history.replaceState(null, "", `${root.location.pathname}${qs ? `?${qs}` : ""}${root.location.hash || ""}`); }
     }
-    openRequestById(rid, true);
+    const fb = payloadMeta && typeof payloadMeta === "object" && (payloadMeta.match_code || payloadMeta.project_name || payloadMeta.caller_project) ? buildReqFromNotice({ data: Object.assign({}, payloadMeta, { request_id: rid }) }) : null;
+    openRequestById(rid, true, fb);
   }
-  function handlePendingDeepLink() { let rid = pendingDeepLinkId; if (!rid && typeof root.location?.search === "string") rid = new URLSearchParams(root.location.search).get("lease_request") || ""; if (rid) handleDeepLinkLease(rid); }
+  function handlePendingDeepLink() {
+    const pending = readPendingApprove(); let rid = pending?.request_id || pendingDeepLinkId;
+    if (!rid && typeof root.location?.search === "string") rid = new URLSearchParams(root.location.search).get("lease_request") || "";
+    if (!rid || (openReqInFlightPromise && openReqInFlightId === rid)) return;
+    handleDeepLinkLease(rid, pending || null);
+  }
   function handleSseEvent(eventName, payload) {
     if (!payload || typeof payload !== "object") return; if (eventName === "snapshot" || eventName === "lease_approval" || eventName === "lease_request_resolved") sseLeaseSeq += 1;
     if (eventName === "snapshot") {
@@ -344,7 +338,7 @@
       notices = dedupeNotices((Array.isArray(payload.notices) ? payload.notices : []).map((x) => normalizeNotice(x)).filter(Boolean));
       pendingRequests = Array.isArray(payload.pending_lease_requests) ? payload.pending_lease_requests : [];
       reconcileLeaseNotices(pendingRequests, (Number(payload.server_ts) > 0 ? Number(payload.server_ts) * 1000 : Date.now()) - 15000); renderLiveAlerts(); syncLiveCount();
-      if (pendingDeepLinkId) handlePendingDeepLink();
+      if (pendingDeepLinkId || readPendingApprove()?.request_id) handlePendingDeepLink();
       else if (pendingRequests.length && !getEl("v9LeaseApprovalDialog")?.open) openApprovalModal(pendingRequests[0], false);
       return;
     }
@@ -483,18 +477,21 @@
     if (swListenerBound || typeof navigator === "undefined" || !navigator.serviceWorker?.addEventListener) return; swListenerBound = true;
     navigator.serviceWorker.addEventListener("message", (ev) => {
       const msg = ev?.data; if (!msg || typeof msg !== "object") return;
-      if (msg.type === "nexus:open_lease_request" && msg.request_id) handleDeepLinkLease(msg.request_id);
+      if (msg.type === "nexus:open_lease_request" && msg.request_id) handleDeepLinkLease(msg.request_id, msg.auth_required ? Object.assign({}, msg.payload || {}, { auth_required: true }) : msg.payload);
       else if (msg.type === "nexus:lease_resolved" && msg.request_id) { const rid = String(msg.request_id).trim(), wasActive = Boolean(rid && activeModalReqId === rid); if (rid) { removeResolvedRequest(rid, false); if (wasActive) closeApprovalModal(false); } }
-      else if (msg.type === "nexus:notification_click" && msg.payload) { if (msg.payload.data?.focus_target) focusTelemetryNotice(msg.payload); else if (msg.payload.data?.request_id) handleDeepLinkLease(msg.payload.data.request_id); else if (msg.payload.url) navigateToNoticeUrl(msg.payload.url); }
+      else if (msg.type === "nexus:notification_click" && msg.payload) {
+        const p = msg.payload, rid = p.request_id || p.data?.request_id, ft = p.focus_target || p.data?.focus_target;
+        if (ft) focusTelemetryNotice(p.data ? p : { data: p }); else if (rid) handleDeepLinkLease(rid, p.auth_required ? Object.assign({}, p.data || p, { auth_required: true }) : (p.data || p)); else if (p.url) navigateToNoticeUrl(p.url);
+      }
     });
   }
   function bindVisibilityCheck() { if (visListenerBound || typeof document === "undefined" || typeof document.addEventListener !== "function") return; visListenerBound = true; document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" || document.hidden) return; const now = Date.now(); if (now - lastVisCheckMs >= 2000) { lastVisCheckMs = now; if (isLiveUnlocked()) checkPendingRequestsNow(); } }); }
   function reset() {
-    stopSSE(); sseLeaseSeq += 1; notices = []; pendingRequests = []; config = null; activePushSub = null; dismissedReqIds.clear(); selectedDurationHours = 4; selectedIdleSeconds = 3600; lastVisCheckMs = 0; pendingPollInFlight = null; syncInFlight = null;
+    stopSSE(); sseLeaseSeq += 1; notices = []; pendingRequests = []; config = null; activePushSub = null; dismissedReqIds.clear(); selectedDurationHours = 4; selectedIdleSeconds = 3600; lastVisCheckMs = 0; pendingPollInFlight = null; syncInFlight = null; openReqInFlightId = ""; openReqInFlightPromise = null;
     closeApprovalModal(false); const host = getEl("v9LiveAlertsHost"); if (host) host.textContent = ""; syncLiveCount(); renderSettingsPanel();
   }
   function initDomBindings() { bindSwMessages(); bindApprovalModalEvents(); bindVisibilityCheck(); hydrateFromBootAuth(); bindOnce(getEl("v9SettingsBtn"), "click", () => syncSettingsSection()); bindOnce(getEl("v9DrawerTabSettings"), "click", () => syncSettingsSection()); bindOnce(getEl("v9ProfileBtn"), "click", () => { const p = getEl("v9SettingsPanelNotifications") || getEl("v9DrawerPanelSettings"); if (p && !p.hidden) syncSettingsSection(); }); bindOnce(getEl("v9SettingsTabNotifications"), "click", () => syncSettingsSection()); }
-  const api = { startSSE, stopSSE, loadConfig, syncSettingsSection, refreshConfig: syncSettingsSection, renderSettingsPanel, renderLiveAlerts, noticeDedupeKey, dedupeNotices, dismissNotice, dismissAllLive, openApprovalModal, closeApprovalModal, handleDeepLinkLease, handlePendingDeepLink, hydrateFromBootAuth, checkPendingRequestsNow, pollPendingRequests, syncApprovalPills, wireApprovalControls, reset, getStateSnapshot: () => ({ notices: notices.slice(), pendingRequests: pendingRequests.slice(), config }) };
+  const api = { startSSE, stopSSE, loadConfig, syncSettingsSection, refreshConfig: syncSettingsSection, renderSettingsPanel, renderLiveAlerts, noticeDedupeKey, dedupeNotices, dismissNotice, dismissAllLive, openApprovalModal, closeApprovalModal, handleDeepLinkLease, handlePendingDeepLink, hydrateFromBootAuth, checkPendingRequestsNow, pollPendingRequests, syncApprovalPills, wireApprovalControls, stashPendingApprove, readPendingApprove, clearPendingApprove, reset, getStateSnapshot: () => ({ notices: notices.slice(), pendingRequests: pendingRequests.slice(), config }) };
   const V9 = getV9(); V9.Notifications = api; root.AgyV9.Notifications = api; root.V9.Notifications = api;
   if (typeof document !== "undefined") { if (document.readyState === "loading") document.addEventListener?.("DOMContentLoaded", initDomBindings, { once: true }); else initDomBindings(); }
 })();

@@ -1,0 +1,145 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* AGY-Nexus /web/v9 -- Billing Scatter Card Overrides, 94% Target Guide & Mobile Toolbar Tweaks */
+
+@layer views {
+  .v9-billing-scatter-card {
+    container-type: inline-size;
+    container-name: billing-scatter-card;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-card);
+    padding: var(--density-card-pad, 0.9rem);
+    box-shadow: var(--v9-shadow-card);
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--density-grid-gap, 0.75rem) * 0.75);
+    min-inline-size: 0;
+    scroll-margin-top: 96px;
+  }
+
+  .v9-billing-scatter-card .v9-speed-bridge-bar {
+    flex-wrap: wrap;
+    row-gap: 0.24rem;
+  }
+
+  .v9-billing-scatter-card .v9-speed-bridge-bar .v9-bridge-select {
+    min-inline-size: 152px;
+    padding-inline-end: 1.5rem;
+  }
+
+  .v9-billing-scatter-card .v9-speed-bridge-bar :is(button, select):focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: -2px;
+  }
+
+  .v9-billing-scatter-card .v9-speed-table {
+    min-inline-size: 640px;
+  }
+
+  .v9-bill-guide-line {
+    fill: none;
+    stroke: var(--text-muted);
+    stroke-opacity: 0.62;
+    stroke-width: 1;
+    stroke-dasharray: 4 3;
+    pointer-events: none;
+  }
+
+  .v9-bill-guide-lbl {
+    fill: var(--text-muted);
+    fill-opacity: 0.85;
+    font-family: var(--font-mono);
+    font-size: 0.5625rem;
+    font-weight: 600;
+    paint-order: stroke;
+    stroke: var(--bg-surface);
+    stroke-width: 3px;
+    stroke-linejoin: round;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  .v9-bill-leg-guide {
+    display: inline-block;
+    inline-size: 14px;
+    block-size: 0;
+    border-top: 1.5px dashed var(--text-muted);
+    opacity: 0.72;
+    vertical-align: middle;
+    flex: none;
+  }
+
+  @media (max-width: 440px) {
+    .v9-billing-scatter-card .v9-speed-head {
+      gap: 0.3rem;
+    }
+    .v9-billing-scatter-card .v9-speed-bridge-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.35rem 0.45rem;
+      padding: 0.35rem 0.1rem;
+      block-size: auto;
+      min-block-size: 28px;
+      max-block-size: none;
+    }
+    .v9-billing-scatter-card .v9-speed-bridge-bar .v9-bridge-select-wrap {
+      min-inline-size: 0;
+      max-inline-size: 100%;
+    }
+    .v9-billing-scatter-card .v9-speed-bridge-bar .v9-bridge-select {
+      min-inline-size: 0;
+      max-inline-size: none;
+      padding: 0 1.45rem 0 0.5rem;
+      font-size: 0.7rem;
+      min-block-size: 28px;
+      block-size: 28px;
+      max-block-size: none;
+    }
+    .v9-billing-scatter-card .v9-speed-bridge-bar :is(.v9-caret-seg, .v9-speed-overlay-seg, .v9-speed-diff-seg) {
+      block-size: auto;
+      min-block-size: 28px;
+      max-block-size: none;
+      max-inline-size: 100%;
+    }
+    .v9-billing-scatter-card .v9-speed-bridge-bar .v9-speed-seg-btn,
+    .v9-billing-scatter-card .v9-speed-bridge-bar .v9-speed-contour-toggle,
+    .v9-billing-scatter-card .v9-speed-bridge-bar .v9-speed-dep-btn,
+    .v9-billing-scatter-card .v9-speed-bridge-bar .v9-speed-reset-btn {
+      padding: 0 0.48rem;
+      min-block-size: 28px;
+      block-size: auto;
+      max-block-size: none;
+      font-size: 0.6875rem;
+    }
+  }
+
+  @media (max-width: 390px) {
+    .v9-billing-scatter-card {
+      padding: calc(var(--density-card-pad, 0.9rem) * 0.64);
+    }
+  }
+
+  @media (forced-colors: active) {
+    .v9-billing-scatter-card {
+      border-color: CanvasText;
+    }
+    .v9-billing-scatter-card .v9-speed-bridge-bar :is(button, select):focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+    .v9-bill-guide-line {
+      stroke: GrayText;
+      stroke-opacity: 1;
+    }
+    .v9-bill-guide-lbl {
+      fill: CanvasText;
+      fill-opacity: 1;
+      stroke: Canvas;
+    }
+    .v9-bill-leg-guide {
+      border-top-color: CanvasText;
+      opacity: 1;
+    }
+  }
+}

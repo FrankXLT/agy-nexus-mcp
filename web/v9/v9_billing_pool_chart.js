@@ -104,7 +104,7 @@
       return { dates: b.dates || [], layers: outLayers, stepHours: b.stepHours || 24, cadenceTag: b.cadenceTag || "(Daily)", cadenceLabel: b.cadenceLabel || "Daily", effRes, subDayAvail };
     }
     const isHourly = cad.stepHours < 24 || dates.some((d) => /\d{2}:\d{2}/.test(d)), daySet = new Set(dates.map((d) => d.slice(0, 10)).filter(Boolean));
-    const binDaily = isHourly && daySet.size >= 4 && daySet.size <= 92, binWeekly = (isHourly && daySet.size > 92) || (!isHourly && cad.stepHours < 168 && daySet.size > 92);
+    const binDaily = isHourly && daySet.size >= 4 && daySet.size <= 420, binWeekly = (isHourly && daySet.size > 420) || (!isHourly && cad.stepHours < 168 && daySet.size > 420);
     if (!binDaily && !binWeekly) {
       const outLayers = {}; keys.forEach((k) => { outLayers[k] = cleanLayer(k).map(round4); });
       const eff = isHourly && cad.stepHours >= 24 ? { stepHours: 1, tag: "(Hourly)", label: "Hourly" } : cad;
@@ -217,7 +217,7 @@
   }
 
   function buildDailyModelCostOption(bundle, opts = {}, parsedArg = null) {
-    const widthPx = num(opts.widthPx, 0), parsed = parsedArg || resolveModelSeries(bundle, widthPx), dark = isDark();
+    const widthPx = num(opts.widthPx, 0), w = widthPx > 0 ? widthPx : 900, targetTicks = w < 440 ? 4 : w < 760 ? 6 : w < 1200 ? 9 : 12, parsed = parsedArg || resolveModelSeries(bundle, widthPx), dark = isDark();
     const defs = (parsed.models || []).map((m) => ({ name: normModelLabel(m.name, m.key), color: m.color, stack: "model_usd", data: m.data.slice() }));
     if (!parsed?.dates?.length || parsed.totals.all <= 0 || !defs.length) return null;
     const text = readCss("--text-primary", dark ? "#F1F5F9" : "#0F172A"), muted = readCss("--text-muted", dark ? "#94A3B8" : "#475569");
@@ -235,8 +235,8 @@
     const series = sorted.map((s) => ({ ...s, itemStyle: { ...(s.itemStyle || {}), borderColor: ds.borderColor, borderWidth: ds.borderWidth, borderRadius: ds.borderRadius } }));
     return {
       animation: false, backgroundColor: "transparent", tooltip: buildCostTooltip(parsed, text, elev, spineCol, gridCol, axisFont), legend: { show: false },
-      grid: { left: maxBin >= 1000 ? 60 : 52, right: 16, top: 28, bottom: 26, containLabel: false },
-      xAxis: { type: "category", data: axisLabels, axisLine: { lineStyle: { color: spineCol } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { color: muted, fontSize: sfs(11), fontFamily: axisFont, hideOverlap: true, interval: widthPx > 0 && widthPx < 480 ? Math.max(1, Math.floor(parsed.dates.length / 3)) : "auto" } },
+      grid: { left: maxBin >= 1000 ? 66 : 58, right: 16, top: 28, bottom: 26, containLabel: false },
+      xAxis: { type: "category", data: axisLabels, axisLine: { lineStyle: { color: spineCol } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { color: muted, fontSize: sfs(11), fontFamily: axisFont, hideOverlap: true, interval: parsed.dates.length > targetTicks * 2 ? Math.max(1, Math.floor(parsed.dates.length / targetTicks)) : "auto" } },
       yAxis: { type: "value", name: "USD", nameLocation: "end", nameGap: 10, nameTextStyle: { color: muted, fontSize: sfs(11), fontFamily: axisFont }, min: 0, splitNumber: 4, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: muted, fontSize: sfs(11), fontFamily: axisFont, margin: 8, formatter: fmtAxisUsd }, splitLine: { lineStyle: { color: gridCol, type: "dashed" } } },
       series,
     };
@@ -314,7 +314,7 @@
       return CB.renderCaliperShareBar({ sharePct: r.cost_share_pct, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7, live5h: cal.live5, live7d: cal.live7, color: r.color, scaleMax, spanTag, bundle });
     }
     const den = scaleMax > 0 ? scaleMax : 100, fill = Math.min(100, Math.max(0, (r.cost_share_pct / den) * 100));
-    return `<span class="v9-inline-share"><span class="va-inline-bar" role="img" aria-label="${r.cost_share_pct.toFixed(1)}% cost share"><span class="va-inline-bar-fill" style="inline-size:${fill.toFixed(1)}%;background:${esc(r.color)}"></span></span><span class="v9-inline-pct">${r.cost_share_pct.toFixed(1)}%</span></span>`;
+    return `<span class="v9-inline-share"><span class="va-inline-bar" role="img" aria-label="${r.cost_share_pct.toFixed(1)}% market share"><span class="va-inline-bar-fill" style="inline-size:${fill.toFixed(1)}%;background:${esc(r.color)}"></span></span><span class="v9-inline-pct">${r.cost_share_pct.toFixed(1)}%</span></span>`;
   }
 
   function aggregateDeprecatedRows(depRows, isLive) {
@@ -354,7 +354,7 @@
       if (TS?.thHtml) { resolveLocalSort(TABLE_ID); return TS.thHtml(TABLE_ID, key, label, opts); }
       return `<th scope="col"${opts.cls ? ` class="${esc(opts.cls)}"` : ""}><button type="button" class="v9-th-sort" data-sort-table="${TABLE_ID}" data-sort-key="${esc(key)}"><span class="v9-th-lbl">${esc(label)}</span></button></th>`;
     };
-    const head = `<tr>${th("model", "Model", { type: "text" })}${th("share", "Cost Share", { cls: "v9-col-share-caliper" })}${th("input", "Input", { cls: "num" })}${th("output", "Output", { cls: "num" })}${th("rate", "Market Rate", { cls: "num" })}${th("cost", "Cost", { cls: "num" })}${th("market", "Market Value", { cls: "num" })}</tr>`;
+    const head = `<tr>${th("model", "Model", { type: "text" })}${th("share", "Market Share", { cls: "v9-col-share-caliper" })}${th("input", "Input", { cls: "num" })}${th("output", "Output", { cls: "num" })}${th("rate", "Market Rate", { cls: "num" })}${th("cost", "API Cost", { cls: "num" })}${th("market", "Market Value", { cls: "num" })}</tr>`;
     const parts = activeRows.map((r) => buildModelRowHtml(r, scaleMax, isLive, spanTag, bundle, "", ""));
     if (depRows.length) {
       parts.push(buildDeprecatedSummaryHtml(depRows, depAgg, scaleMax, isLive, spanTag, bundle, isExp));

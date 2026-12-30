@@ -1,14 +1,13 @@
-const CACHE_NAME = "agy-nexus-v5.6.1";
+const CACHE_NAME = "agy-nexus-v5.6.2";
 const SHELL_ASSETS = [
   /* AGY_SW_ASSETS_START */
-  "/web/v9/dist/v9_studio_css.556f7801.min.css?v=5.6.1",
-  "/web/v9/dist/v9_auth_boot.2c4d7a58.min.js?v=5.6.1",
-  "/web/v9/dist/v9_vendor.6e33bb74.min.js?v=5.6.1",
-  "/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.6.1",
-  "/web/v9/dist/v9_studio_js.f0f039c0.min.js?v=5.6.1",
-  "/web/demo_snapshot.js?v=5.6.1",
-  "/web/gallery_page.css?v=5.6.1",
-  "/web/gallery_page.js?v=5.6.1",
+  "/web/v9/dist/v9_studio_css.76257413.min.css?v=5.6.2",
+  "/web/v9/dist/v9_auth_boot.ee4348d7.min.js?v=5.6.2",
+  "/web/v9/dist/v9_vendor.514f18d2.min.js?v=5.6.2",
+  "/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.6.2",
+  "/web/v9/dist/v9_studio_js.d0a3c0ca.min.js?v=5.6.2",
+  "/web/gallery_page.css?v=5.6.2",
+  "/web/gallery_page.js?v=5.6.2",
   "/web/manifest.webmanifest",
   "/web/icon.svg",
   "/web/icon-192.png",
@@ -22,12 +21,11 @@ const SHELL_ASSETS = [
 ];
 const SHELL_NAMES = new Set([
   /* AGY_SW_NAMES_START */
-  "v9/dist/v9_studio_css.556f7801.min.css",
-  "v9/dist/v9_auth_boot.2c4d7a58.min.js",
-  "v9/dist/v9_vendor.6e33bb74.min.js",
+  "v9/dist/v9_studio_css.76257413.min.css",
+  "v9/dist/v9_auth_boot.ee4348d7.min.js",
+  "v9/dist/v9_vendor.514f18d2.min.js",
   "v9/dist/v9_gallery_tools.cc494492.min.js",
-  "v9/dist/v9_studio_js.f0f039c0.min.js",
-  "demo_snapshot.js",
+  "v9/dist/v9_studio_js.d0a3c0ca.min.js",
   "gallery_page.css",
   "gallery_page.js",
   "manifest.webmanifest",
@@ -190,16 +188,23 @@ async function focusOrOpenWindow(targetUrl, msg) {
   const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   const webClient = list.find((c) => c && isWebClientUrl(c.url));
   if (webClient) {
-    if (typeof webClient.focus === "function") await webClient.focus().catch(() => {});
+    let focused = true;
+    if (typeof webClient.focus === "function") {
+      try { await webClient.focus(); } catch (_e) { focused = false; }
+    }
     if (msg && typeof webClient.postMessage === "function") webClient.postMessage(msg);
-    return webClient;
+    return focused;
   }
   if (typeof self.clients.openWindow === "function") {
-    const opened = await self.clients.openWindow(targetUrl);
-    if (opened && msg && typeof opened.postMessage === "function") opened.postMessage(msg);
-    return opened;
+    try {
+      const opened = await self.clients.openWindow(targetUrl);
+      if (opened && msg && typeof opened.postMessage === "function") opened.postMessage(msg);
+      return Boolean(opened);
+    } catch (_e) {
+      return false;
+    }
   }
-  return null;
+  return false;
 }
 
 self.addEventListener("push", (event) => {
@@ -301,7 +306,6 @@ self.addEventListener("message", (event) => {
 });
 
 self.addEventListener("notificationclick", (event) => {
-  event.notification.close();
   const webBase = getWebBase();
   const action = event.action || "";
   const data = (event.notification && event.notification.data && typeof event.notification.data === "object") ? event.notification.data : {};
@@ -313,6 +317,7 @@ self.addEventListener("notificationclick", (event) => {
     if (reqBody) {
       let respOk = false;
       let resolved = false;
+      let authRequired = false;
       try {
         const resp = await fetch(webBase + "/api/leases/requests/" + encodeURIComponent(safeRid) + "/respond", {
           method: "POST",
@@ -323,6 +328,9 @@ self.addEventListener("notificationclick", (event) => {
         respOk = Boolean(resp && resp.ok);
         if (resp && (resp.ok || resp.status === 409 || resp.status === 410)) {
           resolved = true;
+        } else if (resp && resp.status === 401) {
+          authRequired = true;
+          resolved = false;
         } else if (resp && resp.status === 404) {
           const body = typeof resp.json === "function" ? await resp.json().catch(() => ({})) : {};
           resolved = Boolean(body && RESOLVED_404_CODES.has(body.code));
@@ -332,6 +340,7 @@ self.addEventListener("notificationclick", (event) => {
         resolved = false;
       }
       if (resolved) {
+        if (event.notification && typeof event.notification.close === "function") event.notification.close();
         await closeLeaseNotifications(safeRid, SAFE_LEASE_TAG_RE.test(notifTag) ? notifTag : "");
         const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
         const msg = {
@@ -344,9 +353,44 @@ self.addEventListener("notificationclick", (event) => {
         });
         return;
       }
+      if (authRequired) {
+        const focused = await focusOrOpenWindow(targetUrl, {
+          type: "nexus:open_lease_request",
+          request_id: safeRid,
+          auth_required: true,
+          requested_action: reqBody,
+          payload: data,
+        });
+        const rawCode = data.match_code != null ? String(data.match_code).replace(/[\x00-\x1f\x7f<>]/g, "").trim().slice(0, 16) : "";
+        const codeLabel = rawCode ? "[" + rawCode + "]" : "";
+        if (self.registration && typeof self.registration.showNotification === "function") {
+          const nextTag = SAFE_LEASE_TAG_RE.test(notifTag) ? notifTag : ("nexus-" + safeRid);
+          try {
+            await self.registration.showNotification(
+              "Sign in required to approve lease" + (codeLabel ? " " + codeLabel : ""),
+              {
+                body: "Session expired — tap to sign in with Passkey and open this request.",
+                icon: webBase + "/icon-192.png",
+                badge: webBase + "/icon-192.png",
+                tag: nextTag,
+                requireInteraction: true,
+                data: Object.assign({}, data, { request_id: safeRid }),
+              }
+            );
+            if (notifTag && notifTag !== nextTag && event.notification && typeof event.notification.close === "function") {
+              event.notification.close();
+            }
+          } catch (_e) {}
+        } else if (focused && event.notification && typeof event.notification.close === "function") {
+          event.notification.close();
+        }
+        return;
+      }
+      if (event.notification && typeof event.notification.close === "function") event.notification.close();
       await focusOrOpenWindow(targetUrl, { type: "nexus:open_lease_request", request_id: safeRid, payload: data });
       return;
     }
+    if (event.notification && typeof event.notification.close === "function") event.notification.close();
     await focusOrOpenWindow(targetUrl, { type: "nexus:notification_click", payload: data });
   })());
 });

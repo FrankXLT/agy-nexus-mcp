@@ -117,11 +117,11 @@ def test_speed_horizons_projects_sessions_and_all_presets() -> None:
         "sub_b1": {"sub_turns": [{"date": "2026-12-24", "ts": now_ep - 172800, "active_s": 24.0, "steps": 6, "model_key": "carbon", "effort": "L", "edit_ops": 0, "rework_loops": 0, "failed_steps": 0, "gross_lines": 0, "surv_lines": 0, "in_tok": 400, "cache_tok": 300}]},
     }
     unscoped = speed_telemetry.build_speed_first_pass_payload(conv_cache, db_convs, s_iso="2026-12-01", e_iso="2026-12-31", now_ep=now_ep, projects_map=projects_map, p_hier=p_hier)
-    assert unscoped["schema_version"] == 2 and unscoped["session_runs"] == [] and unscoped["by_session"] == [] and len(unscoped["project_runs"]) >= 2
+    assert unscoped["schema_version"] == 2 and unscoped["scatter_mode"] == "individual" and unscoped["runs"] == [] and unscoped["model_runs"] == [] and unscoped["project_runs"] == [] and unscoped["session_runs"] == [] and unscoped["by_session"] == [] and len(unscoped["scatter_tables"]["p"]) >= 2 and len(unscoped["scatter_runs"]) == 3
     json.dumps(unscoped, allow_nan=False)
 
     scoped = speed_telemetry.build_speed_first_pass_payload(conv_cache, db_convs, s_iso="2026-12-01", e_iso="2026-12-31", now_ep=now_ep, projects_map=projects_map, target_pid="proj_a", p_hier=p_hier)
-    assert scoped["schema_version"] == 2 and len(scoped["session_runs"]) == 2
+    assert scoped["schema_version"] == 2 and scoped["scatter_mode"] == "individual" and scoped["session_runs"] == [] and len(scoped["scatter_tables"]["c"]) == 2 and len(scoped["scatter_runs"]) == 2
     json.dumps(scoped, allow_nan=False)
 
     for grp in (scoped["by_role"], scoped["by_model"], scoped["by_project"], scoped["by_session"], *scoped["effort_medians"].values()):
@@ -365,7 +365,7 @@ ctx.V9 = ctx.AgyV9;
 
 def test_speed_card_projects_sessions_fill_ring_and_solo_trends_vm(tmp_path: Path) -> None:
     """Verify SpeedCard Projects/Sessions, 10 chromatic + 5 neutral rings, L/M/H marks, select presets & solo trends."""
-    files = ("v9_demo_speed.js", "v9_ui_shared.js", "v9_project_palette.js", "v9_speed_log.js", "v9_speed_trends.js", "v9_speed_plot.js", "v9_speed_card.js")
+    files = ("v9_demo_speed.js", "v9_ui_shared.js", "v9_project_palette.js", "v9_speed_log.js", "v9_speed_trends.js", "v9_speed_runs.js", "v9_speed_plot.js", "v9_speed_card.js")
     loads = "\n".join(f'vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / f))}, "utf-8"), ctx);' for f in files)
     probe_js = r"""
 const topProjects = Array.from({ length: 10 }, (_, i) => ({ project_id: "p_" + String(i + 1).padStart(2, "0"), project_name: "Project " + (i + 1), color_slot: i, window_steps: 420 - i * 10, active_sessions_count: 3, total_sessions: 5, last_7d: { steps: 140 - i * 4 }, last_5h: { steps: i === 2 ? 0 : 35 } }));
@@ -388,21 +388,19 @@ assert.deepStrictEqual(viewBtns.map((b) => b.textContent), ["Models", "Subagents
 viewBtns[2].click();
 assert.strictEqual(ctx.AgyV9.state.workloadTab, "models");
 
+assert.deepStrictEqual(cardEl.querySelectorAll("[data-speed-overlay]").map((b) => b.textContent), ["Runs", "Off"]);
 assert.strictEqual(cardEl.querySelectorAll("tbody tr[data-speed-key]").length, 15);
 cardEl.querySelectorAll("[data-speed-overlay]").find((b) => b.getAttribute("data-speed-overlay") === "off").click();
+const offRingGrps = cardEl.querySelector("#v9SpeedPlotHost").querySelectorAll(".v9-speed-ring");
 const offRings = cardEl.querySelector("#v9SpeedPlotHost").querySelectorAll(".v9-speed-ring circle");
-assert.strictEqual(offRings.length, 15);
+assert.ok(offRings.length === 15 && offRingGrps.every((g) => g.getAttribute("data-span-badge") === "M"));
 const palSet = new Set(ctx.V9.UiShared.PROJECT_PALETTE_LIGHT.map((s) => s.toUpperCase()));
 const strokes = offRings.map((c) => String(c.getAttribute("stroke") || "").toUpperCase());
 const chroma = strokes.filter((s) => palSet.has(s)), grays = strokes.filter((s) => !palSet.has(s));
-assert.strictEqual(chroma.length, 10);
-assert.strictEqual(new Set(chroma).size, 10);
-assert.strictEqual(grays.length, 5);
+assert.strictEqual(chroma.length, 10); assert.strictEqual(new Set(chroma).size, 10); assert.strictEqual(grays.length, 5);
 grays.forEach((hex) => {
-  const m = hex.match(/^#([0-9A-F]{2})([0-9A-F]{2})([0-9A-F]{2})$/);
-  assert.ok(m, "expected hex gray: " + hex);
-  const rgb = [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
-  assert.ok(Math.max(...rgb) - Math.min(...rgb) <= 16, "expected neutral gray: " + hex);
+  const m = hex.match(/^#([0-9A-F]{2})([0-9A-F]{2})([0-9A-F]{2})$/); assert.ok(m, "expected hex gray: " + hex);
+  const rgb = [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)]; assert.ok(Math.max(...rgb) - Math.min(...rgb) <= 16, "expected neutral gray: " + hex);
 });
 cardEl.querySelectorAll("[data-speed-overlay]").find((b) => b.getAttribute("data-speed-overlay") === "scatter").click();
 
@@ -421,22 +419,23 @@ assert.ok(lDots.every((d) => d.getAttribute("fill") === "var(--bg-surface)" && d
 cardEl.querySelectorAll("[data-speed-diff]").find((b) => b.getAttribute("data-speed-diff") === "combined").click();
 cardEl.querySelector("#v9SpeedPlotHost").querySelectorAll(".v9-speed-ring")[0].click();
 assert.ok(ctx.V9.SpeedCard.getState().soloKey);
-for (const pid of ["first_pass", "cache", "survival", "rework"]) {
+for (const pid of ["cache", "pace"]) {
   const sel = cardEl.querySelector('[data-speed-preset-select="1"]');
-  assert.ok(sel, "missing preset select");
-  sel.value = pid;
-  sel.dispatchEvent({ type: "change" });
+  assert.ok(sel, "missing preset select"); assert.deepStrictEqual(sel.options.map((o) => o.value), ["cache", "pace"]);
+  sel.value = pid; sel.dispatchEvent({ type: "change" }); assert.strictEqual(ctx.V9.SpeedCard.getState().preset, pid);
   const ph = cardEl.querySelector("#v9SpeedPlotHost"), tGrp = ph.querySelector('.v9-speed-trend-grp[data-solo-trend="1"]');
   const lines = tGrp ? tGrp.querySelectorAll(".v9-speed-trend-line") : [];
-  assert.ok(tGrp && lines.length >= 1, `missing trend line for ${pid}: tGrp=${Boolean(tGrp)} lines=${lines.length} solo=${ctx.V9.SpeedCard.getState().soloKey}`);
+  assert.ok(tGrp && lines.length >= 1, `missing trend line for ${pid}`);
+  assert.ok(ph.querySelectorAll(".v9-speed-dot.is-dim").length === 0 && ph.querySelectorAll(".v9-speed-ring").length === 0);
   const rings = tGrp.querySelectorAll(".v9-speed-trend-ring");
   assert.ok(rings.some((r) => r.classList.contains("is-span")) && rings.some((r) => r.classList.contains("is-7d")) && rings.some((r) => r.classList.contains("is-5h")));
   const vb = ph.querySelector("svg").getAttribute("viewBox").split(" ").map(Number);
   rings.forEach((r) => { const cx = Number(r.getAttribute("cx")), cy = Number(r.getAttribute("cy")); assert.ok(cx >= 48 && cx <= vb[2] - 20 && cy >= 30 && cy <= vb[3] - 42); });
 }
 cardEl.querySelectorAll("tbody tr[data-speed-key]").find((tr) => tr.getAttribute("data-speed-key") === "p_03").click();
-const p3Rings = cardEl.querySelector("#v9SpeedPlotHost").querySelectorAll(".v9-speed-trend-ring");
+const ph3 = cardEl.querySelector("#v9SpeedPlotHost"), p3Rings = ph3.querySelectorAll(".v9-speed-trend-ring");
 assert.ok(p3Rings.some((r) => r.classList.contains("is-span")) && p3Rings.some((r) => r.classList.contains("is-7d")) && !p3Rings.some((r) => r.classList.contains("is-5h")));
+assert.ok(ph3.querySelectorAll(".v9-speed-dot.is-dim").length === 0 && ph3.querySelectorAll(".v9-speed-ring").length === 0);
 
 const scopedPayload = Object.assign({}, basePayload, { speed_first_pass: null, project_scope: { project_id: "p_01", project_name: "Project 1", sessions: [{ conversation_id: "sess_1", title: "Session One", window_steps: 90, runs: 8, last_updated_ts: 1798281000 }, { conversation_id: "sess_2", title: "Session Two", window_steps: 45, runs: 4, last_updated_ts: 1798180000 }] } });
 ctx.V9.DemoSpeed.decorateSpeed(scopedPayload); ctx.V9.SpeedCard.render(scopedPayload);

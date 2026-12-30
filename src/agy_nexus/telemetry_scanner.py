@@ -19,6 +19,7 @@ from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.model_pricing import (classify_model_key, classify_model_key_status, compute_step_cost_micros, get_canonical_model_keys, get_placeholder_map, get_pool_target_split, get_target_allocation_map, split_estimated_tokens)
 from agy_nexus.speed_telemetry import finalize_turn_state, step_turn_state
 from agy_nexus.wire_schemas import build_protocol_handshakes, resolve_schema_data_dir
+from agy_nexus.wire_window import _default_parse_subtool_key, build_top_subtools, load_merged_wire_records, summarize_wire_window
 
 CACHE_VERSION = 12
 _WIRE_RING_LOCK, _CACHE_LOCK = threading.Lock(), threading.Lock()
@@ -159,48 +160,25 @@ def record_wire_telemetry(tool_or_event: str | dict[str, Any], payload_or_bg_dir
     except Exception: pass
     return entry
 
-def _parse_subtool_key(r: dict[str, Any]) -> tuple[str, str]:
-    t = str(r.get("tool") or "").strip()
-    if t.startswith("mcp_") and len(p := t[4:].split("_", 1)) == 2 and all(p): return p[0], p[1]
-    if t.startswith(("praxis_", "polyglot_")): return "agy-praxis", t
-    return (str(r.get("server") or "").strip() or "agy-nexus"), t
+_parse_subtool_key = _default_parse_subtool_key
+
 
 def _build_top_subtools(tool_recs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    tot_b, tot_c, acc = sum(int(r.get("bytes") or 0) for r in tool_recs), len(tool_recs), {}
-    for r in tool_recs:
-        srv, sub = _parse_subtool_key(r)
-        b, kb, ms = int(r.get("bytes") or 0), float(r.get("kb") or 0.0), float(r.get("duration_ms") or 0.0)
-        g = acc.setdefault((srv, sub), {"calls": 0, "bytes": 0, "kb": 0.0, "mkb": 0.0, "ms": 0.0, "mms": 0.0, "u20": 0, "prods": Counter()})
-        g["calls"] += 1; g["bytes"] += b; g["kb"] += kb; g["mkb"] = max(g["mkb"], kb)
-        g["ms"] += ms; g["mms"] = max(g["mms"], ms); g["u20"] += int(bool(r.get("under_20kb_budget", True)))
-        g["prods"][_effective_record_product(r)] += 1
-    rows = [{"server": s, "subtool": sub, "display_name": f"{s}:{sub}", "product": g["prods"].most_common(1)[0][0], "calls": g["calls"], "bytes": g["bytes"], "wire_share_pct": round((g["bytes"] / tot_b * 100.0) if tot_b > 0 else (g["calls"] / max(1, tot_c) * 100.0), 1), "avg_kb": round(g["kb"] / g["calls"], 2), "max_kb": round(g["mkb"], 2), "avg_ms": round(g["ms"] / g["calls"], 1), "max_ms": round(g["mms"], 1), "under_20kb_pct": round(g["u20"] / g["calls"] * 100.0, 1)} for (s, sub), g in acc.items()]
-    return sorted(rows, key=lambda x: (-x["calls"], -x["bytes"], x["display_name"]))
+    """Build enriched per-subtool wire telemetry rows using effective record product attribution."""
+    return build_top_subtools(tool_recs, _effective_record_product)
 
-def get_wire_telemetry_summary(bg_dir_or_limit: Any = None, limit: int = 250, *, data_dir: Path | None = None, data_dir_override: Path | None = None) -> dict[str, Any]:
-    """Return summary metrics, product breakdown, handshake totals, top_subtools, and recent entries from wire telemetry."""
-    lim = int(bg_dir_or_limit) if isinstance(bg_dir_or_limit, int) else int(limit or 250)
+def get_wire_telemetry_summary(bg_dir_or_limit: Any = None, limit: int | None = None, *, start_date: str = "", end_date: str = "", project_id: str = "", scoped_cids: set[str] | None = None, scoped_workspaces: set[str] | None = None, data_dir: Path | None = None, data_dir_override: Path | None = None) -> dict[str, Any]:
+    """Return summary metrics, product breakdown, handshake totals, top_subtools, and windowed entries from wire telemetry."""
+    has_dates = bool(str(start_date or "").strip() or str(end_date or "").strip())
+    default_lim = 10000 if has_dates else 250
+    lim = int(bg_dir_or_limit) if isinstance(bg_dir_or_limit, int) and not isinstance(bg_dir_or_limit, bool) else (int(limit) if limit is not None else default_lim)
     bg_dir = bg_dir_or_limit if isinstance(bg_dir_or_limit, Path) else (_default_data_dir() / "sidecar_data/ag-bridge-bg")
-    with _WIRE_RING_LOCK: records = list(WIRE_TELEMETRY_RING)
-    ledger_path = bg_dir / "mcp_telemetry_ledger.jsonl"
-    if ledger_path.exists():
-        try:
-            l_recs = [json.loads(ln) for ln in ledger_path.read_text(encoding="utf-8", errors="replace").splitlines()[-MAX_WIRE_RING:] if ln.strip().startswith("{")]
-            if not records or sum(1 for x in l_recs if not _is_handshake_record(x)) > sum(1 for x in records if not _is_handshake_record(x)): records = l_recs
-        except Exception: pass
-    tool_recs, hs_recs = [x for x in records if not _is_handshake_record(x)], [x for x in records if _is_handshake_record(x)]
+    with _WIRE_RING_LOCK: ring_snapshot = list(WIRE_TELEMETRY_RING)
+    records = load_merged_wire_records(bg_dir, ring_snapshot, full_ledger=has_dates, max_ring=MAX_WIRE_RING, is_handshake_fn=_is_handshake_record)
+    hs_recs = [x for x in records if _is_handshake_record(x)]
     tl_recs = [x for x in hs_recs if str(x.get("rpc") or "").strip().lower() == "tools/list" or str(x.get("tool") or "").strip() == "[rpc:tools/list]"]
     protocol_handshakes = build_protocol_handshakes(hs_recs, tl_recs, resolve_schema_data_dir(bg_dir_or_limit, data_dir_override or data_dir))
-    recent = [{**r, "product": _effective_record_product(r)} for r in reversed(tool_recs[-max(1, min(lim, MAX_WIRE_RING)):])]
-    if not tool_recs:
-        return {"total_recorded_calls": 0, "avg_kb": 0.0, "max_kb": 0.0, "total_mcp_tokens": 0, "budget_compliance_pct": 100.0, "by_product": {}, "protocol_handshakes": protocol_handshakes, "schema_servers": protocol_handshakes["schema_servers"], "top_subtools": [], "recent_calls": recent, "window_calls": list(reversed(recent))}
-    kb_vals, compliant = [float(x.get("kb", 0.0)) for x in tool_recs], sum(1 for x in tool_recs if x.get("under_20kb_budget", True))
-    tot_tokens = sum(int(x.get("est_tokens", 0) or round(int(x.get("bytes", 0)) / 4.0)) for x in tool_recs)
-    by_prod: dict[str, dict[str, int]] = {}
-    for x in tool_recs:
-        rec = by_prod.setdefault(_effective_record_product(x), {"calls": 0, "tokens": 0, "bytes": 0})
-        rec["calls"] += 1; rec["tokens"] += int(x.get("est_tokens", 0) or round(int(x.get("bytes", 0)) / 4.0)); rec["bytes"] += int(x.get("bytes", 0))
-    return {"total_recorded_calls": len(tool_recs), "avg_kb": round(sum(kb_vals) / len(kb_vals), 2), "max_kb": round(max(kb_vals), 2), "total_mcp_tokens": tot_tokens, "budget_compliance_pct": round((compliant / len(tool_recs)) * 100.0, 1), "by_product": by_prod, "protocol_handshakes": protocol_handshakes, "schema_servers": protocol_handshakes["schema_servers"], "top_subtools": _build_top_subtools(tool_recs), "recent_calls": recent, "window_calls": list(reversed(recent))}
+    return summarize_wire_window(records, start_date=start_date, end_date=end_date, project_id=project_id, scoped_cids=scoped_cids, scoped_workspaces=scoped_workspaces, limit=lim, protocol_handshakes=protocol_handshakes, build_top_subtools_fn=_build_top_subtools, effective_product_fn=_effective_record_product, is_handshake_fn=_is_handshake_record, display_tz=DISPLAY_TZ)
 
 def extract_pending_approval(transcript_or_brain_dir: Path, conv_id: str = "") -> dict[str, Any] | None:
     """Inspect transcript.jsonl tail to extract exact tool call details when waiting/running."""

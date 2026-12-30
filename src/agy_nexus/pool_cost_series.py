@@ -91,14 +91,14 @@ def build_three_pool_split_summary(model_rows: list[dict[str, Any]] | None, api_
 
 
 def _aggregate_ms_if_needed(ms: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Adaptively bin 1h base slots (or >92d daily series) to daily or weekly without mutating ms."""
+    """Adaptively bin 1h base slots (or >420d daily series) to daily or weekly without mutating ms."""
     if not isinstance(ms, dict) or not isinstance(ms.get("dates"), list) or not ms["dates"]: return ms
     dates, sh, res = [str(d) for d in ms["dates"]], ms.get("step_hours"), str(ms.get("resolution") or "").strip().lower()
     if sh == 168 or "week" in res: return ms
     is_hourly = any(len(d) > 10 and (":" in d or "T" in d) for d in dates) or sh == 1 or "hour" in res or "1h" in res
     unique_days = len({d[:10] for d in dates})
-    if (is_hourly and unique_days <= 3) or (not is_hourly and unique_days <= 92): return ms
-    target_res, target_sh = ("daily", 24) if (is_hourly and unique_days <= 92) else ("weekly", 168)
+    if (is_hourly and unique_days <= 3) or (not is_hourly and unique_days <= 420): return ms
+    target_res, target_sh = ("daily", 24) if (is_hourly and unique_days <= 420) else ("weekly", 168)
     def _monday(ds: str) -> str:
         try: dt = date.fromisoformat(ds[:10]); return (dt - timedelta(days=dt.weekday())).isoformat()
         except ValueError: return ds[:10]
@@ -128,7 +128,7 @@ def _resolve_cadence_and_dates(ms: dict[str, Any] | None, start_d: date, end_d: 
     pk = str((period.get("key") or period.get("timeframe") or "") if isinstance(period, dict) else (period or "")).strip().lower()
     p_res, p_sh = (str(period.get("resolution") or "").strip().lower(), period.get("step_hours")) if isinstance(period, dict) else ("", None)
     n_days, now_dt = max(1, (end_d - start_d).days + 1), datetime.fromtimestamp(now_ep, tz=DISPLAY_TZ)
-    if p_sh == 168 or "week" in p_res or (n_days > 92 and p_sh != 24 and "daily" not in p_res):
+    if p_sh == 168 or "week" in p_res or (n_days > 420 and p_sh != 24 and "daily" not in p_res):
         dates, cur = [], start_d
         while cur <= end_d: dates.append(cur.isoformat()); cur += timedelta(days=7)
         return "weekly", 168, dates

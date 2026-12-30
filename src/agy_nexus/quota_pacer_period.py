@@ -459,7 +459,7 @@ def build_api_pacer_summary(
         base_windows = gemini_budget._summarize(ledger, eval_ts, clocks=clocks)
     else:
         eff_bg = Path(bg_dir).expanduser()
-        status = gemini_budget.get_budget_status(now_ts=eval_ts, quota_info=eff_qinfo, bg_dir=eff_bg)
+        status = gemini_budget.get_budget_status(now_ts=eval_ts, quota_info=eff_qinfo, bg_dir=eff_bg, persist_expired=False)
         base_windows = status["windows"]
         ledger = gemini_budget.get_ledger_entries_and_limits(bg_dir=eff_bg, now_ts=eval_ts)
 

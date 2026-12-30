@@ -286,8 +286,8 @@
   --v9-role-gemini-specialist: #609AF8; --v9-role-secondary-sentinel: #7AA3CE; --v9-role-partner-sentinel: #818CF8;
   --v9-role-partner-specialist: #4DB8EE; --v9-role-partner-backup: #99AEFF;
   --v9-role-gemini-surgeon: #34D0C3;
-  --v9-role-rapid-prototyper: rgba(231, 229, 228, 0.34); --v9-role-test-auditor: rgba(231, 229, 228, 0.24);
-  --v9-role-repo-scout: rgba(231, 229, 228, 0.16); --v9-role-other: rgba(231, 229, 228, 0.12);
+  --v9-role-rapid-prototyper: rgba(214, 211, 209, 0.86); --v9-role-test-auditor: rgba(196, 192, 186, 0.74);
+  --v9-role-repo-scout: rgba(168, 162, 158, 0.62); --v9-role-other: rgba(168, 162, 158, 0.42);
   --v9-dep-group: rgba(231, 229, 228, 0.18); --v9-dep-0: rgba(231, 229, 228, 0.22);
   --v9-dep-1: rgba(231, 229, 228, 0.16); --v9-dep-2: rgba(231, 229, 228, 0.11); --v9-dep-3: rgba(231, 229, 228, 0.08);
 }
@@ -296,8 +296,8 @@
   --v9-role-gemini-specialist: #3B82F6; --v9-role-secondary-sentinel: #6495C6; --v9-role-partner-sentinel: #6366F1;
   --v9-role-partner-specialist: #38BDF8; --v9-role-partner-backup: #93A8FF;
   --v9-role-gemini-surgeon: #2DD4BF;
-  --v9-role-rapid-prototyper: rgba(226, 232, 240, 0.34); --v9-role-test-auditor: rgba(226, 232, 240, 0.24);
-  --v9-role-repo-scout: rgba(226, 232, 240, 0.16); --v9-role-other: rgba(226, 232, 240, 0.12);
+  --v9-role-rapid-prototyper: rgba(186, 214, 247, 0.90); --v9-role-test-auditor: rgba(148, 179, 214, 0.78);
+  --v9-role-repo-scout: rgba(148, 163, 184, 0.66); --v9-role-other: rgba(148, 163, 184, 0.45);
   --v9-dep-group: rgba(203, 213, 225, 0.18); --v9-dep-0: rgba(203, 213, 225, 0.22);
   --v9-dep-1: rgba(203, 213, 225, 0.16); --v9-dep-2: rgba(203, 213, 225, 0.11); --v9-dep-3: rgba(203, 213, 225, 0.08);
 }

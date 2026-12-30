@@ -89,7 +89,7 @@ const t = C.readThemeTokens();
 const dDays = ["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04", "2026-10-05", "2026-10-06", "2026-10-07"];
 const dRes = C.binSeriesForDisplay(dDays, { carbon: [0, 0, 4, 0, 6, 0, 0], neon: [0, 0, 0, 0, 2, 0, 0] }, ["carbon", "neon"]);
 
-// 2. Weekly trimming (> 92 days -> 18 weeks): 3 leading zero weeks, intermixed zero week, 2 trailing zero weeks
+// 2. Multi-week trimming (126 days <= 420 daily bucket cap -> daily): 3 leading zero weeks, intermixed zero days, 2 trailing zero weeks
 const wDays = [];
 const wCarbon = [];
 const wNeon = [];
@@ -189,7 +189,7 @@ console.log(JSON.stringify({
     assert out["dRes"]["dates"] == ["2026-10-03", "2026-10-04", "2026-10-05"]
     assert out["dRes"]["layers"]["carbon"] == [4, 0, 6]
     assert out["dRes"]["layers"]["neon"] == [0, 0, 2]
-    assert out["wNote"] == "weekly" and out["wLen"] == 12
+    assert out["wNote"] == "daily" and out["wLen"] == 78
     assert out["wFirst"] == "2026-01-26" and out["wLast"] == "2026-04-13"
     assert out["wIntermixedSum"] == 0
     assert out["zRes"] == {"dates": [], "layers": {"carbon": []}, "binNote": "daily"}

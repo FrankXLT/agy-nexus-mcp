@@ -247,6 +247,26 @@
     return Boolean(b.spend_cap_reached || /cap.?reached/i.test(st));
   }
 
+  function isZeroRollingMonthlyCap(gab, w5, w7) {
+    if (!isCapLatched(gab)) return false;
+    const latch = gab.spend_cap_latch && typeof gab.spend_cap_latch === "object" ? gab.spend_cap_latch : null;
+    const scope = String(latch?.scope || "").trim().toLowerCase();
+    if (scope && scope !== "monthly") return false;
+    const rst = String(latch?.reset_time || "").trim(), rstMs = rst ? Date.parse(rst) : NaN;
+    if (Number.isFinite(rstMs) && rstMs <= Date.now()) return false;
+    const hasMonthlyTxt = /monthly/i.test(`${latch?.reason || ""} ${gab.cap_reset_label || ""} ${gab.spend_cap_reason || ""}`);
+    const hasLiveReset = Number.isFinite(rstMs) && rstMs > Date.now();
+    if (!(scope === "monthly" || hasMonthlyTxt || hasLiveReset)) return false;
+    const g5 = gab.windows?.["5h"]?.spent_usd, g7 = gab.windows?.["7d"]?.spent_usd;
+    if ((g5 != null && (!Number.isFinite(Number(g5)) || Number(g5) < 0)) || (g7 != null && (!Number.isFinite(Number(g7)) || Number(g7) < 0))) return false;
+    const r5 = w5?.spent ?? g5, r7 = w7?.spent ?? g7;
+    const n5 = r5 == null ? 0 : (typeof r5 === "boolean" || r5 === "" ? NaN : Number(r5));
+    const n7 = r7 == null ? 0 : (typeof r7 === "boolean" || r7 === "" ? NaN : Number(r7));
+    if (!Number.isFinite(n5) || !Number.isFinite(n7) || n5 < 0 || n7 < 0) return false;
+    const s5 = Math.round(n5 * 100) / 100, s7 = Math.round(n7 * 100) / 100;
+    return Number.isFinite(s5) && s5 === 0 && Number.isFinite(s7) && s7 === 0;
+  }
+
   function formatCapResetLabel(raw) {
     const txt = String(raw || "").trim();
     if (!txt) return "";
@@ -282,7 +302,10 @@
     const budget = b && typeof b === "object" ? b : {};
     const m5 = w5 || {}, m7 = w7 || {};
     const raw = String(budget.state || "").trim(), up = raw.toUpperCase();
-    const uncfg = up === "NOT CONFIGURED" || up === "UNCONFIGURED" || budget.configured === false;
+    const uncfg = /^(not\s*configured|unconfigured)$/i.test(raw) || budget.configured === false;
+    if (!uncfg && isZeroRollingMonthlyCap(budget, w5, w7)) {
+      return { state: "crit", label: "Monthly Cap" };
+    }
     if (!uncfg && (budget.spend_cap_reached || /cap.?reached/i.test(raw))) {
       return { state: "crit", label: "0% Cap Reached" };
     }
@@ -307,7 +330,7 @@
     const rev = pc.catalog_revision ?? sync?.effective_revision ?? sync?.bundled_revision ?? null;
     const dCount = Number(drift.drift_count || 0), dStat = String(drift.status || "").trim().toUpperCase();
     const bookTxt = ver ? `Price Book ${ver}${rev != null ? ` (rev ${rev})` : ""}` : (rev != null ? `Price Book rev ${rev}` : "Bundled Price Book");
-    const capLatched = isCapLatched(budget) || (budget.configured !== false && /cap.?reached/i.test(String(p.label || "")));
+    const capLatched = isCapLatched(budget) || (budget.configured !== false && /cap.?reached|monthly\s*cap/i.test(String(p.label || "")));
     const resetLabel = capLatched ? formatCapResetLabel(budget.spend_cap_latch?.reset_time || budget.reset_time || bun.quota_summary?.api_cap_reset_time) : "";
     const capTxt = resetLabel ? `Upstream 429 Cap Reached · Resets ${resetLabel}` : "Upstream 429 Cap Reached";
     const govTxt = budget.configured === false
@@ -392,5 +415,6 @@
     readWindowMetrics,
     resolveBudgetPill,
     resolveCatalogMeta,
+    isZeroRollingMonthlyCap,
   };
 })();

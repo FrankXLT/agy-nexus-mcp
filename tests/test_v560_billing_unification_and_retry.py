@@ -294,7 +294,7 @@ assert.strictEqual(store.agy_v9_billing_tab, "projects");
 
 ctx.V9.state.bundle = bundle;
 const bHelp = ctx.V9.PlotHelp.getContent("billing");
-assert.ok(bHelp.guides.includes("Cost") && bHelp.guides.includes("Market Value") && bHelp.guides.includes("carets"));
+assert.ok(bHelp.guides.includes("API Cost") && bHelp.guides.includes("Market Value") && bHelp.guides.includes("5h") && bHelp.guides.includes("7d"));
 assert.strictEqual(ctx.V9.PlotHelp.open("billing"), true);
 assert.ok(docBody.querySelector("#v9PlotHelpTitle").textContent.length > 0);
 ctx.V9.PlotHelp.close(false);
@@ -439,7 +439,7 @@ def test_v560_polish_hygiene_and_budgets() -> None:
     assert "innerHTML" not in bu_js and not _EXT_URL_RE.search(bu_js)
 
     assert "reg?.update?.()" in (V9_DIR / "v9_state.js").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "agy-nexus-v5.6.1"' in (ROOT_DIR / "web" / "sw.js").read_text(encoding="utf-8")
+    assert 'CACHE_NAME = "agy-nexus-v5.6.2"' in (ROOT_DIR / "web" / "sw.js").read_text(encoding="utf-8")
 
     for reg_rel in ("scripts/build_web_bundles.py", "src/agy_nexus/web_routes.py"):
         txt = (ROOT_DIR / reg_rel).read_text(encoding="utf-8")

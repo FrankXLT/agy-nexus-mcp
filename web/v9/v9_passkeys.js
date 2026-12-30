@@ -197,11 +197,15 @@
     else { getEl("v9AppShell")?.classList?.add?.("hidden"); getEl("v9AuthOverlay")?.classList?.remove?.("hidden"); }
     setAuthError(reasonMsg || "");
   }
-  async function logoutSession(lockLeases = false) { const st = getState(); if (!Boolean(st.demoMode || (!st.passphrase && !st.sessionUnlocked))) { try { await postJson("/web/api/auth/logout", { lock_leases: Boolean(lockLeases) }); } catch (_err) {} } resetToLockedUI(""); await probeAuthStatus(); return { ok: true, lock_leases: Boolean(lockLeases) }; }
+  function clearQueuedApproveState() {
+    try { getV9().Notifications?.clearPendingApprove?.(); } catch (_err) {}
+    try { if (typeof sessionStorage !== "undefined") { sessionStorage.removeItem("agy_pending_approve_req"); sessionStorage.removeItem("pending_approve_request_id"); } } catch (_err) {}
+  }
+  async function logoutSession(lockLeases = false) { const st = getState(); if (!Boolean(st.demoMode || (!st.passphrase && !st.sessionUnlocked))) { try { await postJson("/web/api/auth/logout", { lock_leases: Boolean(lockLeases) }); } catch (_err) {} } clearQueuedApproveState(); resetToLockedUI(""); await probeAuthStatus(); return { ok: true, lock_leases: Boolean(lockLeases) }; }
   async function lockAllLeases() {
     if (lockAllBusy) return { ok: false, busy: true };
     const V9 = getV9(), lockBtn = getEl("v9LockAllLeasesBtn"); lockAllBusy = true; setBtnBusy(lockBtn, true, "Locking...", "Lock All Leases");
-    try { const res = await postJson("/web/api/leases/lock-all", {}); V9.showToast?.("Locked all scoped leases and signed out"); resetToLockedUI("All scoped leases locked. Sign in to continue."); await probeAuthStatus(); return res; }
+    try { const res = await postJson("/web/api/leases/lock-all", {}); V9.showToast?.("Locked all scoped leases and signed out"); clearQueuedApproveState(); resetToLockedUI("All scoped leases locked. Sign in to continue."); await probeAuthStatus(); return res; }
     catch (err) { const msg = (err && err.message) || "Failed to lock active leases."; setSettingsStatus(msg, true); V9.showToast?.(msg); return { ok: false, error: err?.message || "LOCK_ALL_FAILED" }; }
     finally { lockAllBusy = false; setBtnBusy(lockBtn, false, "Locking...", "Lock All Leases"); }
   }
