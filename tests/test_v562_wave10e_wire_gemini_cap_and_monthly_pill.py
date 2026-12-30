@@ -270,19 +270,14 @@ const allSub = document.getElementById("v9WireSub").textContent;
 const callsHtml = document.getElementById("v9WireCallsHost").innerHTML;
 const ctrlHtml = document.getElementById("v9WireControlsHost").innerHTML;
 
-// Switch to Gemini Cap (Auto-Zoom) -> Full Scale
-card.querySelector('[data-wire-transport="gemini_cap"]').click();
-const gemAutoMax = lastOption.yAxis.max;
-card.querySelector('[data-wire-scale="full"]').click();
-const gemFullMax = lastOption.yAxis.max;
-
-// Switch back to All, test Server pill filter (agy-nexus vs agy-praxis)
-card.querySelector('[data-wire-transport="all"]').click();
+// Test Server pill filter (agy-nexus vs agy-praxis vs All) and native Log KB Y-axis
 card.querySelector('[data-wire-server="agy-nexus"]').click();
 const nexusRows = card.querySelectorAll("tr[data-wire-key]").length;
+const nexusYAxis = lastOption.yAxis;
 card.querySelector('[data-wire-server="agy-praxis"]').click();
 const praxisRows = card.querySelectorAll("tr[data-wire-key]").length;
-card.querySelector('[data-wire-server="agy-praxis"]').click(); // toggle off
+card.querySelector('[data-wire-server=""]').click();
+const allResetRows = card.querySelectorAll("tr[data-wire-key]").length;
 
 // Test sortable headers
 card.querySelector('[data-wire-sort="p95Ms"]').click();
@@ -302,7 +297,7 @@ const multiSeries = lastOption.series;
 const clear2Text = card.querySelector("[data-wire-clear]").textContent;
 card.querySelector("[data-wire-clear]").click();
 
-// Test gemMax=180 unclipped in Full Scale via V9.Charts.renderWireChart
+// Test gemMax=180 unclipped on native Log KB Y-axis via V9.Charts.renderWireChart
 const bigGemOpt = V9.Charts.renderWireChart({
   wire_telemetry: {
     window_calls: [
@@ -318,8 +313,10 @@ const tipXss = allOpt.tooltip.formatter({ data: { value: [10, 5, 10], tool: "<sc
 console.log(JSON.stringify({
   initCalls, allSub, callsHtml, ctrlHtml, tipXss,
   allSeries: allOpt.series.map((s) => ({ name: s.name, z: s.z || 0, color: s.itemStyle?.color, markLine: s.markLine || null, data: s.data })),
-  gemAutoMax, gemFullMax, bigGemMax: bigGemOpt.yAxis.max,
-  nexusRows, praxisRows, firstAfterMsSort, firstAfterKbSort, firstAfterGemSort,
+  allYAxis: { type: allOpt.yAxis.type, min: allOpt.yAxis.min, max: allOpt.yAxis.max, name: allOpt.yAxis.name },
+  nexusYAxis: { type: nexusYAxis.type, min: nexusYAxis.min, max: nexusYAxis.max, name: nexusYAxis.name },
+  bigGemYAxis: { type: bigGemOpt.yAxis.type, min: bigGemOpt.yAxis.min, max: bigGemOpt.yAxis.max, name: bigGemOpt.yAxis.name },
+  nexusRows, praxisRows, allResetRows, firstAfterMsSort, firstAfterKbSort, firstAfterGemSort,
   soloSeries: soloSeries.map((s) => ({ name: s.name, z: s.z || 0, opacity: s.itemStyle?.opacity, color: s.itemStyle?.color, data: s.data })),
   multiSeries: multiSeries.map((s) => ({ name: s.name, z: s.z || 0, opacity: s.itemStyle?.opacity, color: s.itemStyle?.color, data: s.data })),
   clear1Text, clear2Text,
@@ -334,8 +331,10 @@ console.log(JSON.stringify({
     assert ide_s["markLine"]["data"][0]["yAxis"] == 20
     assert ide_s["markLine"]["data"][0]["label"]["formatter"] == "20 KB Gemini cap"
 
-    assert res["gemAutoMax"] == 40 and res["gemFullMax"] == 300 and res["bigGemMax"] >= 180
-    assert res["nexusRows"] == 2 and res["praxisRows"] == 1
+    for ax in (res["allYAxis"], res["nexusYAxis"], res["bigGemYAxis"]):
+        assert ax["type"] == "log" and ax["min"] == 0.5 and ax["max"] >= 50 and ax["name"] == "KB (log)"
+    assert res["bigGemYAxis"]["max"] >= 180
+    assert res["nexusRows"] == 2 and res["praxisRows"] == 1 and res["allResetRows"] == 3
     assert res["firstAfterMsSort"] == "agy-nexus:alpha"
     assert res["firstAfterKbSort"] == "agy-praxis:praxis_search"
     assert res["firstAfterGemSort"] == "agy-nexus:alpha"
@@ -344,11 +343,12 @@ console.log(JSON.stringify({
 
     assert res["clear1Text"] == "Clear (1)" and res["clear2Text"] == "Clear (2)"
     solo_bg = next(s for s in res["soloSeries"] if s["name"] == "Other calls")
-    solo_m = next(s for s in res["soloSeries"] if s["name"] == "Median")
-    assert solo_bg["opacity"] == 0.12 and solo_m["z"] == 6 and solo_m["data"][0]["label"]["formatter"] == "M"
-    multi_m = next(s for s in res["multiSeries"] if s["name"] == "Median")
-    sel_cols = [s["color"] for s in res["multiSeries"] if s["name"] not in ("Other calls", "Median")]
-    assert len(multi_m["data"]) == 2 and len(set(sel_cols)) == 2
+    solo_m = next(s for s in res["soloSeries"] if s["name"] in ("Median", "Median Trajectory"))
+    assert solo_bg["opacity"] == 0.12 and solo_m["z"] >= 6
+    assert any(p.get("label", {}).get("formatter") == "M" for p in solo_m["data"])
+    multi_m = next(s for s in res["multiSeries"] if s["name"] in ("Median", "Median Trajectory"))
+    sel_cols = [s["color"] for s in res["multiSeries"] if s["name"] not in ("Other calls", "Median", "Median Trajectory", "Drift Trails")]
+    assert len(multi_m["data"]) >= 2 and len(set(sel_cols)) == 2
     assert "≤20 KB" in res["allSub"] and "1 over" in res["allSub"] and "(no 20 KB cap)" in res["allSub"]
     assert "<script>" not in res["callsHtml"] and "&lt;script&gt;" in res["callsHtml"]
     assert "<script>" not in res["ctrlHtml"] and "<script>" not in res["tipXss"] and "&lt;script&gt;" in res["tipXss"]

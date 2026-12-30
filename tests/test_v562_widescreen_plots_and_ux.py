@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tests/test_v562_widescreen_plots_and_ux.py -- Hermetic v5.6.2 Contracts (D1-D6)."""
+"""tests/test_v562_widescreen_plots_and_ux.py -- Hermetic v5.6.3 Contracts (D1-D6)."""
 from __future__ import annotations
 
 import json, re, subprocess

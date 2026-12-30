@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""scripts/export_depersonalized_showcase.py — Export Live Telemetry to Public v5.6.2 Showcases.
+"""scripts/export_depersonalized_showcase.py — Export Live Telemetry to Public v5.6.3 Showcases.
 Applies deterministic SHA-256 aliasing, writes `web/demo_snapshot.js`, and updates README.md ASCII blocks."""
 from __future__ import annotations
 import argparse, copy, hashlib, hmac, json, os, re, sys
@@ -140,8 +140,7 @@ class ShowcaseDepersonalizer:
         return pool[int(_h12(key_hint or raw_title or str(idx_fallback)), 16) % len(pool)]
     def alias_handoff_id(self, raw_hid: str) -> str:
         if not raw_hid or "-" not in raw_hid: return raw_hid
-        slug, num = raw_hid.rsplit("-", 1)
-        return f"{self.alias_repo(slug)}-{num}"
+        slug, num = raw_hid.rsplit("-", 1); return f"{self.alias_repo(slug)}-{num}"
 def _scrub_handoff_record(rec: dict[str, Any], dp: ShowcaseDepersonalizer, fallback_slug: str, idx_rec: int, pid_override: str = "", pname_override: str = "") -> dict[str, Any]:
     new_repo, hid = dp.alias_repo(str(rec.get("repo_slug") or fallback_slug)), dp.alias_handoff_id(str(rec.get("handoff_id") or rec.get("ticket_id") or ""))
     rec["handoff_id"], rec["repo_slug"] = hid, new_repo
@@ -236,12 +235,14 @@ def _depersonalize_wire_telemetry(wt: Any, dp: ShowcaseDepersonalizer) -> Any:
     if not isinstance(wt, dict): return _scrub_demo_val(wt, dp)
     buckets: list[Any] = [wt.get("schema_servers")]
     if isinstance((hs := wt.get("protocol_handshakes")), dict):
-        hs.pop("mcp_schema_warning", None)
-        buckets.extend(hs.get(lk) for lk in ("schema_servers", "mcp_servers", "other_servers"))
+        hs.pop("mcp_schema_warning", None); buckets.extend(hs.get(lk) for lk in ("schema_servers", "mcp_servers", "other_servers"))
     for rows in buckets:
         for srv in (rows if isinstance(rows, list) else ()): _depersonalize_server_row(srv, dp) if isinstance(srv, dict) else None
-    for lk in ("recent_calls", "window_calls"):
-        for rc in (r for r in (wt.get(lk) or ()) if isinstance(r, dict) and isinstance(r.get("server"), str)): rc["server"] = _alias_mcp_server(rc["server"], dp)
+    seen_rc: set[int] = set()
+    for rc in (r for lk in ("recent_calls", "window_calls") for r in (wt.get(lk) or ()) if isinstance(r, dict) and isinstance(r.get("server"), str) and id(r) not in seen_rc): seen_rc.add(id(rc)); rc["server"] = _alias_mcp_server(rc["server"], dp)
+    if isinstance((bs := wt.get("by_server")), dict): wt["by_server"] = {_alias_mcp_server(str(k), dp): v for k, v in bs.items()}
+    for row in (r for r in (wt.get("top_subtools") or ()) if isinstance(r, dict) and isinstance(r.get("server"), str)):
+        row["server"] = (ns := _alias_mcp_server(row["server"], dp)); row.update({"display_name": f"{ns}:{row.get('subtool') or ''}"} if "display_name" in row else {})
     return _scrub_demo_val(wt, dp)
 def _sanitize_demo_run_advisor(raw_ra: Any, dp: ShowcaseDepersonalizer) -> dict[str, Any] | None:
     return depersonalize_run_advisor(raw_ra, dp, _scrub_dyn_ws, _scrub_demo_val)
@@ -474,8 +475,7 @@ def _update_readme_blocks(tree_ascii: str, def_ascii: str, qck_ascii: str, rich_
     if len(matches) < 4: return False
     parts, pos = [], 0
     for idx in range(4): m = matches[idx]; parts.extend([txt[pos : m.start()], f"```text\n{blocks[idx]}\n```"]); pos = m.end()
-    parts.append(txt[pos:]); readme_p.write_text("".join(parts), encoding="utf-8")
-    return True
+    parts.append(txt[pos:]); readme_p.write_text("".join(parts), encoding="utf-8"); return True
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Export depersonalized telemetry showcase snapshot.")
     parser.add_argument("--skip-readme", action="store_true", help="Write web/demo_snapshot.js without updating README.md.")

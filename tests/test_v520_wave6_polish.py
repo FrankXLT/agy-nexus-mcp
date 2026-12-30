@@ -413,7 +413,7 @@ console.log(JSON.stringify({
     assert ["18.4" in res["expandedOrder"][0][1], "12.1" in res["expandedOrder"][1][1], "8.2" in res["expandedOrder"][2][1], "5.1" in res["expandedOrder"][3][1]] == [True, True, True, True]
     assert "Unused in Window" not in res["wireClientText"] and "Window Calls" not in res["wireClientText"]
     assert "v9-adj-pill" not in res["wireClientHtml"] and "unused_mcps" not in res["wireClientHtml"]
-    assert res["populatedDrawer"] == {"hidden": False, "hasHiddenCls": False, "display": "", "colHeaders": ["Sub-Tool", "Calls", "P50 / P95 ms", "P50 / P95 KB", "Gemini <20 KB"], "rowCount": 1}
+    assert res["populatedDrawer"] == {"hidden": False, "hasHiddenCls": False, "display": "", "colHeaders": ["Sub-Tool", "Share %", "Calls", "P50 / P95 ms", "P50 / P95 KB", "Gemini <20 KB"], "rowCount": 1}
     assert res["drawerTools"] == ["polyglot_search"] and "[rpc:prompts/list]" not in res["drawerHtml"] and 'data-v9-table="top_mcp_subtools"' in res["drawerHtml"]
     assert res["hasSummaryStrip"] and res["kpiCount"] == 4 and res["startupTagText"] == "Startup probes" and res["insightHidden"]
     assert not _SNAKE_UI_RE.search(res["errText"]) and not _SNAKE_UI_RE.search(res["errHtml"])
