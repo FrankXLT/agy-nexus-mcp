@@ -354,6 +354,7 @@
   }
 
   function buildWireScatterOption(b, t, cardW) {
+    if (V9.WireCard?.buildWireOption) return V9.WireCard.buildWireOption(b, t, cardW);
     if (V9.WireCard?.buildWireScatterOption) return V9.WireCard.buildWireScatterOption(b, t, cardW);
     const wt = b.wire_telemetry || {}, calls = (Array.isArray(wt.window_calls) && wt.window_calls.length) ? wt.window_calls : (Array.isArray(wt.recent_calls) ? wt.recent_calls : []);
     if (!calls.length) return { warmupCount: 0, opt: null };

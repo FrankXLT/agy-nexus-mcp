@@ -2,7 +2,7 @@
 
 Overwatch Studio (`/web`, or `/web?demo=1` for an offline preview) turns raw IDE transcripts, quota probes, and session artifacts into one calm **Unified Scope Cockpit** across phone, foldable, tablet, and desktop screens.
 
-This tour walks through Overwatch Studio `v5.6.2` from top to bottom—what each view displays, how to read trends in seconds, and what action to take when a signal shifts.
+This tour walks through Overwatch Studio `v5.6.3` from top to bottom—what each view displays, how to read trends in seconds, and what action to take when a signal shifts.
 
 ![Overwatch Studio Desktop Analytics](assets/dashboard-desktop.png)
 

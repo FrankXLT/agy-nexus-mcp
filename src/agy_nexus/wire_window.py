@@ -15,6 +15,8 @@ import re
 import stat
 from typing import Any, Callable
 
+from agy_nexus.wire_time_buckets import compute_wire_time_payload, empty_wire_time_payload, enrich_subtools_recency
+
 _IDE_WORD_RE = re.compile(r"\bide\b")
 
 
@@ -372,11 +374,35 @@ def summarize_wire_window(
         matched.append((ep, r))
 
     if not matched:
-        return {"total_recorded_calls": 0, "plotted_calls_count": 0, "truncated": False, "window_start": s_date, "window_end": e_date, "avg_kb": 0.0, "max_kb": 0.0, "total_mcp_tokens": 0, "budget_compliance_pct": 100.0, "gemini_calls": 0, "gemini_over_20kb_calls": 0, "gemini_compliance_pct": 100.0, "local_ide_calls": 0, "local_ide_over_20kb_calls": 0, "by_product": {}, "by_server": {}, "protocol_handshakes": hs, "schema_servers": hs.get("schema_servers", []), "top_subtools": [], "recent_calls": [], "window_calls": []}
+        return {
+            "total_recorded_calls": 0, "plotted_calls_count": 0, "truncated": False, "window_start": s_date, "window_end": e_date,
+            "avg_kb": 0.0, "max_kb": 0.0, "total_mcp_tokens": 0, "budget_compliance_pct": 100.0,
+            "gemini_calls": 0, "gemini_over_20kb_calls": 0, "gemini_compliance_pct": 100.0,
+            "local_ide_calls": 0, "local_ide_over_20kb_calls": 0, "by_product": {}, "by_server": {},
+            "protocol_handshakes": hs, "schema_servers": hs.get("schema_servers", []),
+            "top_subtools": [], "recent_calls": [], "window_calls": [],
+            **empty_wire_time_payload(),
+        }
 
     matched.sort(key=lambda item: (item[0] is not None, float(item[0]) if item[0] is not None else 0.0))
     tool_recs = [r for _, r in matched]
     window_calls = _select_window_calls(tool_recs, eff_lim, eff_prod)
     agg = _aggregate_wire_records(tool_recs, eff_prod)
     top_subtools = build_top_subtools_fn(tool_recs) if build_top_subtools_fn else build_top_subtools(tool_recs, eff_prod)
-    return {"total_recorded_calls": len(tool_recs), "plotted_calls_count": len(window_calls), "truncated": len(tool_recs) > len(window_calls), "window_start": s_date, "window_end": e_date, **agg, "protocol_handshakes": hs, "schema_servers": hs.get("schema_servers", []), "top_subtools": top_subtools, "recent_calls": list(reversed(window_calls[-250:])), "window_calls": window_calls}
+    time_payload = compute_wire_time_payload(
+        matched, start_date=s_date, end_date=e_date, display_tz=tz, eff_prod=eff_prod,
+        classify_transport_fn=classify_wire_transport, parse_subtool_fn=_default_parse_subtool_key,
+        rec_kb_fn=_rec_kb, rec_under_20kb_fn=_rec_under_20kb, percentile_fn=_percentile,
+        by_server=agg["by_server"], top_subtools=top_subtools,
+    )
+    top_subtools = enrich_subtools_recency(
+        top_subtools, matched, time_payload["window_anchor_ts"], total_calls=len(tool_recs),
+        eff_prod=eff_prod, classify_transport_fn=classify_wire_transport, parse_subtool_fn=_default_parse_subtool_key,
+        rec_kb_fn=_rec_kb, rec_under_20kb_fn=_rec_under_20kb, percentile_fn=_percentile,
+    )
+    return {
+        "total_recorded_calls": len(tool_recs), "plotted_calls_count": len(window_calls), "truncated": len(tool_recs) > len(window_calls),
+        "window_start": s_date, "window_end": e_date, **agg, **time_payload,
+        "protocol_handshakes": hs, "schema_servers": hs.get("schema_servers", []),
+        "top_subtools": top_subtools, "recent_calls": list(reversed(window_calls[-250:])), "window_calls": window_calls,
+    }

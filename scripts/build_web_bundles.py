@@ -11,7 +11,7 @@ WEB_DIR = REPO_ROOT / "web"
 V9_DIR = WEB_DIR / "v9"
 DIST_DIR = V9_DIR / "dist"
 MANIFEST_PATH = DIST_DIR / "bundle_manifest.json"
-APP_VERSION = "5.6.2"
+APP_VERSION = "5.6.3"
 
 BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("v9_auth_boot", "js", ("web/v9/v9_auth_boot.js",)),
@@ -36,7 +36,7 @@ BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "web/v9/v9_demo_speed.js", "web/v9/v9_demo_recent.js", "web/v9/v9_demo_git.js", "web/v9/v9_demo_adapter.js", "web/v9/v9_catalog_banner.js",
         "web/v9/v9_billing_math.js", "web/v9/v9_billing.js",
         "web/v9/v9_billing_pool_chart.js", "web/v9/v9_billing_project_chart.js", "web/v9/v9_billing_client.js", "web/v9/v9_billing_unified.js", "web/v9/v9_pacer_math.js",
-        "web/v9/v9_burndown.js", "web/v9/v9_quota_caret.js", "web/v9/v9_wire_card.js", "web/v9/v9_charts.js",
+        "web/v9/v9_burndown.js", "web/v9/v9_quota_caret.js", "web/v9/v9_wire_time.js", "web/v9/v9_wire_card.js", "web/v9/v9_charts.js",
         "web/v9/v9_heatmap.js", "web/v9/v9_quota_cards.js", "web/v9/v9_launch_modal.js", "web/v9/v9_budget_limits.js",
         "web/v9/v9_issue_markup.js", "web/v9/v9_github_auth.js", "web/v9/v9_issue_tracker.js",
         "web/v9/v9_overlay_helpers.js", "web/v9/v9_profile_drawer.js", "web/v9/v9_settings.js", "web/v9/v9_about_modal.js", "web/v9/v9_errors_drawer.js",
