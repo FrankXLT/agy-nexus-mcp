@@ -1,0 +1,165 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Wide-screen plot proportions (~2x desktop canvas height), centered heatmap,
+ * and short-landscape guard. Layered sizing rules with 4-theme parity.
+ * Register in build_web_bundles.py and web_routes.py after v9_analytics.css. */
+
+@layer views {
+  /* Full-height SVG error strip fill inside grid canvas */
+  .v9-err-strip,
+  #v9ErrorsCard svg.v9-err-strip {
+    display: block; inline-size: 100%; block-size: 100%; margin-block-end: 0;
+  }
+
+  /* Reinforce exact 1:1 geometric square cells for the activity heatmap */
+  #v9HeatHost .v9-heat-cell {
+    inline-size: var(--v9-heat-cell); block-size: var(--v9-heat-cell); aspect-ratio: 1;
+  }
+
+  /* Desktop (>= 1100px): ~2x analytical plot heights + centered heatmap */
+  @media (min-width: 1100px) {
+    #v9HeatHost .v9-heat-rails {
+      justify-content: center; inline-size: 100%; max-inline-size: 100%; min-inline-size: 0;
+    }
+    #v9HeatHost .v9-heat-scroll {
+      flex: 0 1 auto; min-inline-size: 0; max-inline-size: 100%; overflow-x: auto;
+    }
+    #v9HeatHost .v9-heat-layout {
+      margin-inline: auto; max-inline-size: none; flex: 0 0 auto;
+    }
+
+    .v9-echarts-host-daily,
+    #v9ModelChart,
+    #v9SubagentChart,
+    #v9ProjectChart {
+      block-size: 360px; min-block-size: 320px;
+    }
+    #v9DailyPoolCostChart.v9-echarts-host.v9-echarts-host-daily,
+    #v9ProjectCostOverTimeChart.v9-echarts-host.v9-echarts-host-daily {
+      block-size: 360px; min-block-size: 320px; max-block-size: 460px;
+    }
+    .v9-echarts-host-compact,
+    #v9WireScatterWrap,
+    #v9CadenceCard #v9CadenceChart {
+      block-size: 320px; min-block-size: 300px;
+    }
+    #v9LiveQuotaCard .v9-pacer-host {
+      block-size: 240px; min-block-size: 224px;
+    }
+    #v9SpeedCard .v9-speed-plot-shell { min-height: 400px; }
+    #v9ErrorsCard .v9-err-plot-wrap { grid-template-rows: minmax(160px, 200px) auto; }
+  }
+
+  /* Standard wide desktop (>= 1440px) */
+  @media (min-width: 1440px) {
+    .v9-echarts-host-daily,
+    #v9ModelChart,
+    #v9SubagentChart,
+    #v9ProjectChart,
+    #v9DailyPoolCostChart.v9-echarts-host.v9-echarts-host-daily,
+    #v9ProjectCostOverTimeChart.v9-echarts-host.v9-echarts-host-daily {
+      block-size: 400px; min-block-size: 360px; max-block-size: 480px;
+    }
+    .v9-echarts-host-compact,
+    #v9WireScatterWrap,
+    #v9CadenceCard #v9CadenceChart {
+      block-size: 360px; min-block-size: 330px;
+    }
+    #v9LiveQuotaCard .v9-pacer-host {
+      block-size: 276px; min-block-size: 260px;
+    }
+    #v9SpeedCard .v9-speed-plot-shell { min-height: 460px; }
+    #v9ErrorsCard .v9-err-plot-wrap { grid-template-rows: minmax(190px, 224px) auto; }
+  }
+
+  /* Ultrawide desktop (>= 2200px) */
+  @media (min-width: 2200px) {
+    .v9-echarts-host-daily,
+    #v9ModelChart,
+    #v9SubagentChart,
+    #v9ProjectChart,
+    #v9DailyPoolCostChart.v9-echarts-host.v9-echarts-host-daily,
+    #v9ProjectCostOverTimeChart.v9-echarts-host.v9-echarts-host-daily {
+      block-size: 440px; min-block-size: 400px; max-block-size: 520px;
+    }
+    .v9-echarts-host-compact,
+    #v9WireScatterWrap,
+    #v9CadenceCard #v9CadenceChart {
+      block-size: 390px; min-block-size: 360px;
+    }
+    #v9LiveQuotaCard .v9-pacer-host {
+      block-size: 300px; min-block-size: 280px;
+    }
+    #v9SpeedCard .v9-speed-plot-shell { min-height: 520px; }
+    #v9ErrorsCard .v9-err-plot-wrap { grid-template-rows: minmax(210px, 240px) auto; }
+  }
+}
+
+@layer utilities {
+  /* Outrank v9_analytics.css @layer utilities (#v9CadenceCard #v9CadenceChart) */
+  @media (min-width: 1100px) {
+    .v9-stage #v9CadenceCard #v9CadenceChart,
+    #v9CadenceCard #v9CadenceChart { block-size: 320px; min-block-size: 300px; }
+  }
+  @media (min-width: 1440px) {
+    .v9-stage #v9CadenceCard #v9CadenceChart,
+    #v9CadenceCard #v9CadenceChart { block-size: 360px; min-block-size: 330px; }
+  }
+  @media (min-width: 2200px) {
+    .v9-stage #v9CadenceCard #v9CadenceChart,
+    #v9CadenceCard #v9CadenceChart { block-size: 390px; min-block-size: 360px; }
+  }
+
+  /* Short landscape phone/tablet guard so plots stay usable above the fold */
+  @media (max-height: 480px) {
+    .v9-echarts-host-daily,
+    #v9ModelChart,
+    #v9SubagentChart,
+    #v9ProjectChart,
+    #v9DailyPoolCostChart.v9-echarts-host.v9-echarts-host-daily,
+    #v9ProjectCostOverTimeChart.v9-echarts-host.v9-echarts-host-daily {
+      block-size: clamp(190px, 56dvh, 240px);
+      min-block-size: 180px;
+      max-block-size: clamp(190px, 56dvh, 260px);
+    }
+    .v9-echarts-host-compact,
+    #v9WireScatterWrap,
+    .v9-stage #v9CadenceCard #v9CadenceChart,
+    #v9CadenceCard #v9CadenceChart {
+      block-size: clamp(180px, 52dvh, 224px);
+      min-block-size: 170px;
+      max-block-size: clamp(180px, 52dvh, 240px);
+    }
+    #v9LiveQuotaCard .v9-pacer-host {
+      block-size: clamp(154px, 42dvh, 184px); min-block-size: 154px;
+    }
+    #v9SpeedCard .v9-speed-plot-shell { min-height: 230px; }
+    #v9ErrorsCard .v9-err-plot-wrap { grid-template-rows: minmax(78px, 110px) auto; }
+  }
+
+  /* 390px Efficiency Map header (i) clearance & sticky Actions z-index isolation */
+  #v9SpeedCard .v9-speed-table[data-v9-table="speed_projects"] td.v9-col-actions-sticky {
+    z-index: 5; background: var(--bg-surface);
+  }
+  #v9SpeedCard .v9-speed-table[data-v9-table="speed_projects"] thead th.v9-col-actions-sticky {
+    z-index: 6; background: var(--bg-elevated, var(--bg-surface));
+  }
+  #v9SpeedCard .v9-speed-table[data-v9-table="speed_projects"] td:not(.v9-col-actions-sticky) {
+    overflow-x: clip;
+  }
+  @media (max-width: 480px) {
+    #v9SpeedCard .v9-speed-head-left { gap: 0.35rem; min-inline-size: 0; overflow: hidden; }
+    #v9SpeedCard .v9-speed-head-left .v9-card-title { flex: 0 0 auto; white-space: nowrap; }
+    #v9SpeedCard .v9-speed-head-left .v9-info-btn { flex: 0 0 16px; margin-inline: 0; position: static; }
+    #v9SpeedCard .v9-speed-head-left .v9-card-sub {
+      flex: 1 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+  }
+
+  /* Clear vertical gap between Sunday heatmap cells (incl. active-day ring) and horizontal scrollbar */
+  @media (max-width: 1199px) {
+    .v9-stage #v9HeatHost .v9-heat-scroll,
+    #v9HeatHost .v9-heat-scroll {
+      padding-block-end: 8px;
+    }
+  }
+}

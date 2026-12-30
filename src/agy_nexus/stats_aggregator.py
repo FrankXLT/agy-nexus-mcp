@@ -444,8 +444,11 @@ def fold_orphaned_and_archived(
     s_iso: str, e_iso: str, target_pid: str, parent_model_map: dict[str, str], main_mk: str, main_switch_date: str, agent_target_map: dict[str, str], bg_dir: Path, projects_map: dict[str, dict[str, Any]] | None = None,
 ) -> int:
     """Fold SQLite-only subagents plus pruned conversations persisted in cost_ledger.json."""
+    ledger_convs = raw_lc if isinstance(raw_lc := (ledger.get("conversations") if isinstance(ledger, dict) else None), dict) else {}
     for cid, meta in db_convs.items():
-        if not (meta.get("is_subagent") and cid not in conv_cache and int(meta.get("step_count") or 0) > 0): continue
+        l_entry = ledger_convs.get(cid)
+        has_arch_bdm = isinstance(l_entry, dict) and isinstance(bdm := l_entry.get("by_date_model"), dict) and any(isinstance(dm, dict) and any(isinstance(mv, dict) for mv in dm.values()) for dm in bdm.values())
+        if not (meta.get("is_subagent") and cid not in conv_cache and cid not in full_live_cids and not has_arch_bdm and int(meta.get("step_count") or 0) > 0): continue
         d_str, s1_str, _ = to_1h_slot(str(meta.get("last_modified") or ""), time.time())
         if not (len(d_str) == 10 and s_iso <= d_str <= e_iso): continue
         role, st_c = str(meta.get("agent_name") or "subagent"), int(meta["step_count"])
@@ -454,6 +457,9 @@ def fold_orphaned_and_archived(
         root_cid = resolve_root_conversation(cid, db_convs)
         ws_n = normalize_workspace_name((db_convs.get(root_cid) or meta).get("workspace") or "") or "unassigned"
         smk, is_inh = _resolve_sub_conv_model({}, role, root_cid, parent_model_map, main_mk, main_switch_date, d_str, agent_target_map)
+        from agy_nexus.role_aliases import resolve_canonical_role
+        from agy_nexus.speed_ledger import guard_partner_model_key
+        smk = guard_partner_model_key(resolve_canonical_role(role) or role.lower(), smk, smk)
         cm, fm = compute_step_cost_micros(smk, d_str, u_in, c_in, out_t, bg_dir=bg_dir), compute_step_cost_micros(smk, d_str, u_in, c_in, out_t, forecast=True, bg_dir=bg_dir)
         agg["daily_steps"][d_str], agg["daily_tokens"][d_str], agg["daily_cost"][d_str] = agg["daily_steps"].get(d_str, 0) + st_c, agg["daily_tokens"].get(d_str, 0) + tok_est, agg["daily_cost"].get(d_str, 0) + cm
         agg["s1_tot_steps"][s1_str], agg["s1_tot_toks"][s1_str], agg["s1_tot_cost"][s1_str] = agg["s1_tot_steps"].get(s1_str, 0) + st_c, agg["s1_tot_toks"].get(s1_str, 0) + tok_est, agg["s1_tot_cost"].get(s1_str, 0) + cm
@@ -476,7 +482,7 @@ def fold_orphaned_and_archived(
     arch = collect_archived_ledger_totals(ledger, full_live_cids, s_iso, e_iso, allowed_project_id=target_pid, bg_dir=bg_dir, projects_map=projects_map)
     for k_src, k_dst in (("model_steps", "model_totals"), ("model_tokens", "model_tokens"), ("model_cost_micros", "model_cost"), ("model_forecast_micros", "model_fore"), ("model_cache_savings", "model_cache_savings"), ("day_steps", "daily_steps"), ("day_tokens", "daily_tokens"), ("day_cost_micros", "daily_cost"), ("out_of_window_daily_cost", "daily_cost"), ("s1_tot_steps", "s1_tot_steps"), ("s1_tot_toks", "s1_tot_toks"), ("s1_tot_cost", "s1_tot_cost")):
         for mk, mv in (arch.get(k_src) or {}).items(): agg[k_dst][mk] = agg[k_dst].get(mk, 0) + int(mv)
-    for k_nest in ("s1_mod_steps", "s1_mod_toks", "s1_mod_cost", "s1_sub_steps", "s1_sub_toks", "s1_sub_cost", "s1_ws_steps"):
+    for k_nest in ("s1_mod_steps", "s1_mod_toks", "s1_mod_cost", "s1_sub_steps", "s1_sub_toks", "s1_sub_cost", "s1_ws_steps", "role_model_votes"):
         for ok, smap in (arch.get(k_nest) or {}).items():
             dst_s = agg[k_nest].setdefault(ok, {})
             for sl_k, sv in smap.items(): dst_s[sl_k] = dst_s.get(sl_k, 0) + int(sv)

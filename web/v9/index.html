@@ -37,7 +37,7 @@
     })();
   </script>
   <!-- AGY_BUNDLE_CSS -->
-  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.556f7801.min.css?v=5.6.1" />
+  <link rel="stylesheet" href="/web/v9/dist/v9_studio_css.76257413.min.css?v=5.6.2" />
   <!-- /AGY_BUNDLE_CSS -->
 </head>
 <body>
@@ -156,7 +156,7 @@
       <div id="v9AuthStatus" class="v9-auth-status" role="status" aria-live="polite"></div>
     </section>
     <!-- AGY_BUNDLE_AUTH -->
-    <script src="/web/v9/dist/v9_auth_boot.2c4d7a58.min.js?v=5.6.1"></script>
+    <script src="/web/v9/dist/v9_auth_boot.ee4348d7.min.js?v=5.6.2"></script>
     <!-- /AGY_BUNDLE_AUTH -->
 
     <div id="v9AppShell" class="v9-app-shell hidden">
@@ -182,7 +182,7 @@
               <div id="v9ModelChart" class="v9-echarts-host v9-echarts-host-daily"></div>
               <div id="v9ModelTableLegend"></div>
               <div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Model workload summary">
-                <table class="v9-table booktabs" data-v9-table="models"><thead id="v9ModelTableHead"><tr><th scope="col" data-col="model">Model</th><th scope="col" data-col="share" class="v9-col-share-caliper">MTD Share &middot; 5h/7d</th><th scope="col" data-col="calls" class="num">Calls</th><th scope="col" data-col="tokens" class="num">Tokens</th></tr></thead><tbody id="v9ModelTableBody"></tbody></table>
+                <table class="v9-table booktabs" data-v9-table="models"><thead id="v9ModelTableHead"><tr><th scope="col" data-col="model">Model</th><th scope="col" data-col="share" class="v9-col-share-caliper">MTD Share &middot; 5h/7d</th><th scope="col" data-col="calls" class="num">Calls</th><th scope="col" data-col="errors" class="num">Errors</th><th scope="col" data-col="tokens" class="num">Tokens</th></tr></thead><tbody id="v9ModelTableBody"></tbody></table>
               </div>
             </article>
             <article id="v9SubCard" class="va-card v9-card" aria-labelledby="v9SubPlotTitle">
@@ -190,7 +190,7 @@
               <div id="v9SubagentChart" class="v9-echarts-host v9-echarts-host-daily"></div>
               <div id="v9SubagentTableLegend"></div>
               <div class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Subagent role summary">
-                <table class="v9-table booktabs" data-v9-table="subagents"><thead id="v9SubagentTableHead"><tr><th scope="col" data-col="role">Role</th><th scope="col" data-col="share" class="v9-col-share-caliper">MTD Share &middot; 5h/7d</th><th scope="col" data-col="runs" class="num">Runs</th><th scope="col" data-col="steps_per_run" class="num v9-col-secondary">Avg Steps</th><th scope="col" data-col="model" class="v9-col-secondary">Model</th><th scope="col" data-col="steps" class="num v9-col-secondary">Tokens</th></tr></thead><tbody id="v9SubagentTableBody"></tbody></table>
+                <table class="v9-table booktabs" data-v9-table="subagents"><thead id="v9SubagentTableHead"><tr><th scope="col" data-col="role">Role</th><th scope="col" data-col="share" class="v9-col-share-caliper">MTD Share &middot; 5h/7d</th><th scope="col" data-col="runs" class="num">Runs</th><th scope="col" data-col="errors" class="num">Errors</th><th scope="col" data-col="steps_per_run" class="num v9-col-secondary">Avg Steps</th><th scope="col" data-col="model" class="v9-col-secondary">Model</th><th scope="col" data-col="steps" class="num v9-col-secondary">Tokens</th></tr></thead><tbody id="v9SubagentTableBody"></tbody></table>
               </div>
             </article>
             <article id="v9ProjCard" class="va-card v9-card" aria-labelledby="v9ProjPlotTitle">
@@ -226,6 +226,7 @@
             <div id="v9DailyPoolCostChart" class="v9-echarts-host v9-echarts-host-daily" aria-label="Daily cost chart"></div>
             <div id="v9DailyModelTableWrap" class="v9-daily-model-table-wrap"></div>
           </article>
+          <article id="v9BillingScatterCard" class="va-card v9-card v9-speed-card v9-billing-scatter-card" aria-labelledby="v9BillingScatterTitle"></article>
           <div id="v9BillingSecondaryPair" class="v9-secondary-pair" aria-label="Subscription billing">
             <article id="v9BillingCard" class="va-card v9-card" aria-labelledby="v9BillingTitle">
               <div class="v9-card-head"><h2 id="v9BillingTitle" class="v9-card-title">Subscription Break-Even</h2><span id="v9BillingSub" class="v9-card-sub"></span></div>
@@ -459,7 +460,7 @@
       <section id="v9DrawerPanelAbout" class="v9-drawer-panel" role="tabpanel" aria-labelledby="v9DrawerTabAbout" data-drawer-panel="updates" tabindex="0" hidden>
         <div class="v9-overlay-section-head"><h3>Updates and Health</h3><p>Release checks, workstation code health, upgrade commands, and changelog.</p></div>
         <div id="v9AboutBody" class="v9-dialog-body v9-about-body">
-          <div class="v9-about-banner"><div class="v9-version-pair"><span class="v9-version-chip">Installed <span id="v9AboutInstalled">5.6.1</span></span><span class="v9-version-chip">Latest <span id="v9AboutLatest">5.6.1</span></span><span id="v9AboutBadge" class="v9-update-badge">Up to Date</span></div><button type="button" id="v9AboutRefreshBtn" class="v9-nav-btn">Check for Updates</button></div><div id="v9AboutStatus" class="v9-settings-hint" role="status" aria-live="polite"></div>
+          <div class="v9-about-banner"><div class="v9-version-pair"><span class="v9-version-chip">Installed <span id="v9AboutInstalled">5.6.2</span></span><span class="v9-version-chip">Latest <span id="v9AboutLatest">5.6.2</span></span><span id="v9AboutBadge" class="v9-update-badge">Up to Date</span></div><button type="button" id="v9AboutRefreshBtn" class="v9-nav-btn">Check for Updates</button></div><div id="v9AboutStatus" class="v9-settings-hint" role="status" aria-live="polite"></div>
           <section class="v9-settings-section" aria-label="Automatic update checks"><h4 class="v9-settings-label">Updates</h4><div class="v9-setting-row"><div class="v9-setting-meta"><label class="v9-settings-row-title" for="v9SettingsUpdateCheck">Check GitHub Releases</label><span id="v9SettingsUpdateStatus" class="v9-settings-hint">Automatic GitHub release checks are enabled.</span></div><div class="v9-setting-ctrl"><input type="checkbox" id="v9SettingsUpdateCheck" class="v9-switch" checked /></div></div></section>
           <section id="v9AboutHealthSection" class="v9-about-section" aria-label="Workstation code health and backup"><details class="v9-card v9-audit-drawer" id="v9HealthDrawer"><summary><span id="v9HealthDrawerTitle">Workstation Code Health, Routing &amp; 3-2-1 Backup</span><span id="v9HealthSummary" class="v9-card-sub"></span></summary><div id="v9HealthBody"></div></details></section>
           <section class="v9-about-section" aria-label="Container upgrade"><h4 class="v9-settings-label">Upgrade Container</h4><div class="v9-upgrade-box"><code id="v9AboutUpgradeCmd" class="v9-upgrade-cmd">docker compose pull &amp;&amp; docker compose up -d &amp;&amp; docker restart ag-bridge-mcp</code><button type="button" id="v9AboutCopyCmdBtn" class="v9-nav-btn v9-copy-cmd-btn">Copy</button></div></section>
@@ -471,7 +472,7 @@
       </section>
       <section id="v9DrawerPanelIssue" class="v9-drawer-panel" role="tabpanel" aria-labelledby="v9DrawerTabIssue" data-drawer-panel="support" tabindex="0" hidden>
         <div class="v9-overlay-section-head"><h3>Support and Glossary</h3><p>Issue diagnostics, project links, contributors, and metric glossary.</p></div><div id="v9DrawerIssueSlot" class="v9-drawer-slot"><p class="v9-settings-hint">Issue diagnostics summary and GitHub issue prefill.</p></div>
-        <section class="v9-about-section" aria-label="Project links and contributors"><div id="v9AboutLinks" class="v9-about-links"></div><div id="v9AboutContributors" class="v9-contrib-strip"></div></section><section class="v9-about-section" aria-label="Visual metric glossary"><h4 class="v9-settings-label">Metric Glossary</h4><div id="v9MetricGlossary" class="v9-glossary-grid"></div></section>
+        <section class="v9-about-section" aria-label="Project links and contributors"><div id="v9AboutLinks" class="v9-about-links"></div><div id="v9AboutContributors" class="v9-contrib-strip"></div></section><div id="v9PlotGuideHost" class="v9-plot-guide-host"></div><section class="v9-about-section" aria-label="Visual metric glossary"><h4 class="v9-settings-label">Metric Glossary</h4><div id="v9MetricGlossary" class="v9-glossary-grid"></div></section>
       </section>
     </div>
     <footer class="v9-profile-footer"><button type="button" id="v9LockBtn" class="v9-nav-btn v9-drawer-lock-btn hidden" aria-label="Lock Studio" title="Lock Studio"><svg class="v9-ico" width="14" height="14" aria-hidden="true"><use href="#fa-lock" /></svg><span>Lock Studio</span></button></footer>
@@ -482,10 +483,9 @@
   <div id="v9Toast" class="v9-toast hidden" role="status" aria-live="polite"></div>
 
   <!-- AGY_BUNDLE_DEFER -->
-  <script src="/web/v9/dist/v9_vendor.6e33bb74.min.js?v=5.6.1" defer></script>
-  <script src="/web/demo_snapshot.js?v=5.6.1" defer></script>
-  <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.6.1" defer></script>
-  <script src="/web/v9/dist/v9_studio_js.f0f039c0.min.js?v=5.6.1" defer></script>
+  <script src="/web/v9/dist/v9_vendor.514f18d2.min.js?v=5.6.2" defer></script>
+  <script src="/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.6.2" defer></script>
+  <script src="/web/v9/dist/v9_studio_js.d0a3c0ca.min.js?v=5.6.2" defer></script>
   <!-- /AGY_BUNDLE_DEFER -->
   <script type="module" src="https://pulse.oaworkbench.org/v1/pulse-feed.js"></script>
 </body>

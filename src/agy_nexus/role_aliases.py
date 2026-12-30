@@ -52,7 +52,7 @@ CANONICAL_ROLE_SPECS: dict[str, dict[str, Any]] = {
         (), "Gemini 4 Carbon", "Medium", "RO", "google", "carbon", is_subagent=False
     ),
     "repo-scout": _spec(
-        ("flash-scout",), "Gemini Helium", "Medium", "RO+Ex", "google", "helium"
+        ("flash-scout",), "Gemini 4 Hydrogen", "Medium", "RO+Ex", "google", "hydrogen"
     ),
     "test-auditor": _spec(
         ("flash-auditor",), "Gemini 4 Hydrogen", "Low", "RO+Ex", "google", "hydrogen"

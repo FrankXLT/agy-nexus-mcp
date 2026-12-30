@@ -232,7 +232,7 @@ for (const metric of ["steps", "tokens"]) {
   const mTbl = document.querySelector('table[data-v9-table="models"]');
   const sTbl = document.querySelector('table[data-v9-table="subagents"]');
   const pTbl = document.querySelector('table[data-v9-table="projects"]');
-  const subModels = (sTbl?.querySelector("tbody")?.querySelectorAll("tr") || []).map((tr) => tr.querySelectorAll("td")[4]?.textContent?.trim() || "");
+  const subModels = (sTbl?.querySelector("tbody")?.querySelectorAll("tr") || []).map((tr) => tr.querySelectorAll("td")[5]?.textContent?.trim() || "");
   out.byMetric[metric] = { modelThs: thTexts(mTbl), modelHtml: mTbl?.innerHTML || "", subThs: thTexts(sTbl), subText: sTbl?.textContent || "", subModels, projThs: thTexts(pTbl), projText: pTbl?.textContent || "" };
 }
 V9.state.metric = "steps"; V9.state.bundle = b;
@@ -683,7 +683,7 @@ def test_ui_lock_cat1_wide_caliper_tracks() -> None:
 
 
 def test_ui_lock_cat1_live_quota_3col_pacer_legend(tmp_path: Path) -> None:
-    """Enforce color-only 3-col pool legend (Gemini Pool, Partner Pool, Metered API; no $, %, Cap) in JS & CSS."""
+    """Enforce 3-col pool legend (Gemini Pool, Partner Pool, Metered API with %/state pills; no $) in JS & CSS."""
     css_cfg, ch = UI_LOCK["css_contracts"], UI_LOCK["chrome"]
     lq_rules = _extract_css_rules((V9_DIR / css_cfg["live_quota_css"]).read_text(encoding="utf-8"))
     has_grid = any(
@@ -704,9 +704,14 @@ console.log(JSON.stringify({ cls: f?.className || "", text: (f?.textContent || "
     assert "v9-lq-footer-legend" in lq_res["cls"] and lq_res["cols"] >= 3
     for token in [*ch["live_quota_footer_pools"], *ch["live_quota_footer_metrics"]]:
         assert token in lq_res["text"], f"Missing {token!r} in #v9LiveQuotaFooter: {lq_res['text']!r}"
+    for pool in ch["live_quota_footer_pools"]:
+        assert re.search(rf"{re.escape(pool)}\s+\d+%", lq_res["text"]), (
+            f"Missing live % pill for {pool!r} in #v9LiveQuotaFooter: {lq_res['text']!r}"
+        )
+    assert "reset in" not in lq_res["text"]
     for forbidden in ch["live_quota_footer_forbidden_tokens"]:
         assert forbidden not in lq_res["text"], (
-            f"Color-Only #v9LiveQuotaFooter must NOT contain {forbidden!r}: {lq_res['text']!r}"
+            f"#v9LiveQuotaFooter must NOT contain {forbidden!r}: {lq_res['text']!r}"
         )
 
 
@@ -1086,7 +1091,7 @@ console.log(JSON.stringify({
 """
     res = _run_lock_vm(tmp_path, "wave2_analytics.cjs", probe)
     assert res["hasRails"] and res["railsContainKids"] and res["railsOutsideScroll"], f"Heatmap rails broken: {res}"
-    assert res["geomDesk"]["cellPx"] >= 20 and res["geomDesk"]["gridW"] >= 1200
+    assert 16 <= res["geomDesk"]["cellPx"] <= 18 and res["geomDesk"]["gridW"] >= 1100
     assert res["geomFold"]["cellPx"] + res["geomFold"]["gapPx"] >= 11
     assert res["geomMob"]["cellPx"] + res["geomMob"]["gapPx"] >= 11
     assert res["clipCheck"]["hasMonthsEl"], f"Heatmap missing {w2['heatmap_months_selector']}: {res['clipCheck']}"

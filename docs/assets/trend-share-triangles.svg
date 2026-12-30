@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 220" width="640" height="220" preserveAspectRatio="xMidYMid meet" role="img" aria-labelledby="t-st d-st">
+  <title id="t-st">Share Bar Triangles Guide</title>
+  <desc id="d-st">Horizontal share bars comparing filled top Last 5h triangle, hollow bottom Last 7d triangle, and 94 percent target tick for heating up versus cooling off.</desc>
+  <style>
+    text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .bg { fill: #ffffff; stroke: #e2e8f0; }
+    .fg { fill: #0f172a; }
+    .fg2 { fill: #475569; }
+    .fg2-s { stroke: #475569; }
+    .muted { fill: #64748b; }
+    .track { fill: #e2e8f0; fill-opacity: 0.55; stroke: #e2e8f0; }
+    .div { stroke: #e2e8f0; }
+    .strong-s { stroke: #94a3b8; }
+    .accent { fill: #2563eb; }
+    .accent-s { stroke: #2563eb; }
+    .accent-card { fill: #2563eb; fill-opacity: 0.06; stroke: #e2e8f0; }
+    .cool-card { fill: #475569; fill-opacity: 0.06; stroke: #e2e8f0; }
+    .ok { fill: #0d9488; }
+    .ok-s { stroke: #0d9488; }
+    .tri-hollow { fill: #ffffff; stroke: #0f172a; }
+    .tri-cut { stroke: #ffffff; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1624; stroke: #253147; }
+      .fg { fill: #f1f5f9; }
+      .fg2 { fill: #cbd5e1; }
+      .fg2-s { stroke: #cbd5e1; }
+      .muted { fill: #94a3b8; }
+      .track { fill: #253147; fill-opacity: 0.55; stroke: #253147; }
+      .div { stroke: #253147; }
+      .strong-s { stroke: #64748b; }
+      .accent { fill: #60a5fa; }
+      .accent-s { stroke: #60a5fa; }
+      .accent-card { fill: #60a5fa; fill-opacity: 0.09; stroke: #253147; }
+      .cool-card { fill: #94a3b8; fill-opacity: 0.09; stroke: #253147; }
+      .ok { fill: #2dd4bf; }
+      .ok-s { stroke: #2dd4bf; }
+      .tri-hollow { fill: #0f1624; stroke: #f1f5f9; }
+      .tri-cut { stroke: #0f1624; }
+    }
+  </style>
+  <defs>
+    <marker id="st-acc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" class="accent"/>
+    </marker>
+    <marker id="st-mut" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" class="fg2"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="638" height="218" rx="12" class="bg" stroke-width="1.25"/>
+  <text x="24" y="24" font-size="12.5" font-weight="700" class="fg">Share Bar Zoom</text>
+  <polygon points="354,24 349,15.75 359,15.75" class="accent"/>
+  <text x="364" y="24" font-size="11.5" class="fg2">Last 5h</text>
+  <polygon points="434,15 429,23.25 439,23.25" class="tri-hollow" stroke-width="1.7"/>
+  <text x="444" y="24" font-size="11.5" class="fg2">Last 7d</text>
+  <line x1="514" y1="12" x2="514" y2="26" class="ok-s" stroke-width="2.2"/>
+  <text x="522" y="24" font-size="11.5" font-weight="600" class="ok">94% target</text>
+  <line x1="359" y1="52" x2="359" y2="186" class="ok-s" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <rect x="24" y="63" width="356" height="20" rx="5" class="track"/>
+  <rect x="24" y="63" width="185" height="20" rx="5" class="accent" fill-opacity="0.28"/>
+  <line x1="209" y1="63" x2="209" y2="83" class="accent-s" stroke-width="2"/>
+  <line x1="186" y1="73" x2="288" y2="73" class="accent-s" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#st-acc)"/>
+  <line x1="359" y1="59" x2="359" y2="87" class="ok-s" stroke-width="2.4"/>
+  <text x="295" y="45" text-anchor="middle" font-size="11" font-weight="700" class="accent">Last 5h</text>
+  <polygon points="295,61 287.5,48.6 302.5,48.6" class="accent tri-cut" stroke-width="1"/>
+  <polygon points="181,86 173.5,98.4 188.5,98.4" class="tri-hollow" stroke-width="2"/>
+  <text x="181" y="112" text-anchor="middle" font-size="11" font-weight="600" class="fg2">Last 7d</text>
+  <line x1="24" y1="121" x2="380" y2="121" class="div" stroke-width="1" stroke-opacity="0.8"/>
+  <rect x="24" y="154" width="356" height="20" rx="5" class="track"/>
+  <rect x="24" y="154" width="206" height="20" rx="5" class="muted" fill-opacity="0.24"/>
+  <line x1="230" y1="154" x2="230" y2="174" class="strong-s" stroke-width="2"/>
+  <line x1="254" y1="164" x2="138" y2="164" class="fg2-s" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#st-mut)"/>
+  <line x1="359" y1="150" x2="359" y2="178" class="ok-s" stroke-width="2.4"/>
+  <text x="131" y="136" text-anchor="middle" font-size="11" font-weight="700" class="fg2">Last 5h</text>
+  <polygon points="131,152 123.5,139.6 138.5,139.6" class="fg2 tri-cut" stroke-width="1"/>
+  <polygon points="259,177 251.5,189.4 266.5,189.4" class="tri-hollow" stroke-width="2"/>
+  <text x="259" y="203" text-anchor="middle" font-size="11" font-weight="600" class="fg2">Last 7d</text>
+  <text x="24" y="203" font-size="11" class="mono muted">0%</text>
+  <text x="359" y="203" text-anchor="middle" font-size="11" font-weight="700" class="mono ok">94%</text>
+  <g>
+    <rect x="400" y="40" width="222" height="68" rx="8" class="accent-card" stroke-width="1"/>
+    <rect x="400" y="48" width="3.5" height="52" rx="1.75" class="accent"/>
+    <text x="413" y="61" font-size="12" font-weight="700" class="fg">&#x25bc; ahead of &#x25b3; =</text>
+    <text x="413" y="79" font-size="12" font-weight="700" class="accent">heating up right now</text>
+    <text x="413" y="96" font-size="11" class="muted">Short-term burst vs. 7d avg</text>
+  </g>
+  <g>
+    <rect x="400" y="126" width="222" height="68" rx="8" class="cool-card" stroke-width="1"/>
+    <rect x="400" y="134" width="3.5" height="52" rx="1.75" class="fg2"/>
+    <text x="413" y="147" font-size="12" font-weight="700" class="fg">&#x25bc; left of &#x25b3; =</text>
+    <text x="413" y="165" font-size="12" font-weight="700" class="fg2">cooling off</text>
+    <text x="413" y="182" font-size="11" class="muted">Activity easing vs. 7d avg</text>
+  </g>
+</svg>

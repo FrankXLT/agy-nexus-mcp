@@ -444,6 +444,11 @@
     .v9-docs-subbar-right, .v9-doc-actions { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; margin-inline-start: auto; }
     .v9-gal-toolbar .v9-nav-btn { min-block-size: 36px; padding: calc(var(--density-row-py, 0.4rem) * 0.35) calc(var(--density-row-px, 0.65rem) * 0.58); }
   }
+  @media (max-width: 679px) {
+    #v9DocsView.v9-ws-wrap.v9-cockpit-stage { padding-block-end: calc(78px + env(safe-area-inset-bottom, 0px)); }
+    #v9DocsView .v9-workbench-shell { min-block-size: calc(100dvb - 148px - env(safe-area-inset-bottom, 0px)); }
+    #v9DocsView .v9-doc-body, #v9DocsView .v9-gal-body { padding-block-end: calc(2.75rem + env(safe-area-inset-bottom, 0px)); scroll-padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
+  }
   @media (max-width: 639px) {
     .v9-ws-context { block-size: auto; min-block-size: calc(24px + var(--density-row-py, 0.4rem) * 2); max-block-size: none; flex-wrap: wrap; padding-block: calc(var(--density-row-py, 0.4rem) * 0.65); gap: calc(var(--density-row-py, 0.4rem) * 0.65); }
     #v9DocsSubbar, .v9-docs-subbar { gap: calc(var(--density-row-py, 0.4rem) * 0.6) calc(var(--density-row-px, 0.65rem) * 0.54); padding-block: calc(var(--density-row-py, 0.4rem) * 0.7); padding-inline: calc(var(--density-row-px, 0.65rem) * 0.85); }

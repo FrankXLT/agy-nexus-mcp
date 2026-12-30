@@ -17,7 +17,7 @@ from typing import Any
 from agy_nexus.digest_evidence import summarize_probe_vs_active
 from agy_nexus.error_scan_cache import CACHE_VERSION, _SCAN_CACHE_LOCK, collect_transcript_events as _collect_cached_transcript_events, flush_error_scan_cache
 from agy_nexus.model_pricing import classify_model_key, get_model_specs_map
-from agy_nexus.stream_drops import CANCELED_CATEGORY, STOP_ABORT_RE, aggregate_error_summary, classify_transcript_step, empty_error_summary_payload, lock_file as _lock_file, write_mode_600 as _write_mode_600
+from agy_nexus.stream_drops import CANCELED_CATEGORY, STOP_ABORT_RE, aggregate_error_summary, classify_transcript_step, empty_error_summary_payload, enrich_bundle_error_counts, lock_file as _lock_file, write_mode_600 as _write_mode_600
 from agy_nexus.telemetry_scanner import DISPLAY_TZ
 
 ERROR_CATEGORIES: tuple[tuple[str, str], ...] = (("rate_limit_429", "Rate Limit (429)"), ("provider_overload_5xx", "Provider Overload (5xx)"), ("timeout_stream_drop", "Timeout or Stream Drop"), ("context_token_limit", "Context or Token Limit"), ("auth_budget_offline", "Auth, Budget or Offline Gate"))
@@ -326,7 +326,7 @@ def attach_error_summary(
     ram_events_cache: dict[str, Any] | None = None, pre_statted: dict[str, tuple[float, int]] | None = None,
     scoped_cids: set[str] | None = None, scoped_workspaces: set[str] | None = None, scoped_project_id: str = "",
 ) -> None:
-    """Attach error_summary onto stats bundle and error_count/error_rate_pct onto Model Workload rows."""
+    """Attach error_summary onto stats bundle and error_count/error_rate_pct onto model, role, project, and session rows."""
     cmap = {cid: str(cd.get("last_conv_model") or "") for cid, cd in (conv_cache or {}).items() if isinstance(cd, dict) and cd.get("last_conv_model")}
     tot_calls = int((bundle.get("kpis") or {}).get("window_steps") or 0)
     pid, eff_cids, _ = _resolve_scope(scoped_project_id, scoped_cids, scoped_workspaces, db_convs, conv_cache)
@@ -340,8 +340,4 @@ def attach_error_summary(
     err_sum.setdefault("startup_probes", {"count": 0, "sources": [], "label": "Localhost Startup Auth Probes"})
     err_sum.setdefault("active_run_errors", {"count": 0, "failed_tool_steps": 0, "by_category": {}, "samples": []})
     bundle["error_summary"] = err_sum
-    by_mod = err_sum.get("by_model") or {}
-    for row in bundle.get("model_usage_vs_target") or []:
-        mk = str(row.get("model_key") or "")
-        ec, ac = int((by_mod.get(mk) or {}).get("error_count") or 0), int(row.get("actual_calls") or 0)
-        row["error_count"], row["error_rate_pct"] = ec, (round((ec / ac) * 100.0, 2) if ac > 0 else 0.0)
+    enrich_bundle_error_counts(bundle, err_sum)

@@ -214,7 +214,7 @@
     if (kind === "models") body = `${it("fill", shareLbl)}${it("avg", "Guide target")}${it("cal5h", "5h share", CALIPER_5H_SVG)}${it("cal7d", "7d share", CALIPER_7D_SVG)}<span class="v9-lg-hint">Tap row to solo</span>`;
     else if (kind === "subagents") body = `${calKey}<span class="v9-lg-hint">Avg / run per dispatch</span>`;
     else if (kind === "projects") body = `${calKey}<span class="v9-lg-hint">Click project to inspect</span>`;
-    else if (kind === "billing_projects") body = `${it("cal5h", "5h cost share", CALIPER_5H_SVG)}${it("cal7d", "7d cost share", CALIPER_7D_SVG)}<span class="v9-lg-hint">Click project for client billing</span>`;
+    else if (kind === "billing_projects") body = `${it("cal5h", "5h market share", CALIPER_5H_SVG)}${it("cal7d", "7d market share", CALIPER_7D_SVG)}<span class="v9-lg-hint">Click project for client billing</span>`;
     else if (kind === "model_breakdown") body = calKey;
     else if (kind === "sessions") body = metric === "steps" ? `${it("fill", "Session steps")}${it("avg", "320 clean seam")}${it("caret", "700 rollover limit", CARET_SVG)}` : `${it("fill", "Session total")}${it("avg", "Project avg")}${it("caret", "Last 24h", CARET_SVG)}`;
     return body ? `<div class="v9-table-legend" role="note" aria-label="Table bar key">${body}</div>` : "";

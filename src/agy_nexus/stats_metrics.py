@@ -9,9 +9,9 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from agy_nexus.model_pricing import _BUILTIN_IMAGE_MODELS, SUNSET_REPLACEMENTS, get_model_vendor_and_tier, resolve_rate_epoch
+from agy_nexus.model_pricing import _BUILTIN_IMAGE_MODELS, SUNSET_REPLACEMENTS, classify_model_key_status, get_model_vendor_and_tier, resolve_rate_epoch
 from agy_nexus.project_billing import enrich_model_rate_rows
-from agy_nexus.role_aliases import CANONICAL_12_ROLES, CANONICAL_ROLE_SPECS, READONLY_CANONICAL_ROLES, resolve_canonical_role
+from agy_nexus.role_aliases import CANONICAL_12_ROLES, CANONICAL_ROLE_SPECS, READONLY_CANONICAL_ROLES, SUBAGENT_11_ROLES, resolve_canonical_role
 from agy_nexus.stats_budget_views import READONLY_SUBAGENT_ROLES, empty_rework_counters, extract_efficiency_fields, merge_rework_into
 from agy_nexus.telemetry_scanner import DISPLAY_TZ
 
@@ -302,11 +302,16 @@ def build_subagent_list_rows(
         votes = rolled_votes.get(rk) or {}
         dom_mk = max(votes.items(), key=lambda kv: kv[1])[0] if votes else resolve_model_fn(rk, "", parent_model_map, main_mk, main_switch_date, e_iso, agent_target_map)[0]
         c_spec, eff_spec = _resolve_effective_role_spec(rk, agent_role_specs)
-        is_reg = bool(eff_spec and eff_spec.get("is_subagent", True))
+        is_reg = rk in SUBAGENT_11_ROLES
         is_read_only = bool((eff_spec and eff_spec.get("is_read_only")) or rk.lower() in READONLY_SUBAGENT_ROLES or resolve_canonical_role(rk) in READONLY_CANONICAL_ROLES)
         adj = build_subagent_adjudication(rk, votes, dom_mk, bool(rolled_inh.get(rk)), eff_spec, short_labels)
         _apply_canon_subagent_labels(adj, rv.get("recent_models"), dom_mk, canon_labels)
-        dom_lbl, denom = canon_labels.get(dom_mk, dom_mk), max(1, runs)
+        raw_tgt = str((agent_target_map or {}).get(rk) or "").strip()
+        cand_mk, tgt_ok = classify_model_key_status(raw_tgt, "") if (is_reg and raw_tgt and raw_tgt.lower() != "inherit") else ("", False)
+        tgt_mk = cand_mk if (tgt_ok and cand_mk in canon_labels) else (raw_tgt if (raw_tgt and raw_tgt.lower() != "inherit" and raw_tgt in canon_labels) else "")
+        eff_mk = (tgt_mk or str(CANONICAL_ROLE_SPECS[rk]["default_model_key"])) if is_reg else dom_mk
+        extra_cnt = len({k for k, v in votes.items() if v > 0} - {eff_mk})
+        dom_lbl, denom = canon_labels.get(eff_mk, eff_mk), max(1, runs)
         l24_st = sum_slots_in_set(s1_steps.get(rk), l24_slots) if has_l24 else None
         l24_tk = sum_slots_in_set(s1_toks.get(rk), l24_slots) if has_l24 else None
         l24_cm = sum_slots_in_set(s1_cost.get(rk), l24_slots) if has_l24 else None
@@ -319,7 +324,8 @@ def build_subagent_list_rows(
             "last_run_cost_usd": round(int(rv.get("last_run_cost_micros", 0)) / 1_000_000.0, 4),
             "cost_usd_micros": cm_s, "est_cost_usd": round(cm_s / 1_000_000.0, 2),
             "share_pct": shares_pct[idx], "is_registered": is_reg, "is_read_only": is_read_only,
-            "role_mode": "RO" if is_read_only else "RW", "dominant_model_key": dom_mk, "dominant_model_label": dom_lbl,
+            "role_mode": "RO" if is_read_only else "RW", "dominant_model_key": eff_mk, "dominant_model_label": dom_lbl,
+            "target_model_key": eff_mk, "target_model_label": dom_lbl, "extra_model_count": extra_cnt,
             "target_model": str(c_spec["targetModel"]) if c_spec else str(adj.get("intended_model_label") or ""),
             "effort": str(c_spec["effort"]) if c_spec else "", "tool_class": str(c_spec["tool_class"]) if c_spec else ("RO" if is_read_only else "RW"),
             "pool": str(c_spec["pool"]) if c_spec else "", "legacy_aliases": sorted(str(a) for a in (rv.get("legacy_aliases") or []) if a),

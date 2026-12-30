@@ -12,7 +12,7 @@ from agy_nexus.ascii_default import render_ascii_default, render_ascii_quick
 from agy_nexus.ascii_rich import render_ascii_rich
 from . import __version__
 from agy_nexus.api_digest import collect_digest_evidence, get_digest_summary
-from agy_nexus import config as cfg
+from agy_nexus import config as cfg, telemetry_scanner
 from .code_health import get_code_health_summary
 from .pulse_sync import read_pulse_web_summary
 from agy_nexus.error_telemetry import attach_error_summary
@@ -28,7 +28,7 @@ from agy_nexus.retirement import is_session_retired
 from agy_nexus.stats_aggregator import fold_direct_api_tokens, fold_live_conversations, fold_orphaned_and_archived, init_agg_state, load_agent_role_specs, load_agent_target_map, load_db_conversations
 from agy_nexus.stats_metrics import build_model_comparison_rows, build_subagent_list_rows, compute_pool_window_burn, compute_trailing_24h_slots
 from agy_nexus.stats_budget_views import attach_budget_and_advisor_views, build_rework_summary, record_and_attach_pacer_summary, resolve_api_metered_usd
-from agy_nexus.stats_recent import enrich_bundle_with_recent_windows; from agy_nexus.speed_telemetry import build_speed_first_pass_payload
+from agy_nexus.stats_recent import enrich_bundle_with_recent_windows; from agy_nexus.speed_telemetry import build_speed_first_pass_payload, reconcile_subagent_model_badges
 from agy_nexus.difficulty_telemetry import attach_difficulty_workload
 from agy_nexus.stats_series import MODEL_SHORT_LABELS, build_series_and_project_hierarchy, load_projects_meta, resolve_root_conversation, resolve_subagent_model
 from agy_nexus.ls_quota_probe import read_quota_snapshot
@@ -52,10 +52,8 @@ _ORIG_STATS_HOOKS: dict[str, Any] = {
 def render_ascii_stats(bundle: dict[str, Any], style: str = "default") -> str:
     """Dispatch telemetry bundle to the requested ASCII style: 'default' (72c), 'quick' (40c), or 'rich' (76c)."""
     st = (style or "default").strip().lower()
-    if st in ("quick", "compact", "narrow", "40", "mobile"):
-        return render_ascii_quick(bundle)
-    if st in ("rich", "wide", "desktop", "full", "76"):
-        return render_ascii_rich(bundle)
+    if st in ("quick", "compact", "narrow", "40", "mobile"): return render_ascii_quick(bundle)
+    if st in ("rich", "wide", "desktop", "full", "76"): return render_ascii_rich(bundle)
     return render_ascii_default(bundle)
 
 
@@ -248,12 +246,12 @@ def build_nexus_stats_bundle(
     brain_dir: Path | None = None, db_file: Path | None = None, agy_config_dir: Path | None = None, bg_dir: Path | None = None,
     period: str = "last_90d", *, style: str = "default", data_dir: Path | None = None, config_dir: Path | None = None,
     timeframe: str = "", horizon_mode: str = "", offset: int = 0, anchor_date: str = "", project_id: str = "", include_ascii: bool = True, compact_sessions: bool = False,
-    persist_async: bool = True, allow_stale_sidecars: bool = True, quota_override: dict[str, Any] | None = None,
+    persist_async: bool = True, allow_stale_sidecars: bool = True, quota_override: dict[str, Any] | None = None, resolution: str = "",
 ) -> dict[str, Any]:
     """Build complete multi-window telemetry, 8-model USD ledger, whiskers, canonical hierarchy & ASCII reports."""
     if not any(globals().get(k) is not orig for k, orig in _ORIG_STATS_HOOKS.items()):
         from agy_nexus.fleet_index import get_or_slice_stats_bundle
-        return get_or_slice_stats_bundle(brain_dir=brain_dir, db_file=db_file, agy_config_dir=agy_config_dir, bg_dir=bg_dir, period=period, style=style, data_dir=data_dir, config_dir=config_dir, timeframe=timeframe, horizon_mode=horizon_mode, offset=offset, anchor_date=anchor_date, project_id=project_id, include_ascii=include_ascii, compact_sessions=compact_sessions, persist_async=persist_async, allow_stale_sidecars=allow_stale_sidecars, quota_override=quota_override)
+        return get_or_slice_stats_bundle(brain_dir=brain_dir, db_file=db_file, agy_config_dir=agy_config_dir, bg_dir=bg_dir, period=period, style=style, data_dir=data_dir, config_dir=config_dir, timeframe=timeframe, horizon_mode=horizon_mode, offset=offset, anchor_date=anchor_date, project_id=project_id, include_ascii=include_ascii, compact_sessions=compact_sessions, persist_async=persist_async, allow_stale_sidecars=allow_stale_sidecars, quota_override=quota_override, **({"resolution": resolution} if resolution else {}))
     base_data = data_dir or Path.home() / ".gemini/antigravity"
     brain_dir, db_file = brain_dir or (base_data / "brain"), db_file or (base_data / "conversation_summaries.db")
     agy_config_dir, bg_dir = agy_config_dir or config_dir or (Path.home() / ".gemini/config"), bg_dir or (base_data / "sidecar_data/ag-bridge-bg")
@@ -308,7 +306,7 @@ def build_nexus_stats_bundle(
         db_convs=db_convs, projects_map=projects_map, fleet_idx=fleet_idx, target_pid=target_pid, archived_convs=archived_convs, sess_s1_steps=sess_s1_steps, sess_s1_toks=sess_s1_toks, sess_s1_cost=sess_s1_cost,
         start_d=start_d, end_d=end_d, today=today, now_loc=now_loc, anchor=anchor, pk=pk, p_label=p_label, s_iso=s_iso, e_iso=e_iso, tf=tf, hm=hm, offset=offset,
         style=style, bg_dir=bg_dir, include_ascii=include_ascii, base_data=base_data, config_dir=agy_config_dir, full_conv_cache=full_conv_cache, ledger=ledger, conv_cache=conv_cache, live_sess_map=live_sess_map, trimmed_days=trimmed_days,
-        recent_ctx={"conv_cache": conv_cache, "full_live_cids": full_live_cids, "parent_model_map": parent_model_map, "main_mk": main_mk, "main_switch_date": main_switch_date, "agent_target_map": agent_target_map, "brain_dir": brain_dir, "project_id": project_id},
+        recent_ctx={"conv_cache": conv_cache, "full_live_cids": full_live_cids, "parent_model_map": parent_model_map, "main_mk": main_mk, "main_switch_date": main_switch_date, "agent_target_map": agent_target_map, "brain_dir": brain_dir, "project_id": project_id}, resolution=resolution,
     )
 
 
@@ -359,7 +357,7 @@ def _assemble_stats_output(
     start_d: date, end_d: date, today: date, now_loc: datetime, anchor: date, pk: str, p_label: str, s_iso: str, e_iso: str, tf: str, hm: str, offset: int,
     style: str, bg_dir: Path, include_ascii: bool, base_data: Path | None = None, config_dir: Path | None = None, full_conv_cache: dict[str, dict[str, Any]] | None = None,
     ledger: dict[str, Any] | None = None, recent_ctx: dict[str, Any] | None = None,
-    conv_cache: dict[str, Any] | None = None, live_sess_map: dict[str, Any] | None = None, trimmed_days: list[str] | None = None,
+    conv_cache: dict[str, Any] | None = None, live_sess_map: dict[str, Any] | None = None, trimmed_days: list[str] | None = None, resolution: str = "",
 ) -> dict[str, Any]:
     rc = recent_ctx or {}
     persist_hist = bool(rc.get("persist_history", True))
@@ -403,7 +401,7 @@ def _assemble_stats_output(
         "model_series": series_pkg["model_series"], "workspace_series": series_pkg["workspace_series"], "subagent_series": series_pkg["subagent_series"],
         "project_hierarchy": p_hier, "heatmap_series": heatmap_series, "hourly_whiskers": hourly_whiskers, "billing_comparison": billing_cmp,
         "usage_calibrator": cal_summary, "model_drift_status": drift_status,
-        "wire_telemetry": rc["wire_telemetry"] if "wire_telemetry" in rc else get_wire_telemetry_summary(bg_dir, limit=250, data_dir=base_data),
+        "wire_telemetry": {},
         "routing_telemetry": tree_bundle.get("routing_telemetry", {}), "backup_321": tree_bundle.get("backup_321", {}),
         "code_health": rc["code_health"] if "code_health" in rc else get_code_health_summary(bg_dir=bg_dir), "pulse_pricing": read_pulse_web_summary(bg_dir),
     }
@@ -420,9 +418,14 @@ def _assemble_stats_output(
         scoped_ws = {str(w) for w in [proj_scope.get("workspace_path"), *(proj_scope.get("workspaces") or ()), proj_meta.get("workspace_path"), *(proj_meta.get("workspaces") or ())] if w}
         err_scope_kw = {"scoped_project_id": target_pid, "scoped_cids": set(eff_conv_cache.keys()) | set(db_convs.keys()), "scoped_workspaces": scoped_ws}
         fleet_billing_ctx = {k: fleet_idx.get(k) or {} for k in ("proj_retail_micros", "proj_steps", "proj_meta", "color_slots")}
+    wire_scope_kw = {"start_date": s_iso, "end_date": e_iso, "project_id": target_pid or "", "limit": 10000, "data_dir": base_data, **({"scoped_cids": err_scope_kw["scoped_cids"], "scoped_workspaces": err_scope_kw["scoped_workspaces"]} if err_scope_kw else {})}
+    if not target_pid and isinstance((rc_wt := rc.get("wire_telemetry")), dict) and not (reuse_wt := (rc_wt.get("window_start") == s_iso and rc_wt.get("window_end") == e_iso)) and not (eff_bg / "mcp_telemetry_ledger.jsonl").exists():
+        with telemetry_scanner._WIRE_RING_LOCK: reuse_wt = not telemetry_scanner.WIRE_TELEMETRY_RING
+    bundle["wire_telemetry"] = rc_wt if (not target_pid and isinstance(rc_wt, dict) and reuse_wt) else get_wire_telemetry_summary(eff_bg, **wire_scope_kw)
     enrich_bundle_with_recent_windows(bundle, conv_cache=eff_conv_cache, db_convs=db_convs, ledger=ledger, full_live_cids=rc.get("full_live_cids") or set((full_conv_cache or {}).keys()), tree_bundle=tree_bundle, projects_map=projects_map, now_loc=now_loc, tf=tf, offset=offset, target_pid=target_pid, parent_model_map=rc.get("parent_model_map") or {}, main_mk=str(rc.get("main_mk") or "hydrogen"), main_switch_date=str(rc.get("main_switch_date") or ""), agent_target_map=rc.get("agent_target_map") or {}, bg_dir=eff_bg)
     attach_error_summary(bundle, brain_dir=eff_brain, db_convs=db_convs, quota_info=quota_info, bg_dir=eff_bg, start_d=start_d, end_d=end_d, now_loc=now_loc, conv_cache=eff_conv_cache, persist=bool(rc.get("persist_errors", True)), ram_events_cache=rc.get("ram_events_cache"), pre_statted=rc.get("pre_statted"), **err_scope_kw)
-    bundle["speed_first_pass"] = build_speed_first_pass_payload(eff_conv_cache or {}, db_convs, s_iso=s_iso, e_iso=e_iso, now_ep=now_loc.timestamp(), parent_model_map=rc.get("parent_model_map") or {}, main_mk=str(rc.get("main_mk") or "hydrogen"), main_switch_date=str(rc.get("main_switch_date") or ""), agent_target_map=rc.get("agent_target_map") or {}, step_hours=series_pkg.get("step_hours"), projects_map=projects_map, target_pid=target_pid, p_hier=p_hier)
+    bundle["speed_first_pass"] = build_speed_first_pass_payload(eff_conv_cache or {}, db_convs, s_iso=s_iso, e_iso=e_iso, now_ep=now_loc.timestamp(), parent_model_map=rc.get("parent_model_map") or {}, main_mk=str(rc.get("main_mk") or "hydrogen"), main_switch_date=str(rc.get("main_switch_date") or ""), agent_target_map=rc.get("agent_target_map") or {}, step_hours=series_pkg.get("step_hours"), projects_map=projects_map, target_pid=target_pid, p_hier=p_hier, resolution=resolution, bg_dir=eff_bg, ledger=ledger, live_cids=(rc.get("full_live_cids") or set((full_conv_cache or {}).keys())) | set((eff_conv_cache or {}).keys()))
+    reconcile_subagent_model_badges(bundle)
     attach_difficulty_workload(bundle, conv_cache=eff_conv_cache or {}, db_convs=db_convs, projects_map=projects_map, trimmed_days=trimmed_days, slot_groups=slot_groups, dates=series_pkg["velocity_series"]["dates"], s_iso=s_iso, e_iso=e_iso, target_pid=target_pid, parent_model_map=rc.get("parent_model_map") or {}, main_mk=str(rc.get("main_mk") or "hydrogen"), main_switch_date=str(rc.get("main_switch_date") or ""), agent_target_map=rc.get("agent_target_map") or {}, model_series=bundle["model_series"], subagent_series=bundle["subagent_series"], now_ep=now_loc.timestamp())
     eff_pid = str(target_pid or str(rc.get("project_id") or "").strip())
     ps_obj = bundle.get("project_scope") if isinstance(bundle.get("project_scope"), dict) else {}

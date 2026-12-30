@@ -19,6 +19,29 @@ _EFFORT_SUFFIXES = (
     ("-low", "L"), ("_low", "L"),
 )
 _MAX_GAP_S = 180.0
+DEFAULT_MAX_SCATTER_RUNS = 10000
+SCATTER_RES_MAP: dict[str, tuple[int, str]] = {
+    "1h": (3600, "1h"),
+    "6h": (21600, "6h"),
+    "12h": (43200, "12h"),
+    "1d": (86400, "1d"),
+    "2d": (172800, "2d"),
+    "1w": (604800, "1w"),
+    "7d": (604800, "1w"),
+    "2w": (1209600, "2w"),
+    "1mo": (2592000, "1mo"),
+    "30d": (2592000, "1mo"),
+}
+_SCATTER_RES_ALIASES: dict[str, str] = {
+    "1": "1h", "1h": "1h",
+    "6": "6h", "6h": "6h",
+    "12": "12h", "12h": "12h",
+    "24": "1d", "1d": "1d",
+    "48": "2d", "2d": "2d",
+    "168": "1w", "7d": "1w", "1w": "1w",
+    "336": "2w", "2w": "2w",
+    "720": "1mo", "30d": "1mo", "1mo": "1mo",
+}
 
 
 def _load_tier_placeholder_map() -> dict[str, str]:
@@ -111,6 +134,28 @@ def _parse_iso_ts(raw: str, fallback: float = 0.0) -> float:
     return fallback
 
 
+def normalize_scatter_res(raw: str | int | None) -> str:
+    """Normalize a scatter resolution string or numeric hours to a canonical SCATTER_RES_MAP key or ''."""
+    if raw is None or isinstance(raw, bool):
+        return ""
+    return _SCATTER_RES_ALIASES.get(str(raw).strip().lower(), "")
+
+
+def resolve_scatter_bucket(
+    span_days: int, step_hours: int | None = None, resolution: str = "",
+) -> tuple[int, str]:
+    """Resolve (bucket_seconds, bucket_label) from explicit resolution or legacy step_hours/span_days."""
+    if norm := normalize_scatter_res(resolution):
+        return SCATTER_RES_MAP[norm]
+    if 0 < _sint(step_hours, 0) <= 6:
+        return 21600, "6h"
+    if span_days <= 14:
+        return 21600, "6h"
+    if span_days <= 90:
+        return 86400, "1d"
+    return 604800, "7d"
+
+
 def init_turn_state(
     day_s: str, step_ts: float, cur_mk: str, rw: dict[str, Any], *, model_explicit: bool = True,
 ) -> dict[str, Any]:
@@ -186,3 +231,50 @@ def finalize_turn_state(cur_turn: dict[str, Any]) -> dict[str, Any]:
         out[k] = max(0, _sint(out.get(k)))
     out["cache_tok"] = max(0, min(out["in_tok"], _sint(out.get("cache_tok"))))
     return out
+
+
+def select_stratified_scatter_subset(
+    runs: list[dict[str, Any]], cap: int, sort_key_fn: Any,
+) -> list[dict[str, Any]]:
+    """Select up to cap newest runs, preserving at least one run per unique r, m, and _pid."""
+    if cap <= 0 or not runs:
+        return []
+    ordered = sorted(runs, key=sort_key_fn)
+    if len(ordered) <= cap:
+        return ordered
+    sr, sm, sp, picked, chosen = set(), set(), set(), set(), []
+    for idx, x in enumerate(ordered):
+        rv = str(x.get("r") or "")
+        mv = str(x.get("m") or "")
+        pv = str(x.get("_pid") or x.get("p") or "")
+        if rv not in sr or mv not in sm or pv not in sp:
+            sr.add(rv)
+            sm.add(mv)
+            sp.add(pv)
+            picked.add(idx)
+            chosen.append(x)
+            if len(chosen) >= cap:
+                break
+    for idx, x in enumerate(ordered):
+        if len(chosen) >= cap:
+            break
+        if idx not in picked:
+            chosen.append(x)
+    chosen.sort(key=sort_key_fn)
+    return chosen
+
+
+def select_per_view_scatter_runs(
+    all_runs: list[dict[str, Any]], cap: int, sort_key_fn: Any,
+) -> list[dict[str, Any]]:
+    """Apply cap independently to subagent (_main falsy) and main-chat (_main truthy) runs."""
+    if cap <= 0 or not all_runs:
+        return []
+    sub_runs = [x for x in all_runs if not x.get("_main")]
+    main_runs = [x for x in all_runs if x.get("_main")]
+    chosen = (
+        select_stratified_scatter_subset(sub_runs, cap, sort_key_fn)
+        + select_stratified_scatter_subset(main_runs, cap, sort_key_fn)
+    )
+    chosen.sort(key=sort_key_fn)
+    return chosen

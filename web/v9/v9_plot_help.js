@@ -9,92 +9,69 @@
   const SVG_NS = "http://www.w3.org/2000/svg";
   const POPOVER_ID = "v9PlotHelpPopover";
   const TITLE_ID = "v9PlotHelpTitle";
-  const EDGE_PAD = 8;
+  const EDGE_PAD = 12;
   const TRIGGER_GAP = 8;
   const CARD_SELECTORS = Object.freeze({
     heatmap: "#v9HeatHeading",
     quota: "#v9LiveQuotaTitle",
     workload: "#v9WorkloadUnifiedTitle",
     billing: "#v9BillingUnifiedTitle",
+    billing_scatter: "#v9BillingScatterTitle",
     speed: "#v9SpeedTitle",
     wire: "#v9WireTitle",
+    errors: "#v9ErrorsTitle",
     cadence: "#v9CadenceTitle",
   });
   const CARD_KEYS = Object.freeze(Object.keys(CARD_SELECTORS));
 
-  const WORKLOAD_TAB_MAP = Object.freeze({
-    models: {
-      answers: "Breaks down step and token workload across model tiers over time to show where reasoning capacity goes.",
-      tip: "Toggle Combined vs. L-M-H complexity split, or use the Deprecated Models toggle to inspect retired tiers.",
-    },
-    subagents: {
-      answers: "Tracks workload delegated across orchestrator and subagent roles over time to reveal handoff balance.",
-      tip: "Switch between Combined and L-M-H complexity split to see which subagent roles absorb high-difficulty steps.",
-    },
-    projects: {
-      answers: "Compares workload share across Top-10 active project color assignments over time, grouping older repos in the grayscale Other Projects rollup.",
-      tip: "Tap any Top-10 project chip or bar segment to isolate it, or switch Combined vs. L-M-H complexity split.",
-    },
-    sessions: {
-      answers: "Plots workload by individual session over time so heavy marathons and burst runs stand out immediately.",
-      tip: "Tap a session segment to focus its burst window, or toggle Combined vs. L-M-H complexity split.",
-    },
+  const FB_CARDS = Object.freeze({
+    heatmap: ["Activity Heatmap", "Analytics", "52w / Calendar Year", "Shades daily activity squares from quiet to peak across Jan 1\u2013Dec 31 or a trailing 52w window.", "Even bands show steady pace; isolated dark tiles highlight long marathon days.", null, "Switch Jan 1\u2013Dec 31 vs. trailing 52w, or tap any day square to inspect steps and runs."],
+    quota: ["Live Quota & Burndown", "Analytics", "5h & 7d Pacers", "Tracks rolling 5h and 7d quota left per pool against live reset countdowns.", "Staying near or above the dashed Expected line keeps headroom; < 20% turns the tail red.", { label: "Exhaustion Alert", expr: "Projected % at Reset < 20% \u2192 red tail" }, "Tap any pool row below the chart to isolate its burn line and check reset countdowns."],
+    workload: ["Workload Over Time", "Analytics", "Models \u00b7 L-M-H", "Stacks daily or hourly Steps and Tokens across Models, Subagents, Projects, or Sessions.", "In L-M-H split, keep simple steps on lighter tiers; check rows where 5h jumps ahead of 7d.", null, "Toggle Combined vs. L-M-H effort split, or click any row or chip to focus on it."],
+    billing: ["Daily Cost", "Billing Metrics", "Direct API vs Market", "Tracks daily USD across Models or Top-10 Projects, switching API Cost vs. Market Value.", "API Cost is actual metered out-of-pocket dollars; Market Value is public retail list price. Watch 5h vs. 7d shifts.", { label: "Monthly Total", expr: "Plan + Credits + API = Grand Total" }, "Switch Direct API vs. Market Value, toggle Deprecated Models, or click column headers to sort."],
+    billing_scatter: ["Run Cost Map", "Billing", "Cost vs. Tokens", "Plots every run (1 dot = 1 run): Cost vs. Tokens and Cache Rate vs. Cost using Market Cost (retail list-price value, distinct from metered API Cost).", "Diagonal $/1M contours show unit price (down-right is cheaper); 94% cache line spots costly uncached runs (bottom-right).", { label: "Effective $/1M Tokens", expr: "(Cost / Tokens) \u00d7 1,000,000" }, "Switch Models | Subagents | Projects, Runs | Off, Combined | L-M-H, Contours, or click a row for its Y/Q/M/W/D \u2192 7d \u2192 5h trail."],
+    speed: ["Efficiency Map", "Analytics", "Cache Efficiency", "Plots every run (1 dot = 1 run) across the active timeframe in Cache Efficiency (0%\u2013100% Cache Hit vs. Tokens) and Execution Pace (0.5s\u201360s/step vs. Tokens).", "Dashed Uncached Equivalent curves mark full-price burn (down-left is leaner). Sortable table tracks First-Pass Clean, Rework, Cache %, and Sec / Step.", { label: "Uncached Equivalent", expr: "Tokens \u00d7 (1 \u2212 0.9 \u00d7 CacheRate)" }, "Switch Cache Efficiency | Execution Pace, Runs | Off, Combined | L-M-H, Contours, or click any row for 0 extra dots."],
+    wire: ["MCP Wire Footprint", "Analytics", "20 KB Gemini cap", "Plots MCP tool calls (1 dot = 1 call) by latency vs. payload KB. Only hosted Gemini Web, Mobile, and Cloud responses have the 20 KB Gemini cap: emerald green at or below 20 KB, high-contrast red drawn on top above 20 KB where clipping can occur. Local Antigravity IDE calls (including Praxis) have no 20 KB cap and stay calm steel-blue from 0 to 300+ KB.", "Keep hosted Gemini Web/Cloud inner payloads \u2264 18.5 KB and outer envelopes \u2264 19.8 KB so calls stay green below the 20 KB cap. In Top MCP Sub-Tools, P50 / P95 MS show typical and tail latency, P50 / P95 KB show payload size (hover for max KB), and GEMINI <20 KB shows a muted \u2014 dash for uncapped local-only IDE tools.", { label: "Wire Budget", expr: "Gemini Web/Cloud \u2264 20 KB (Inner \u2264 18.5 KB \u00b7 Outer \u2264 19.8 KB); Local IDE uncapped" }, "Filter with All / Gemini Cap / Local IDE pills (Gemini Cap auto-zooms around 20 KB) or click server pills (like agy-nexus vs. agy-praxis). Toggle Auto-Zoom vs. Full Scale, or tap-to-solo / multi-select rows in Top MCP Sub-Tools to plot labeled M median (P50 latency, P50 KB) anchor rings."],
+    errors: ["Model & Connection Errors", "Analytics", "Stream & Provider", "Stacks daily or hourly errors across 429, 5xx Overload, Stream Drops, Token Limits, and Auth/Budget.", "Near-zero active errors keep waves smooth; startup auth checks stay excluded.", null, "Click Disconnect Details or Stream Drops to inspect restart, timeout, and provider reset breakdowns."],
+    cadence: ["Activity by Hour of Day", "Analytics", "24h Whiskers", "Groups workload across the 24-hour clock to show daytime focus hours and overnight jobs.", "Clear daytime clusters and quiet nights show healthy pacing without overnight retry loops.", null, "Hover or tap an hour column to read step totals and weekday vs. weekend splits."],
   });
-
-  const SPEED_VIEW_MAP = Object.freeze({
+  const FB_VARIANTS = Object.freeze({
+    workload: {
+      models: ["Models", "Models \u00b7 L-M-H", "Shows how steps and tokens split across model tiers over time."],
+      subagents: ["Subagents", "Subagents \u00b7 L-M-H", "Tracks work delegated across main and helper subagents over time."],
+      projects: ["Projects", "Projects \u00b7 Top-10", "Compares Top-10 active project colors, grouping older repos into grayscale Other Projects."],
+      sessions: ["Sessions", "Sessions \u00b7 Scoped", "Plots individual sessions over time so long marathons and bursts stand out."],
+    },
+    billing: {
+      models: ["Models", "Models \u00b7 Direct API", "Compares daily Direct API out-of-pocket spend against Market Value across model tiers."],
+      projects: ["Projects", "Projects \u00b7 Top-10", "Compares daily spend across Top-10 project colors, grouping older repos into Other Projects."],
+    },
+    billing_scatter: {
+      cost_tokens: ["Cost vs. Tokens", "Cost vs. Tokens", "Plots log-scaled Market Cost per run (retail list price, distinct from metered API Cost) vs. Tokens.", "Diagonal $/1M Tokens contours ($0.25/1M to $15/1M) show price per token: lower-right is cheaper.", { label: "Effective $/1M Tokens", expr: "(Cost / Tokens) \u00d7 1,000,000" }],
+      cache_cost: ["Cache Rate vs. Cost", "Cache Rate vs. Cost", "Plots 0%\u2013100% Cache Hit Rate against log-scaled Market Cost per run (retail list-price value).", "The 94% line separates cold starts (bottom-left) from pricey uncached runs (bottom-right) and large cached runs (top-right).", { label: "Cache Hit Target", expr: "Cache Hit Rate \u2265 94%" }],
+    },
     speed: {
-      title: "Efficiency Map — First-Pass Speed",
-      answers: "Maps First-Pass Speed (clean runs without retries), with presets for Cache Efficiency, 7d Code Survival, and Rework Drag.",
-      guides: "Upper-left is the healthy zone (fast completion with high first-pass rate); lower-right flags slow runs needing retries.",
-    },
-    cache: {
-      title: "Efficiency Map — Cache Efficiency",
-      answers: "Maps locked 0%\u2013100% Cache Hit Rate against Log-Scaled Tokens per Run (3k, 10k, 30k, 100k, 300k, 1M) so lightweight scout runs and full orchestrator runs spread cleanly, alongside First-Pass Speed, 7d Code Survival, and Rework Drag presets.",
-      guides: "Dashed equal-burn contour guides trace constant Uncached Equivalent (cached = 10% weight, uncached = 100% weight; Tokens \u00d7 (1 \u2212 0.9 \u00d7 CacheRate)). A True Lean Win shifts down-and-left into a lower burn contour (even if shorter prefixes lower cache %), versus prefix bloat shifting straight down or down-and-right.",
-    },
-    survival: {
-      title: "Efficiency Map — 7d Code Survival",
-      answers: "Maps 7d Code Survival (edits remaining intact after seven days), alongside First-Pass Speed, Cache Efficiency, and Rework Drag presets.",
-      guides: "High survival near the top reflects durable edits; steep drops highlight rushed patches or shifting requirements.",
-    },
-    rework: {
-      title: "Efficiency Map — Rework Drag",
-      answers: "Maps Rework Drag (effort spent fixing prior outputs), alongside First-Pass Speed, Cache Efficiency, and 7d Code Survival presets.",
-      guides: "Lower drag percentages are healthier; elevated clusters mark workflows that benefit from tighter upfront specs.",
+      cache: ["Cache Efficiency", "Cache Efficiency", "Plots every run (1 dot = 1 run) by 0%\u2013100% Cache Hit Rate vs. Tokens, highlighting CACHE %.", "Dashed Uncached Equivalent curves trace full-price token burn (cached = 10%, uncached = 100%; down-left is leaner).", { label: "Uncached Equivalent", expr: "Tokens \u00d7 (1 \u2212 0.9 \u00d7 CacheRate)" }],
+      pace: ["Execution Pace", "Execution Pace", "Contour-free view plotting 0.5s\u201360s Seconds per Step vs. Tokens on locked scales, highlighting SEC / STEP.", "Bottom-left clusters indicate fast step cadence with lean token use.", null],
     },
   });
 
   const supportsPopover = () => typeof HTMLElement !== "undefined" && Object.hasOwn(HTMLElement.prototype, "popover");
   let popoverEl = null;
-  let titleNode = null;
-  let fieldNodes = null;
+  let uiNodes = null;
   let activeKey = null;
   let activeTrigger = null;
   let listenersBound = false;
 
-  function normWorkloadTab(raw) {
-    const s = String(raw || "models").trim().toLowerCase();
-    if (s.startsWith("subagent") || s === "agent" || s === "agents") return "subagents";
-    if (s.startsWith("project")) return "projects";
-    if (s.startsWith("session")) return "sessions";
-    return "models";
-  }
-
-  function normSpeedView(raw) {
-    const s = String(raw || "speed").trim().toLowerCase();
-    if (s.includes("cache")) return "cache";
-    if (s.includes("surviv")) return "survival";
-    if (s.includes("rework") || s.includes("drag")) return "rework";
-    return "speed";
-  }
+  const normWorkloadTab = (r) => { const s = String(r || "models").trim().toLowerCase(); return s.startsWith("subagent") || s === "agent" || s === "agents" ? "subagents" : s.startsWith("project") ? "projects" : s.startsWith("session") ? "sessions" : "models"; };
+  const normSpeedView = (r) => { const s = String(r || "").trim().toLowerCase(); return (s.includes("pace") || s.includes("sps") || s.includes("sec")) ? "pace" : "cache"; };
+  const normBillingScatterView = (r) => { const s = String(r || "").trim().toLowerCase(); return (s === "cache_cost" || s === "cache" || s.includes("cache")) ? "cache_cost" : "cost_tokens"; };
+  const formatDifficultyLabel = (r) => { const s = String(r || "").trim().toLowerCase(); return (!s || s === "all" || s === "combined") ? "" : (s === "l" || s === "low") ? "low" : (s === "m" || s === "med" || s === "medium") ? "medium" : (s === "h" || s === "high") ? "high" : s.slice(0, 16); };
 
   function readScopeLabel() {
     const scope = V9.state?.bundle?.project_scope;
     if (!scope) return "";
-    if (typeof scope === "string") {
-      const s = scope.trim();
-      return !s || s.toLowerCase() === "all" ? "" : s.slice(0, 48);
-    }
+    if (typeof scope === "string") { const s = scope.trim(); return !s || s.toLowerCase() === "all" ? "" : s.slice(0, 48); }
     if (typeof scope === "object") {
       const mode = String(scope.mode || "").trim().toLowerCase();
       if (mode === "all" || mode === "global") return "";
@@ -104,156 +81,125 @@
     return "";
   }
 
-  function resolveWorkloadContent() {
-    const wu = V9.WorkloadUnified;
+  function resolveLiveContext(key) {
     const scopeLabel = readScopeLabel();
-    const rawTab = normWorkloadTab(typeof wu?.getTab === "function" ? wu.getTab() : "models");
-    const tab = normWorkloadTab(rawTab === "projects" && scopeLabel ? "sessions" : rawTab);
-    const diffRaw = String(typeof wu?.getDifficulty === "function" ? wu.getDifficulty() : "combined").trim().toLowerCase();
-    const isSplit = diffRaw === "lmh" || diffRaw === "split" || diffRaw === "l-m-h" || diffRaw === "by_difficulty";
-    const meta = WORKLOAD_TAB_MAP[tab] || WORKLOAD_TAB_MAP.models;
-    const guides = isSplit
-      ? "L-M-H complexity split separates low, medium, and high tiers (vs. Combined). Top-10 active projects get color slots while Other Projects stays grayscale; Deprecated Models toggles retired tiers."
-      : "Combined mode totals all complexity tiers per bucket (vs. L-M-H split). Top-10 active projects get color slots while Other Projects stays grayscale; Deprecated Models toggles retired tiers.";
+    if (key === "workload") {
+      const wu = V9.WorkloadUnified;
+      const rawTab = normWorkloadTab(typeof wu?.getTab === "function" ? wu.getTab() : "models");
+      const tab = normWorkloadTab(rawTab === "projects" && scopeLabel ? "sessions" : rawTab);
+      const diffRaw = String(typeof wu?.getDifficulty === "function" ? wu.getDifficulty() : "combined").trim().toLowerCase();
+      return { variant: tab, scopeLabel, isSplit: diffRaw === "lmh" || diffRaw === "split" || diffRaw === "l-m-h" || diffRaw === "by_difficulty" };
+    }
+    if (key === "billing") {
+      const rawTab = String(V9.BillingUnified?.getTab?.() || "models").trim().toLowerCase();
+      return { variant: !scopeLabel && rawTab.startsWith("project") ? "projects" : "models", scopeLabel };
+    }
+    if (key === "speed" || key === "billing_scatter") {
+      const card = key === "billing_scatter" ? V9.BillingScatter : V9.SpeedCard;
+      const st = typeof card?.getState === "function" ? (card.getState() || {}) : {};
+      const rawPreset = String(st.effectivePreset || st.preset || st.view || "").trim().toLowerCase();
+      const diffRaw = String(st.difficulty || "").trim().toLowerCase();
+      const normFn = key === "billing_scatter" ? normBillingScatterView : normSpeedView;
+      return { variant: rawPreset ? normFn(rawPreset) : "", scopeLabel, preset: rawPreset, diffRaw, diffLbl: formatDifficultyLabel(diffRaw), overlay: String(st.overlay || "off").trim().toLowerCase(), isSolo: Boolean(st.soloKey) };
+    }
+    return { scopeLabel };
+  }
+
+  function resolveFallbackEntry(key, ctx) {
+    const row = Object.hasOwn(FB_CARDS, key) ? FB_CARDS[key] : null;
+    if (!row) {
+      return {
+        cardKey: key, anchorId: `plot-guide-${key}`, title: "Chart Guide", family: "Analytics", defaultTab: "", variantLabel: "",
+        whatItAnswers: [{ lead: "Overview", text: "Summarizes activity metrics for the active filter scope and timeframe." }],
+        healthyZone: [{ lead: "Baseline", text: "Compare values against recent days to spot sudden shifts." }],
+        formula: null, quickControls: ["Tap any legend item or data point to inspect details."],
+      };
+    }
+    const vMap = Object.hasOwn(FB_VARIANTS, key) ? FB_VARIANTS[key] : null;
+    const v = ctx.variant && vMap && Object.hasOwn(vMap, ctx.variant) ? vMap[ctx.variant] : null;
+    const whatItAnswers = [{ lead: v ? v[0] : row[0], text: v && v[2] ? v[2] : row[3] }];
+    if (ctx.scopeLabel) whatItAnswers.push({ lead: "Active Scope", text: `Scoped to ${ctx.scopeLabel}.` });
+    const healthyZone = [{ lead: "3-Second Read", text: v && v[3] ? v[3] : row[4] }];
     return {
-      title: "Workload Over Time",
-      answers: scopeLabel ? `${meta.answers} Scoped to ${scopeLabel}.` : meta.answers,
-      guides,
-      tip: meta.tip,
+      cardKey: key, anchorId: `plot-guide-${key}`, title: row[0], family: row[1],
+      defaultTab: v ? v[1] : row[2], variantLabel: v ? v[0] : "",
+      whatItAnswers, healthyZone, formula: v && v.length >= 5 ? v[4] : row[5], quickControls: [row[6]],
     };
   }
 
-  function formatDifficultyLabel(raw) {
-    const s = String(raw || "").trim().toLowerCase();
-    if (!s || s === "all" || s === "combined") return "";
-    if (s === "l" || s === "low") return "low";
-    if (s === "m" || s === "med" || s === "medium") return "medium";
-    if (s === "h" || s === "high") return "high";
-    return s.slice(0, 16);
-  }
-
-  function resolveSpeedContent() {
-    const st = typeof V9.SpeedCard?.getState === "function" ? (V9.SpeedCard.getState() || {}) : {};
-    const view = normSpeedView(st.preset || st.view);
-    const base = SPEED_VIEW_MAP[view] || SPEED_VIEW_MAP.speed;
-    const preset = String(st.preset || "").trim().toLowerCase();
-    const diffRaw = String(st.difficulty || "").trim().toLowerCase();
-    const diffLbl = formatDifficultyLabel(diffRaw);
-    const overlay = String(st.overlay || "off").trim().toLowerCase();
-    const extraParts = [];
-    if (preset && preset !== "default" && preset !== "all" && preset !== view && !(view === "speed" && preset === "first_pass")) {
-      extraParts.push(`Preset: ${preset.replace(/[_-]+/g, " ").slice(0, 24)}.`);
-    }
-    if (diffRaw === "split" || diffRaw === "lmh" || diffRaw === "l-m-h" || diffRaw === "by_difficulty") {
-      extraParts.push("Split into L-M-H effort tiers.");
-    } else if (diffLbl) {
-      extraParts.push(`Filtered to ${diffLbl} difficulty.`);
-    }
-    const isCache = view === "cache";
-    let guides = `${base.guides} Vertical axis stays locked at 0% to 100% to prevent misleading zoom distortion.`;
-    let tip = isCache
-      ? "Click any point for formatted Tokens per Run and Uncached Equivalent, or solo an entity for Span -> 7d -> 5h trend circles."
-      : "Solo any entity (chip or dot) to draw linked Span -> 7d -> 5h trend circles, or switch between True Scatter: Age and Spread Bars.";
-    if (overlay === "scatter" || overlay === "age") {
-      guides = `${guides} True Scatter: Age fades older runs by opacity with L/M/H effort median rings; Spread Bars show interquartile whiskers.`;
-      tip = isCache
-        ? "Dot opacity reflects age in True Scatter: Age; click any point for Tokens per Run and Uncached Equivalent, or solo for Span -> 7d -> 5h trend circles."
-        : "Dot opacity reflects age in True Scatter: Age; solo any entity to draw linked Span -> 7d -> 5h trend circles.";
-    } else if (overlay === "spread") {
-      const spreadNote = isCache ? "interquartile p25\u2013p75 whiskers (including horizontal token spread)" : "interquartile whiskers around medians";
-      guides = `${guides} Spread Bars draw ${spreadNote}; True Scatter: Age shows age opacity and L/M/H effort median rings.`;
-      tip = isCache
-        ? "Horizontal token and vertical cache-rate Spread Bars show variance; solo any entity to draw linked Span -> 7d -> 5h trend circles."
-        : "Interquartile whiskers in Spread Bars show variance; solo any entity to draw linked Span -> 7d -> 5h trend circles.";
-    } else {
-      guides = `${guides} Toggle True Scatter: Age (age opacity + L/M/H effort median rings) or Spread Bars (interquartile whiskers).`;
-    }
-    return { title: base.title, answers: extraParts.length ? `${base.answers} ${extraParts.join(" ")}` : base.answers, guides, tip };
-  }
-
-  function resolveBillingContent() {
-    const scopeLabel = readScopeLabel();
-    const rawTab = String(V9.BillingUnified?.getTab?.() || "models").trim().toLowerCase();
-    const tab = !scopeLabel && rawTab.startsWith("project") ? "projects" : "models";
-    const isProjects = tab === "projects";
-    const baseAnswers = isProjects
-      ? "Uses the Models | Projects switcher to compare daily spend across Top-10 active project colors, rolling older repos into the grayscale Other Projects group."
-      : "Uses the Models | Projects switcher to track daily spend across model tiers, or switch to Projects for Top-10 colors vs. grayscale Other Projects.";
-    return {
-      title: "Daily Cost",
-      answers: scopeLabel ? `${baseAnswers} Scoped to ${scopeLabel}.` : baseAnswers,
-      guides: "Cost reflects Direct API spend only; Market Value adds IDE subscription usage to Direct API. Quota share carets mark filled 5h caret above vs. hollow 7d caret below.",
-      tip: isProjects
-        ? "Click any project row for client splits, expand Other Projects, or switch Models | Projects and Deprecated Models."
-        : "Use the Deprecated Models toggle to show retired models, switch Models | Projects, or click any column header to sort.",
-    };
-  }
-
-  const CONTENT_RESOLVERS = Object.freeze({
-    heatmap: () => ({
-      title: "Activity Heatmap",
-      answers: "Maps daily intensity ramps across palettes, switching between a fixed Jan 1–Dec 31 calendar year and a trailing 52w rolling window.",
-      guides: "Stepped daily intensity ramps scale across the active palette from light to peak saturation; blank cells reflect idle days or filtered scopes.",
-      tip: "Switch Jan 1–Dec 31 vs. trailing 52w, or click any day cell to inspect exact steps, runs, and project activity.",
-    }),
-    quota: () => ({
-      title: "Live Quota & Burndown",
-      answers: "Tracks rolling 5-hour and 7-day quota per pool, comparing the solid Actual burn curve against the dotted Active Average and dashed Expected linear pace.",
-      guides: "Staying below Expected linear pace preserves headroom; projected % remaining at reset turns red at < 20% as an early warning.",
-      tip: "Hover or tap a pool row to compare Actual vs. Active Average burn, projected % remaining at reset, and reset countdown.",
-    }),
-    workload: resolveWorkloadContent,
-    billing: resolveBillingContent,
-    speed: resolveSpeedContent,
-    wire: () => ({
-      title: "MCP Wire Footprint",
-      answers: "Quantifies payload bytes and tool call volume across MCP connections against the 20 KB wire ceiling (Handshakes excluded).",
-      guides: "Keeping tool responses well below the 20 KB wire ceiling prevents context bloat; startup handshakes are separated (Handshakes excluded).",
-      tip: "Select any server or tool bar to compare request counts against average wire bytes returned.",
-    }),
-    cadence: () => ({
-      title: "Activity by Hour of Day",
-      answers: "Aggregates workload across the 24-hour clock to reveal peak focus windows and overnight automation.",
-      guides: "Predictable clusters show healthy rhythm; flat overnight bars usually represent scheduled jobs or background agents.",
-      tip: "Hover or tap an hour column to read exact step totals and compare weekday versus weekend cadence.",
-    }),
-  });
+  const flattenBullets = (list) => (Array.isArray(list) ? list : []).map((b) => (b?.lead ? `${b.lead}: ${b.text || ""}` : String(b?.text || ""))).filter(Boolean).join(" ");
 
   function getContent(cardKey) {
     const key = String(cardKey || "").trim().toLowerCase();
-    if (Object.hasOwn(CONTENT_RESOLVERS, key)) return CONTENT_RESOLVERS[key]();
+    const ctx = resolveLiveContext(key);
+    const resolved = V9.PlotGuideData?.resolveEntry?.(key, ctx) || null;
+    const entry = resolved || resolveFallbackEntry(key, ctx);
+    const answers = entry.whatItAnswers.slice();
+    const guides = entry.healthyZone.slice();
+    const controls = entry.quickControls.slice();
+    let title = entry.title;
+    let presetLabel = entry.defaultTab || entry.variantLabel || "";
+
+    if (key === "workload") {
+      presetLabel = `${(entry.variantLabel || "Models").trim()} \u00b7 ${ctx.isSplit ? "L-M-H" : "Combined"}`;
+      guides.unshift({
+        lead: ctx.isSplit ? "L-M-H Effort Split" : "Combined View",
+        text: ctx.isSplit ? "Separates low, medium, and high-effort tiers in each time bucket." : "Totals all effort tiers per bucket (switch to L-M-H to inspect effort split).",
+      });
+    } else if (key === "billing") {
+      const joined = flattenBullets(guides);
+      if (!joined.includes("API Cost") || !joined.includes("Market Value")) {
+        guides.push({ lead: "API Cost vs. Market Value", text: "API Cost is actual metered out-of-pocket dollars; Market Value is retail list-price worth, with 5h vs. 7d markers." });
+      }
+    } else if (key === "speed" || key === "billing_scatter") {
+      if (entry.variantLabel) title = `${entry.title} \u2014 ${entry.variantLabel}`;
+      if (!entry.variantLabel && ctx.preset && ctx.preset !== "default" && ctx.preset !== "all") {
+        answers.push({ lead: "Active View", text: `View: ${ctx.preset.replace(/[_-]+/g, " ").slice(0, 24)}.` });
+      }
+      if (ctx.diffRaw === "split" || ctx.diffRaw === "lmh" || ctx.diffRaw === "l-m-h" || ctx.diffRaw === "by_difficulty") answers.push({ lead: "Effort Split", text: "Split into L-M-H effort tiers (L/M/H center rings)." });
+      else if (ctx.diffLbl) answers.push({ lead: "Effort Filter", text: `Filtered to ${ctx.diffLbl} effort.` });
+      const scaleDesc = key === "billing_scatter"
+        ? (ctx.variant === "cache_cost" ? "X (Log Market Cost) and Y (0%\u2013100% Cache Hit Rate)" : "X (Log Tokens) and Y (Log Market Cost)")
+        : `X (Log Tokens) and Y (${ctx.variant === "pace" ? "0.5s\u201360s Seconds per Step" : "0%\u2013100% Cache Hit Rate"})`;
+      guides.push({ lead: "Locked Scales", text: `${scaleDesc} stay locked across Models, Subagents, Projects, and focused rows.` });
+      if (ctx.isSolo) guides.push({ lead: "Focused Row Trail", text: "Hides other rows completely (0 extra dots) and shows the Y/Q/M/W/D \u2192 7d \u2192 5h path." });
+      if (ctx.overlay === "runs" || ctx.overlay === "scatter" || ctx.overlay === "age") guides.push({ lead: "Runs Shown (1 dot = 1 run)", text: "Draws individual runs faded by age behind center rings (Y, Q, M, W, D or L/M/H)." });
+      else if (ctx.overlay === "off") guides.push({ lead: "Runs Hidden", text: "Shows only clean center rings (Y, Q, M, W, D or L/M/H) and focused trend trails." });
+    }
+
     return {
-      title: "Chart Guide",
-      answers: "Summarizes activity metrics for the active filter scope and selected timeframe.",
-      guides: "Compare values against your recent baseline to spot unexpected spikes or regressions.",
-      tip: "Tap any legend item or data point to inspect underlying details.",
+      cardKey: entry.cardKey || key, anchorId: entry.anchorId || `plot-guide-${key}`, title,
+      family: entry.family || "Analytics", presetLabel,
+      answers: flattenBullets(answers), guides: flattenBullets(guides), tip: controls.join(" "),
+      formula: entry.formula || null, quickControls: controls, whatItAnswers: answers, healthyZone: guides,
     };
   }
 
   function createSvgEl(tag, attrs) {
-    const el = document.createElementNS(SVG_NS, tag);
-    Object.keys(attrs).forEach((k) => el.setAttribute(k, attrs[k]));
-    return el;
+    const node = document.createElementNS(SVG_NS, tag);
+    Object.keys(attrs).forEach((k) => node.setAttribute(k, attrs[k]));
+    return node;
   }
-
-  function buildInfoIcon() {
-    const svg = createSvgEl("svg", {
-      class: "v9-info-btn-svg", width: "16", height: "16", viewBox: "0 0 16 16",
-      fill: "none", stroke: "currentColor", "stroke-width": "1.35", "aria-hidden": "true",
-    });
-    svg.appendChild(createSvgEl("circle", { cx: "8", cy: "8", r: "6.4" }));
-    svg.appendChild(createSvgEl("path", { d: "M8 7.2v4", "stroke-linecap": "round" }));
-    svg.appendChild(createSvgEl("circle", { cx: "8", cy: "4.9", r: "0.85", fill: "currentColor", stroke: "none" }));
+  function buildIcon(size, vb, shapes) {
+    const svg = createSvgEl("svg", { class: size === 16 ? "v9-info-btn-svg" : "", width: String(size), height: String(size), viewBox: vb, fill: "none", stroke: "currentColor", "stroke-width": size === 16 ? "1.35" : "1.5", "stroke-linecap": "round", "aria-hidden": "true" });
+    shapes.forEach(([t, a]) => svg.appendChild(createSvgEl(t, a)));
     return svg;
   }
+  const buildInfoIcon = () => buildIcon(16, "0 0 16 16", [["circle", { cx: "8", cy: "8", r: "6.4" }], ["path", { d: "M8 7.2v4" }], ["circle", { cx: "8", cy: "4.9", r: "0.85", fill: "currentColor", stroke: "none" }]]);
+  const buildCloseIcon = () => buildIcon(12, "0 0 12 12", [["path", { d: "M2.5 2.5l7 7M9.5 2.5l-7 7" }]]);
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
 
-  function buildCloseIcon() {
-    const svg = createSvgEl("svg", {
-      width: "12", height: "12", viewBox: "0 0 12 12", fill: "none",
-      stroke: "currentColor", "stroke-width": "1.5", "stroke-linecap": "round", "aria-hidden": "true",
-    });
-    svg.appendChild(createSvgEl("path", { d: "M2.5 2.5l7 7M9.5 2.5l-7 7" }));
-    return svg;
+  function openGuideInSettings(cardKey, prevTrigger) {
+    const anchor = cardKey ? `plot-guide-${cardKey}` : "plot-guide-heatmap";
+    const drawer = root.AgyV9?.ProfileDrawer || V9.ProfileDrawer;
+    if (typeof drawer?.openSection === "function") { drawer.openSection("support", { anchor, triggerEl: prevTrigger }); return; }
+    const about = root.AgyV9?.AboutModal || V9.AboutModal;
+    if (typeof about?.openDialog === "function") { about.openDialog("support"); root.AgyV9?.PlotGuide?.scrollToCard?.(anchor); }
   }
 
   function ensurePopover() {
@@ -262,71 +208,104 @@
     const stale = document.getElementById(POPOVER_ID);
     if (stale && stale.parentNode) stale.parentNode.removeChild(stale);
 
-    const pop = document.createElement("div");
+    const pop = el("div", "v9-plot-help-pop");
     pop.id = POPOVER_ID;
-    pop.className = "v9-plot-help-pop";
     pop.setAttribute("role", "dialog");
     pop.setAttribute("aria-modal", "false");
     pop.setAttribute("aria-labelledby", TITLE_ID);
     pop.tabIndex = -1;
-    if (supportsPopover()) {
-      pop.setAttribute("popover", "manual");
-    } else {
-      pop.style.zIndex = "9999";
-      pop.hidden = true;
-      pop.style.display = "none";
-    }
-    // Override UA popover centering and clamp width to 320px (or viewport - 16px on phones).
-    Object.assign(pop.style, { position: "fixed", margin: "0", right: "auto", bottom: "auto", maxWidth: "min(320px, calc(100vw - 16px))" });
+    if (supportsPopover()) pop.setAttribute("popover", "manual");
+    else { pop.style.zIndex = "9999"; pop.hidden = true; pop.style.display = "none"; }
+    Object.assign(pop.style, { position: "fixed", margin: "0", right: "auto", bottom: "auto", maxWidth: "min(420px, calc(100vw - 24px))" });
 
-    const head = document.createElement("div");
-    head.className = "v9-plot-help-head";
-    titleNode = document.createElement("h3");
+    const head = el("div", "v9-plot-help-head");
+    const headMain = el("div", "v9-plot-help-head-main");
+    const titleNode = el("h3", "v9-plot-help-title");
     titleNode.id = TITLE_ID;
-    titleNode.className = "v9-plot-help-title";
-    const closeBtn = document.createElement("button");
+    const pillNode = el("span", "v9-plot-help-pill");
+    pillNode.hidden = true;
+    headMain.appendChild(titleNode);
+    headMain.appendChild(pillNode);
+
+    const closeBtn = el("button", "v9-plot-help-close");
     closeBtn.type = "button";
-    closeBtn.className = "v9-plot-help-close";
     closeBtn.setAttribute("aria-label", "Close help");
     closeBtn.appendChild(buildCloseIcon());
     closeBtn.addEventListener("click", (ev) => { ev.stopPropagation(); close(true); });
-    head.appendChild(titleNode);
+    head.appendChild(headMain);
     head.appendChild(closeBtn);
     pop.appendChild(head);
 
-    const body = document.createElement("div");
-    body.className = "v9-plot-help-list";
-    const rows = [["answers", "What it answers"], ["guides", "Healthy zone & guides"], ["tip", "Quick tap tip"]];
-    fieldNodes = {};
-    for (let i = 0; i < rows.length; i += 1) {
-      const [field, label] = rows[i];
-      const row = document.createElement("div");
-      row.className = "v9-plot-help-row";
-      const k = document.createElement("span");
-      k.className = "v9-plot-help-k";
-      k.textContent = label;
-      const v = document.createElement("p");
-      v.className = "v9-plot-help-v";
-      v.setAttribute("data-help-field", field);
-      row.appendChild(k);
-      row.appendChild(v);
-      body.appendChild(row);
-      fieldNodes[field] = v;
-    }
+    const body = el("div", "v9-plot-help-body");
+    const makeSection = (heading, field, listCls) => {
+      const sec = el("section", "v9-plot-help-sec");
+      sec.appendChild(el("h4", "v9-plot-help-k", heading));
+      const list = el("ul", `${listCls} v9-plot-help-v`);
+      list.setAttribute("data-help-field", field);
+      sec.appendChild(list);
+      body.appendChild(sec);
+      return list;
+    };
+
+    const answersList = makeSection("What You Are Looking At", "answers", "v9-plot-help-bullets");
+    const guidesList = makeSection("How to Read Trends in 3 Seconds", "guides", "v9-plot-help-bullets");
+    const formulaWrap = el("div", "v9-plot-help-formula");
+    formulaWrap.hidden = true;
+    const formulaLabel = el("span", "v9-plot-help-formula-label");
+    const formulaExpr = el("code", "v9-plot-help-formula-expr");
+    formulaWrap.appendChild(formulaLabel);
+    formulaWrap.appendChild(formulaExpr);
+    body.appendChild(formulaWrap);
+    const controlsList = makeSection("What to Try When It Shifts", "tip", "v9-plot-help-controls");
     pop.appendChild(body);
+
+    const foot = el("div", "v9-plot-help-foot");
+    const guideBtn = el("button", "v9-plot-help-guide-link", "Open Full Plot Guide in Settings \u2192");
+    guideBtn.type = "button";
+    guideBtn.setAttribute("aria-label", "Open Full Plot Guide in Settings Support and Glossary");
+    guideBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const cardKey = activeKey || "";
+      const prevTrigger = activeTrigger;
+      close(false);
+      openGuideInSettings(cardKey, prevTrigger);
+    });
+    foot.appendChild(guideBtn);
+    pop.appendChild(foot);
+
     document.body.appendChild(pop);
     popoverEl = pop;
+    uiNodes = { titleNode, pillNode, answersList, guidesList, formulaWrap, formulaLabel, formulaExpr, controlsList, guideBtn };
     return pop;
+  }
+
+  function renderBullets(listEl, items) {
+    listEl.textContent = "";
+    const rows = Array.isArray(items) ? items : [];
+    for (let i = 0; i < rows.length; i += 1) {
+      const item = rows[i] || {};
+      const li = document.createElement("li");
+      if (item.lead) {
+        li.appendChild(el("strong", "v9-plot-help-lead", `${item.lead}:`));
+        li.appendChild(document.createTextNode(` ${String(item.text || "")}`));
+      } else {
+        li.textContent = String(item.text || "");
+      }
+      listEl.appendChild(li);
+    }
+  }
+
+  function renderControls(listEl, items) {
+    listEl.textContent = "";
+    const rows = Array.isArray(items) ? items : [];
+    for (let i = 0; i < rows.length; i += 1) listEl.appendChild(el("li", "", rows[i]));
   }
 
   function isOpen() {
     if (!popoverEl || !activeKey) return false;
     if (supportsPopover()) {
-      try {
-        return popoverEl.matches(":popover-open") || (popoverEl.getAttribute("data-open") === "true" && popoverEl.style.display === "block");
-      } catch (_err) {
-        return popoverEl.getAttribute("data-open") === "true";
-      }
+      try { return popoverEl.matches(":popover-open") || (popoverEl.getAttribute("data-open") === "true" && popoverEl.style.display === "block"); }
+      catch (_err) { return popoverEl.getAttribute("data-open") === "true"; }
     }
     return !popoverEl.hidden && popoverEl.style.display !== "none";
   }
@@ -335,10 +314,10 @@
     if (!pop || !trigger || typeof trigger.getBoundingClientRect !== "function") return;
     const tr = trigger.getBoundingClientRect();
     const pr = pop.getBoundingClientRect();
-    const popW = pr.width > 0 ? pr.width : 300;
-    const popH = pr.height > 0 ? pr.height : 180;
     const vw = root.innerWidth || document.documentElement?.clientWidth || 1024;
     const vh = root.innerHeight || document.documentElement?.clientHeight || 768;
+    const popW = pr.width > 0 ? pr.width : Math.min(420, Math.max(220, vw - EDGE_PAD * 2));
+    const popH = pr.height > 0 ? pr.height : 240;
     let top = tr.bottom + TRIGGER_GAP;
     if (top + popH > vh - EDGE_PAD && tr.top - TRIGGER_GAP - popH >= EDGE_PAD) top = tr.top - TRIGGER_GAP - popH;
     const left = Math.min(Math.max(EDGE_PAD, tr.left), Math.max(EDGE_PAD, vw - popW - EDGE_PAD));
@@ -376,9 +355,13 @@
     listenersBound = bind;
   }
 
-  function hideFallback(pop) {
-    pop.hidden = true;
-    pop.style.display = "none";
+  const hideFallback = (pop) => { pop.hidden = true; pop.style.display = "none"; };
+
+  function clearPopoverContent() {
+    if (!uiNodes) return;
+    [uiNodes.titleNode, uiNodes.pillNode, uiNodes.answersList, uiNodes.guidesList, uiNodes.controlsList, uiNodes.formulaLabel, uiNodes.formulaExpr].forEach((n) => { n.textContent = ""; });
+    uiNodes.pillNode.hidden = true;
+    uiNodes.formulaWrap.hidden = true;
   }
 
   function close(restoreFocus) {
@@ -391,17 +374,12 @@
       popoverEl.removeAttribute("data-open");
       popoverEl.removeAttribute("data-help-card");
       if (supportsPopover()) {
-        try {
-          if (popoverEl.matches(":popover-open")) popoverEl.hidePopover();
-          else hideFallback(popoverEl);
-        } catch (_err) {
-          hideFallback(popoverEl);
-        }
+        try { if (popoverEl.matches(":popover-open")) popoverEl.hidePopover(); else hideFallback(popoverEl); }
+        catch (_err) { hideFallback(popoverEl); }
       } else {
         hideFallback(popoverEl);
       }
-      if (titleNode) titleNode.textContent = "";
-      if (fieldNodes) Object.keys(fieldNodes).forEach((k) => { if (fieldNodes[k]) fieldNodes[k].textContent = ""; });
+      clearPopoverContent();
     }
     if (restoreFocus && prevTrigger && prevTrigger.isConnected && typeof prevTrigger.focus === "function") prevTrigger.focus();
   }
@@ -424,14 +402,22 @@
   function open(cardKey, triggerEl) {
     const key = String(cardKey || "").trim().toLowerCase();
     const pop = ensurePopover();
-    if (!pop || !titleNode || !fieldNodes) return false;
+    if (!pop || !uiNodes) return false;
     const trigger = triggerEl || findTriggerForCard(key);
     if (activeTrigger && activeTrigger !== trigger) activeTrigger.setAttribute("aria-expanded", "false");
     const content = getContent(key);
-    titleNode.textContent = content.title;
-    fieldNodes.answers.textContent = content.answers;
-    fieldNodes.guides.textContent = content.guides;
-    fieldNodes.tip.textContent = content.tip;
+    uiNodes.titleNode.textContent = content.title;
+    uiNodes.pillNode.textContent = content.presetLabel || "";
+    uiNodes.pillNode.hidden = !content.presetLabel;
+    renderBullets(uiNodes.answersList, content.whatItAnswers);
+    renderBullets(uiNodes.guidesList, content.healthyZone);
+    const hasFormula = Boolean(content.formula && content.formula.expr);
+    uiNodes.formulaLabel.textContent = hasFormula ? (content.formula.label || "Formula / Scale") : "";
+    uiNodes.formulaExpr.textContent = hasFormula ? content.formula.expr : "";
+    uiNodes.formulaWrap.hidden = !hasFormula;
+    renderControls(uiNodes.controlsList, content.quickControls);
+    uiNodes.guideBtn.setAttribute("aria-label", `Open full ${content.title} guide in Settings Support and Glossary`);
+
     activeKey = key;
     activeTrigger = trigger || null;
     pop.setAttribute("data-help-card", key);
@@ -440,13 +426,8 @@
     pop.hidden = false;
     if (supportsPopover()) {
       pop.style.display = "";
-      try {
-        if (!pop.matches(":popover-open")) pop.showPopover();
-      } catch (_err) {
-        pop.setAttribute("data-open", "true");
-        pop.style.zIndex = "9999";
-        pop.style.display = "block";
-      }
+      try { if (!pop.matches(":popover-open")) pop.showPopover(); }
+      catch (_err) { pop.setAttribute("data-open", "true"); pop.style.zIndex = "9999"; pop.style.display = "block"; }
     } else {
       pop.style.display = "block";
     }

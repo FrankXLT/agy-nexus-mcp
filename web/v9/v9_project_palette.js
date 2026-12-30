@@ -198,7 +198,27 @@
 
   function indexRunTimestamps(bundle) {
     const map = new Map();
-    const runs = bundle?.speed_first_pass?.project_runs;
+    const sp = bundle?.speed_first_pass;
+    if (sp?.scatter_mode === "individual" && Array.isArray(sp.scatter_runs) && Array.isArray(sp.scatter_tables?.p)) {
+      const hasCols = Array.isArray(sp.scatter_cols);
+      const ciP = hasCols ? sp.scatter_cols.indexOf("p") : 17;
+      const ciTs = hasCols ? sp.scatter_cols.indexOf("ts") : 4;
+      if (ciP < 0 || ciTs < 0) return map;
+      const tblP = sp.scatter_tables.p;
+      const sRuns = sp.scatter_runs;
+      for (let i = 0; i < sRuns.length; i += 1) {
+        const row = sRuns[i];
+        if (!Array.isArray(row)) continue;
+        const rawP = row[ciP];
+        const valP = typeof rawP === "number" ? (rawP >= 0 && rawP < tblP.length ? tblP[rawP] : "") : rawP;
+        const pid = typeof valP === "string" ? valP.trim() : "";
+        if (!pid) continue;
+        const ts = normalizeEpochSeconds(row[ciTs]);
+        if (ts > 0 && ts > (map.get(pid) || 0)) map.set(pid, ts);
+      }
+      return map;
+    }
+    const runs = sp?.project_runs;
     if (!Array.isArray(runs)) return map;
     for (let i = 0; i < runs.length; i += 1) {
       const r = runs[i];

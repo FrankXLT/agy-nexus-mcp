@@ -1,6 +1,6 @@
 # Quickstart & IDE Setup
 
-Get **AGY-Nexus MCP** (`v5.6.1`) running locally in five minutes over zero-port `--stdio`, then expand into the full **Overwatch Studio (`/web`)** and **`:8098` Host Companion** setup for remote **Google Gemini** steering and hands-off **Antigravity IDE** waves.
+Get **AGY-Nexus MCP** (`v5.6.2`) running locally in five minutes over zero-port `--stdio`, then expand into the full **Overwatch Studio (`/web`)** and **`:8098` Host Companion** setup for remote **Google Gemini** steering and hands-off **Antigravity IDE** waves.
 
 ---
 
@@ -9,7 +9,7 @@ Get **AGY-Nexus MCP** (`v5.6.1`) running locally in five minutes over zero-port 
 Run the public container image over zero-stdout JSON-RPC (`--stdio`) for local MCP clients such as VS Code, Claude Code, Copilot CLI, or MCP Inspector—no open HTTP ports or domain setup required:
 
 ```bash
-docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.6.1 --stdio
+docker run -i --rm ghcr.io/frankxlt/agy-nexus-mcp:5.6.2 --stdio
 ```
 
 Diagnostics write strictly to `stderr`, keeping `stdout` clean for MCP messages, and safe catalog tools work immediately.
@@ -20,7 +20,7 @@ To let private session and workspace tools inspect your local state and reposito
 docker run -i --rm \
   -v "${HOME}/.gemini/antigravity:${HOME}/.gemini/antigravity:rw" \
   -v "${HOME}/agentic_workspace:${HOME}/agentic_workspace:ro" \
-  ghcr.io/frankxlt/agy-nexus-mcp:5.6.1 --stdio
+  ghcr.io/frankxlt/agy-nexus-mcp:5.6.2 --stdio
 ```
 
 Add the container directly to a local MCP client configuration (`mcpServers`):
@@ -30,7 +30,7 @@ Add the container directly to a local MCP client configuration (`mcpServers`):
   "mcpServers": {
     "agy-nexus-mcp": {
       "command": "docker",
-      "args": ["run", "-i", "--rm", "ghcr.io/frankxlt/agy-nexus-mcp:5.6.1", "--stdio"]
+      "args": ["run", "-i", "--rm", "ghcr.io/frankxlt/agy-nexus-mcp:5.6.2", "--stdio"]
     }
   }
 }
@@ -95,7 +95,7 @@ Once your HTTPS endpoint (`https://mcp.example.com/{PATH_SECRET}/mcp`) and Studi
    - Set **Server Name** to `agy-nexus-mcp`.
    - Set **Server URL** to `https://mcp.example.com/{PATH_SECRET}/mcp` (using your generated domain and `PATH_SECRET` from `~/.config/ag-bridge-mcp/secrets.env`).
    - Select **Streamable HTTP / SSE**, save, and confirm the status displays **Connected**.
-2. **Sign in to Overwatch Studio & configure the User Profile overlay (`v5.6.1`)**
+2. **Sign in to Overwatch Studio & configure the User Profile overlay (`v5.6.2`)**
    - Open `https://mcp.example.com/web` (or your dedicated Studio hostname) and register or tap your **WebAuthn Passkey** (`HttpOnly; SameSite=Strict` cookies; external access stays Passkey-only unless `AGY_RECOVERY_ALLOWED_IPS` is explicitly configured).
    - Open the topbar **User Profile** overlay to manage everything in three grouped sections (plus the **`Lock Studio`** footer button):
      - **`Account and Access`** — Register or manage Passkeys, adjust the pending approval window (`15m | 30m | 1h`), inspect **Active Leases**, and revoke all active tokens with **Lock All Leases**.

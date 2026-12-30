@@ -127,17 +127,28 @@ def test_v521_backend_daily_cost_by_project_and_attach_parity() -> None:
     )
     assert h_res["cadence"] == "hourly" and h_res["step_hours"] == 1 and len(h_res["dates"]) == 6
 
-    # Weekly (> 92 days daily bins auto-aggregated to weekly)
-    w_dates = [date.fromordinal(date(2026, 8, 1).toordinal() + i).isoformat() for i in range(100)]
+    # Daily (<= 420 days stays daily) and Weekly (> 420 days daily bins auto-aggregated to weekly)
+    d100_dates = [date.fromordinal(date(2026, 8, 1).toordinal() + i).isoformat() for i in range(100)]
+    d100_res = pool_cost_series.build_daily_cost_by_project(
+        {"top_projects": projects[:3]},
+        None,
+        model_series={"dates": d100_dates, "step_hours": 24, "resolution": "daily", "keys": ["hydrogen"], "cost_layers": {"hydrogen": [2.0] * 100}},
+        start_d=d100_dates[0],
+        end_d=d100_dates[-1],
+        now_ep=now_ep,
+    )
+    assert d100_res["cadence"] == "daily" and d100_res["step_hours"] == 24 and len(d100_res["dates"]) == 100
+
+    w_dates = [date.fromordinal(date(2025, 8, 1).toordinal() + i).isoformat() for i in range(450)]
     w_res = pool_cost_series.build_daily_cost_by_project(
         {"top_projects": projects[:3]},
         None,
-        model_series={"dates": w_dates, "step_hours": 24, "resolution": "daily", "keys": ["hydrogen"], "cost_layers": {"hydrogen": [2.0] * 100}},
+        model_series={"dates": w_dates, "step_hours": 24, "resolution": "daily", "keys": ["hydrogen"], "cost_layers": {"hydrogen": [2.0] * 450}},
         start_d=w_dates[0],
         end_d=w_dates[-1],
         now_ep=now_ep,
     )
-    assert w_res["cadence"] == "weekly" and w_res["step_hours"] == 168 and len(w_res["dates"]) < 100
+    assert w_res["cadence"] == "weekly" and w_res["step_hours"] == 168 and len(w_res["dates"]) < 450
 
     # attach_project_billing parity
     bundle = {
@@ -275,8 +286,8 @@ console.log(JSON.stringify({
     res = _run_cockpit_vm(tmp_path, "v521_layout_billing.cjs", probe, extra_files=[*LAYOUT_VM_FILES, "v9_profile_drawer.js"])
     assert not res["hasModeGroupHome"] and not res["hasSetCostMode"]
     assert res["dailyTitleHome"] == "Daily Cost by Model" and res["homeChartBorderOk"] and res["poolOrderOk"]
-    assert len(res["modelThs"]) == 7 and "Model" in res["modelThs"][0] and "Cost Share" in res["modelThs"][1]
-    assert res["modelThs"][2:] == ["Input", "Output", "Market Rate", "Cost", "Market Value"]
+    assert len(res["modelThs"]) == 7 and "Model" in res["modelThs"][0] and "Market Share" in res["modelThs"][1]
+    assert res["modelThs"][2:] == ["Input", "Output", "Market Rate", "API Cost", "Market Value"]
     assert len(res["modelBodyRows"]) >= 1 and all(r["dotBg"] and r["hasBar"] and r["cellsCount"] == 7 for r in res["modelBodyRows"])
     for r in res["modelBodyRows"]:
         if r["name"] in res["homeChartColors"]:

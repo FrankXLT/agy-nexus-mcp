@@ -39,8 +39,8 @@ def _isolate_v554_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def test_helium_repo_scout_and_unlocked_rapid_prototyper(tmp_path: Path) -> None:
     """Verify Helium repo-scout spec, unlocked standalone rapid-prototyper, templates, and agent docs."""
     scout = role_aliases.CANONICAL_ROLE_SPECS["repo-scout"]
-    assert scout["targetModel"] == "Gemini Helium" and scout["effort"] == "Medium"
-    assert scout["default_model_key"] == "helium" and scout["tool_class"] == "RO+Ex"
+    assert scout["targetModel"] == "Gemini 4 Hydrogen" and scout["effort"] == "Medium"
+    assert scout["default_model_key"] == "hydrogen" and scout["tool_class"] == "RO+Ex"
 
     single = run_advisor.choose_recommended_setup(handoff_mode="prototype", data_dir=tmp_path)
     assert single["worktree_recommendation"] == "Keep Worktree OFF"
@@ -54,17 +54,17 @@ def test_helium_repo_scout_and_unlocked_rapid_prototyper(tmp_path: Path) -> None
     footer = handoff_templates.build_execution_lifecycle_footer("plan", "prototype", "Explore card spacing", partner_mode=False, target_agent_role="rapid-prototyper")
     existing = handoff_templates.build_existing_session_lifecycle_text("plan", "prototype", "Explore card spacing", "Verify locally.", partner_mode=False, target_agent_role="rapid-prototyper")
     for txt in (footer, existing):
-        assert "Gemini Helium" in txt and "Medium" in txt
-        assert ("3–10" in txt or "3-10" in txt) and "lead-architect" in txt
+        assert "Gemini 4 Hydrogen" in txt and "Gemini Helium" in txt and "Medium" in txt
+        assert ("3–6" in txt or "3-6" in txt) and ("20–45" in txt or "20-45" in txt) and "lead-architect" in txt
         assert "standalone scratch" in txt and "isolated worktree optional" in txt
         assert "mandatory isolated worktree" not in txt.lower()
 
     scout_md = (ROOT_DIR / "agents" / "repo-scout.md").read_text(encoding="utf-8")
-    assert 'targetModel: "Gemini Helium"' in scout_md and 'difficultyLevel: "Medium"' in scout_md
+    assert 'targetModel: "Gemini 4 Hydrogen"' in scout_md and 'difficultyLevel: "Medium"' in scout_md
     proto_md = (ROOT_DIR / "agents" / "rapid-prototyper.md").read_text(encoding="utf-8")
     assert 'targetModel: "Gemini Helium"' in proto_md and "Keep Worktree OFF" in proto_md and "standalone scratch" in proto_md
     readme_md = (ROOT_DIR / "agents" / "README.md").read_text(encoding="utf-8")
-    assert "repo-scout.md" in readme_md and "Gemini Helium" in readme_md and "Medium" in readme_md
+    assert "repo-scout.md" in readme_md and "Gemini 4 Hydrogen" in readme_md and "Medium" in readme_md
     assert "without a mandatory worktree" in readme_md
 
 
@@ -145,8 +145,11 @@ def test_speed_telemetry_scanner_and_aggregation(tmp_path: Path) -> None:
 
     assert set(r["effort"] for r in payload["effort_medians"]["subagents"]) == {"L", "M", "H"}
     assert set(r["effort"] for r in payload["effort_medians"]["models"]) == {"L", "M", "H"}
-    assert len(payload["runs"]) == 6
-    assert len({r["r"] for r in payload["runs"]}) == len(by_role)
+    assert payload["scatter_mode"] == "individual" and payload["runs"] == []
+    assert len(payload["scatter_runs"]) == 6
+    r_idx = payload["scatter_cols"].index("r")
+    r_tbl = payload["scatter_tables"]["r"]
+    assert len({r_tbl[row[r_idx]] for row in payload["scatter_runs"]}) == len(by_role)
 
 
 _NODE_DOM_SHIM = """
@@ -186,7 +189,7 @@ function mkNode(tag, id) {
       const tblM = _html.match(/data-v9-table="([^"]+)"/);
       node._parsed = {
         "[data-speed-view]": parseBtns("data-speed-view"), "[data-speed-overlay]": parseBtns("data-speed-overlay"),
-        "[data-speed-reset]": parseBtns("data-speed-reset"),
+        "[data-speed-diff]": parseBtns("data-speed-diff"), "[data-speed-reset]": parseBtns("data-speed-reset"),
         "tbody tr[data-speed-key]": Array.from(_html.matchAll(/<tr[^>]*data-speed-key="([^"]+)"/g)).map((m) => { const tr = mkNode("tr"); tr.setAttribute("data-speed-key", m[1]); return tr; }),
         "#v9SpeedPlotHost": _html.includes('id="v9SpeedPlotHost"') ? mkNode("div", "v9SpeedPlotHost") : null,
         table: tblM ? Object.assign(mkNode("table"), { _tid: tblM[1] }) : null,
@@ -199,7 +202,7 @@ function mkNode(tag, id) {
 }
 const cardEl = mkNode("article", "v9SpeedCard");
 const ctx = {
-  console, Math, Date, Number, String, Array, Object, Boolean, Set, Map, JSON, RegExp, Intl, WeakMap, WeakSet,
+  console, Math, Date, Number, String, Array, Object, Boolean, Set, Map, JSON, RegExp, Intl, WeakMap, WeakSet, Int32Array, Error,
   localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
   document: {
     createElement: (t) => mkNode(t), createElementNS: (_ns, t) => mkNode(t),
@@ -214,12 +217,12 @@ ctx.V9 = ctx.AgyV9;
 
 
 def _run_speed_node_probe(tmp_path: Path) -> dict[str, Any]:
-    """Execute a Node VM smoke probe across v9_table_sort, v9_demo_recent, v9_speed_plot, and v9_speed_card."""
+    """Execute a Node VM smoke probe across v9_table_sort, v9_demo_recent, v9_speed_runs, v9_speed_plot, and v9_speed_card."""
     node_bin = shutil.which("node")
     assert node_bin, "node binary is required for frontend speed card VM checks"
     loads = "\n".join(
         f'vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / f))}, "utf-8"), ctx);'
-        for f in ("v9_table_sort.js", "v9_demo_speed.js", "v9_demo_recent.js", "v9_speed_plot.js", "v9_speed_card.js")
+        for f in ("v9_table_sort.js", "v9_demo_speed.js", "v9_demo_recent.js", "v9_speed_log.js", "v9_speed_trends.js", "v9_speed_runs.js", "v9_speed_plot.js", "v9_speed_card.js")
     )
     body = """
 const livePayload = { subagent_list: [{ role: "repo-scout", runs: 5, steps: 40 }], speed_first_pass: { total_runs: 77, by_role: [], by_model: [], runs: [] } };
@@ -240,15 +243,15 @@ ctx.V9.SpeedCard.render(d1);
 const scatterHtml = cardEl.innerHTML, scatterPlotHtml = cardEl.querySelector("#v9SpeedPlotHost").toHtml();
 cardEl.querySelectorAll("[data-speed-view]").find((b) => b.getAttribute("data-speed-view") === "models").click();
 const modelsHtml = cardEl.innerHTML;
-cardEl.querySelectorAll("[data-speed-overlay]").find((b) => b.getAttribute("data-speed-overlay") === "spread").click();
-const spreadPlotHtml = cardEl.querySelector("#v9SpeedPlotHost").toHtml();
+cardEl.querySelectorAll("[data-speed-diff]").find((b) => b.getAttribute("data-speed-diff") === "split").click();
+const splitPlotHtml = cardEl.querySelector("#v9SpeedPlotHost").toHtml();
 cardEl.querySelectorAll("[data-speed-overlay]").find((b) => b.getAttribute("data-speed-overlay") === "off").click();
 const offPlotHtml = cardEl.querySelector("#v9SpeedPlotHost").toHtml();
 cardEl.querySelectorAll("tbody tr[data-speed-key]")[0].click();
 const soloHtml = cardEl.innerHTML;
 cardEl.querySelectorAll("[data-speed-reset]")[0].click();
 const resetHtml = cardEl.innerHTML;
-console.log(JSON.stringify({ scatterHtml, scatterPlotHtml, modelsHtml, spreadPlotHtml, offPlotHtml, soloHtml, resetHtml }));
+console.log(JSON.stringify({ scatterHtml, scatterPlotHtml, modelsHtml, splitPlotHtml, offPlotHtml, soloHtml, resetHtml }));
 """
     probe = tmp_path / "probe_speed_card.js"
     probe.write_text(_NODE_DOM_SHIM + "\n" + loads + "\n" + body, encoding="utf-8")
@@ -264,11 +267,11 @@ def test_frontend_speed_card_plot_and_bundle_parity(tmp_path: Path) -> None:
     assert web_html == v9_html
     for html in (v9_html, web_html):
         assert html.index("v9DailyStack") < html.index("v9SpeedCard") < html.index("v9WireCard")
-    for asset in ("v9/v9_demo_speed.js", "v9/v9_speed_card.css", "v9/v9_speed_plot.js", "v9/v9_speed_card.js"):
+    for asset in ("v9/v9_demo_speed.js", "v9/v9_speed_card.css", "v9/v9_speed_log.js", "v9/v9_speed_trends.js", "v9/v9_speed_runs.js", "v9/v9_speed_plot.js", "v9/v9_speed_card.js"):
         assert asset in web_routes.PWA_ASSETS
     bundle_map = {name: set(srcs) for name, _ext, srcs in build_web_bundles.BUNDLE_SPECS}
     assert "web/v9/v9_speed_card.css" in bundle_map["v9_studio_css"]
-    assert {"web/v9/v9_demo_speed.js", "web/v9/v9_speed_plot.js", "web/v9/v9_speed_card.js"} <= bundle_map["v9_studio_js"]
+    assert {"web/v9/v9_demo_speed.js", "web/v9/v9_speed_log.js", "web/v9/v9_speed_trends.js", "web/v9/v9_speed_runs.js", "web/v9/v9_speed_plot.js", "web/v9/v9_speed_card.js"} <= bundle_map["v9_studio_js"]
 
     css_txt = (V9_DIR / "v9_speed_card.css").read_text(encoding="utf-8")
     plot_txt = (V9_DIR / "v9_speed_plot.js").read_text(encoding="utf-8")
@@ -282,16 +285,17 @@ def test_frontend_speed_card_plot_and_bundle_parity(tmp_path: Path) -> None:
 
     out = _run_speed_node_probe(tmp_path)
     assert "Efficiency Map" in out["scatterHtml"] and "Speed &amp; First-Pass Success" not in out["scatterHtml"] and "Speed & First-Pass Success" not in out["scatterHtml"]
-    assert ">Age<" in out["scatterHtml"] and ">Spread<" in out["scatterHtml"] and ">Off<" in out["scatterHtml"]
+    assert ">Runs<" in out["scatterHtml"] and ">Off<" in out["scatterHtml"] and ">Combined<" in out["scatterHtml"] and ">L-M-H<" in out["scatterHtml"]
     assert "inset-inline-start:76.0%" in out["scatterHtml"] and "94% guide" in out["scatterHtml"]
     assert len(re.findall(r"<th\b", out["scatterHtml"])) == 9 and ">Cache %<" in out["scatterHtml"] and ">Rework<" in out["scatterHtml"]
     for op in ('fill-opacity="0.95"', 'fill-opacity="0.45"', 'fill-opacity="0.16"'):
         assert op in out["scatterPlotHtml"]
+    assert 'data-span-badge="S"' in out["scatterPlotHtml"] and ">S</text>" in out["scatterPlotHtml"] and 'r="8"' in out["scatterPlotHtml"]
     for tier in (">L</text>", ">M</text>", ">H</text>"):
-        assert tier in out["scatterPlotHtml"]
+        assert tier in out["splitPlotHtml"]
     assert "Efficiency Map" in out["modelsHtml"] and "Speed &amp; First-Pass Success" not in out["modelsHtml"] and "Speed & First-Pass Success" not in out["modelsHtml"]
     assert ">Active Roles<" in out["modelsHtml"] and ">Cache %<" in out["modelsHtml"] and ">Rework<" in out["modelsHtml"]
-    assert "v9-speed-whisker-grp" in out["spreadPlotHtml"] and "v9-speed-ring" in out["spreadPlotHtml"] and 'r="7"' in out["spreadPlotHtml"] and "v9-speed-bubble" not in out["spreadPlotHtml"] and "v9-speed-dot" not in out["spreadPlotHtml"]
+    assert "v9-speed-ring" in out["splitPlotHtml"] and 'r="7"' in out["splitPlotHtml"] and "v9-speed-dot" in out["splitPlotHtml"] and "v9-speed-bubble" not in out["splitPlotHtml"] and "v9-speed-whisker-grp" not in out["splitPlotHtml"]
     assert "v9-speed-ring" in out["offPlotHtml"] and 'r="7"' in out["offPlotHtml"] and "v9-speed-bubble" not in out["offPlotHtml"] and "v9-speed-whisker-grp" not in out["offPlotHtml"] and "v9-speed-dot" not in out["offPlotHtml"]
     assert "Show All" in out["soloHtml"] and "Show All" not in out["resetHtml"]
     for leg_cls in re.findall(r"v9-speed-leg-[a-z-]+", card_txt):

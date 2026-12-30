@@ -198,10 +198,13 @@ const readModelSnapshot = () => ({
     .filter((tr) => !tr.classList.contains("v9-deprecated-summary-row") && !tr.classList.contains("v9-deprecated-child"))
     .map((tr) => {
       const callsTd = tr.querySelector('td[data-col="calls"]');
-      const errPill = callsTd ? callsTd.querySelector(".v9-inline-err-pill") : null;
+      const errsTd = tr.querySelector('td[data-col="errors"]');
+      const errPill = errsTd ? errsTd.querySelector(".v9-inline-err-pill") : null;
       return {
         key: tr.getAttribute("data-solo-model") || "",
         tdCols: tr.querySelectorAll("td").map((td) => td.getAttribute("data-col")),
+        callsTxt: callsTd ? callsTd.textContent.trim() : "",
+        callsHasErrPill: Boolean(callsTd && callsTd.querySelector(".v9-inline-err-pill")),
         errPillTxt: errPill ? errPill.textContent.trim() : "",
       };
     }),
@@ -238,16 +241,18 @@ console.log(JSON.stringify({ roleMap, chartCols, dotsDefault, dotsSortedRuns, do
         assert res["dotsDefault"][r] == rm[r]
         assert res["dotsSortedRuns"][r] == rm[r]
         assert res["dotsSortedRole"][r] == rm[r]
-    assert [th["col"] for th in res["modThs"]] == ["model", "share", "calls", "steps"]
-    assert res["modThs"][3]["label"] == "Steps"
-    assert all(th["col"] not in ("errors", "delta", "pool", "rate", "cost") for th in res["modThs"])
+    assert [th["col"] for th in res["modThs"]] == ["model", "share", "calls", "errors", "steps"]
+    assert res["modThs"][3]["label"] == "Errors" and res["modThs"][4]["label"] == "Steps"
+    assert all(th["col"] not in ("delta", "pool", "rate", "cost") for th in res["modThs"])
     assert len(res["modelRows"]) == 2
-    assert all(mr["tdCols"] == ["model", "share", "calls", "steps"] for mr in res["modelRows"])
-    assert [th["col"] for th in res["modTokThs"]] == ["model", "share", "calls", "tokens"]
-    assert res["modTokThs"][3]["label"] == "Tokens"
-    assert all(mr["tdCols"] == ["model", "share", "calls", "tokens"] for mr in res["modelTokRows"])
+    assert all(mr["tdCols"] == ["model", "share", "calls", "errors", "steps"] for mr in res["modelRows"])
+    assert [th["col"] for th in res["modTokThs"]] == ["model", "share", "calls", "errors", "tokens"]
+    assert res["modTokThs"][3]["label"] == "Errors" and res["modTokThs"][4]["label"] == "Tokens"
+    assert all(mr["tdCols"] == ["model", "share", "calls", "errors", "tokens"] for mr in res["modelTokRows"])
     by_mk = {mr["key"]: mr for mr in res["modelRows"]}
-    assert by_mk["hydrogen"]["errPillTxt"] == "3 err" and by_mk["carbon"]["errPillTxt"] == ""
+    assert by_mk["hydrogen"]["errPillTxt"] == "3" and by_mk["carbon"]["errPillTxt"] == ""
+    assert by_mk["hydrogen"]["callsTxt"] == "120" and by_mk["carbon"]["callsTxt"] == "80"
+    assert not by_mk["hydrogen"]["callsHasErrPill"] and not by_mk["carbon"]["callsHasErrPill"]
     for ths in (res["subThs"], res["modThs"], res["modTokThs"]):
         assert all(th["scope"] == "col" for th in ths)
         assert sum(1 for th in ths if th["ariaSort"] in ("ascending", "descending")) == 1

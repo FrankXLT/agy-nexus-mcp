@@ -28,6 +28,13 @@
   };
   const ERR_ACRO = new Set(["mcp", "mcps", "kb", "mb", "gb", "api", "id", "ls", "ui", "rpc", "sse", "ide"]);
   let currentBundle = null;
+  let lastErrArgs = null;
+  let stripRo = null;
+  let stripTarget = null;
+  let stripHost = null;
+  let stripRafId = 0;
+  let lastStripW = 0;
+  let lastStripH = 0;
 
   function humanizeSnakeCase(text) {
     const raw = String(text == null ? "" : text);
@@ -120,48 +127,116 @@
     return Number.isInteger(n) ? fmtN(n) : n.toFixed(1);
   }
 
-  function renderStripBars(rows, maxTotal, w, h, padT, padB) {
-    const bw = rows.length ? w / rows.length : w, barW = Math.min(18, Math.max(2, bw * 0.72)), ph = h - padT - padB;
+  function measureStripCanvas(el) {
+    if (!el) return { w: 640, h: 160, measured: false };
+    const rect = typeof el.getBoundingClientRect === "function" ? el.getBoundingClientRect() : null;
+    const rawW = Number(el.clientWidth || (rect && rect.width) || 0);
+    const rawH = Number(el.clientHeight || (rect && rect.height) || 0);
+    return {
+      w: Math.max(280, Math.round(rawW || 640)),
+      h: Math.max(88, Math.round(rawH || 160)),
+      measured: rawW > 0 || rawH > 0,
+    };
+  }
+
+  function disconnectStripObserver() {
+    if (stripRafId) {
+      const cancelRaf = typeof root.cancelAnimationFrame === "function" ? root.cancelAnimationFrame.bind(root) : clearTimeout;
+      cancelRaf(stripRafId);
+      stripRafId = 0;
+    }
+    if (stripRo) { stripRo.disconnect(); stripRo = null; }
+    stripTarget = null;
+    stripHost = null;
+    lastErrArgs = null;
+    lastStripW = 0;
+    lastStripH = 0;
+  }
+
+  function renderStripBars(rows, maxTotal, w, h, padT, axisY) {
+    const bw = rows.length ? w / rows.length : w;
+    const maxBarW = Math.max(14, Math.min(24, Math.round(w / 64)));
+    const barW = Math.min(maxBarW, Math.max(2, bw * 0.72));
+    const ph = Math.max(1, axisY - padT);
     const rawCats = CATS.map((c, ci) => ({ key: c.key, label: c.label, color: COLORS[ci], type: "bar", stack: "err", data: rows.map((r) => num(r && r[c.key])) }));
     const orderedCats = typeof V9.UiShared?.sortStackedSeriesLargestAtBottom === "function"
       ? V9.UiShared.sortStackedSeriesLargestAtBottom(rawCats)
       : rawCats.slice().sort((a, b) => b.data.reduce((s, v) => s + v, 0) - a.data.reduce((s, v) => s + v, 0));
     return rows.map((r, i) => {
-      let y = h - padB;
+      let y = axisY;
       const x = (i * bw + (bw - barW) / 2).toFixed(1), total = num(r.total) || CATS.reduce((acc, c) => acc + num(r[c.key]), 0);
       const rects = orderedCats.map((c) => {
         const v = num(c.data[i]);
         if (v <= 0) return "";
         const bh = (v / maxTotal) * ph;
         y -= bh;
-        return `<rect class="v9-err-plot-bar" x="${x}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${c.color}" stroke="none" stroke-width="0" vector-effect="non-scaling-stroke"><title>${esc(r.date)} \u00b7 ${total} errors \u00b7 ${esc(c.label)}: ${v}</title></rect>`;
+        return `<rect class="v9-err-plot-bar" x="${x}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${c.color}" stroke="none" stroke-width="0"><title>${esc(r.date)} \u00b7 ${total} errors \u00b7 ${esc(c.label)}: ${v}</title></rect>`;
       }).join("");
       if (rects || total <= 0) return rects;
       const bh = (total / maxTotal) * ph;
-      return `<rect class="v9-err-plot-bar" x="${x}" y="${(h - padB - bh).toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${COLORS[0]}" stroke="none" stroke-width="0" vector-effect="non-scaling-stroke"><title>${esc(r.date)} \u00b7 ${total} errors</title></rect>`;
+      return `<rect class="v9-err-plot-bar" x="${x}" y="${(axisY - bh).toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${COLORS[0]}" stroke="none" stroke-width="0"><title>${esc(r.date)} \u00b7 ${total} errors</title></rect>`;
     }).join("");
   }
 
-  function renderStrip(daily) {
+  function renderStrip(daily, dims) {
     const rows = Array.isArray(daily) ? daily.slice(-60) : [];
     const rowTotal = (r) => num(r && r.total) || CATS.reduce((acc, c) => acc + num(r && r[c.key]), 0);
     if (!rows.length || !rows.some((r) => rowTotal(r) > 0)) return "";
     const maxTotal = Math.max(1, ...rows.map(rowTotal));
     const midVal = (maxTotal % 2 === 1 && maxTotal < 20) ? maxTotal / 2 : Math.round(maxTotal / 2);
-    const w = 1280, h = 112, padT = 4, padB = 2, ph = h - padT - padB;
+    const w = Math.max(280, Math.round(num(dims && dims.w) || 640));
+    const h = Math.max(88, Math.round(num(dims && dims.h) || 160));
+    const padT = Math.max(4, Math.round(h * 0.04));
+    const padB = Math.max(2, Math.round(h * 0.02));
+    const axisY = Math.round(h - padB) - 0.5;
+    const ph = Math.max(1, axisY - padT);
+    const dash = w < 420 ? "2 3" : "3 3";
     const gridLines = [0, 1, 2, 3].map((k) => {
-      const gy = (padT + (ph * k) / 4).toFixed(1);
-      return `<line class="v9-err-plot-grid" x1="0" y1="${gy}" x2="${w}" y2="${gy}" stroke="var(--border-hairline)" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" />`;
+      const gy = (Math.round(padT + (ph * k) / 4) + 0.5).toFixed(1);
+      return `<line class="v9-err-plot-grid" x1="0" y1="${gy}" x2="${w}" y2="${gy}" stroke="var(--border-hairline)" stroke-width="1" stroke-dasharray="${dash}" />`;
     }).join("");
-    const bars = renderStripBars(rows, maxTotal, w, h, padT, padB);
+    const bars = renderStripBars(rows, maxTotal, w, h, padT, axisY);
     const { first, mid, last, isHourly } = formatStripRangeLabels(rows);
     const aria = `${isHourly ? "Hourly" : "Daily"} errors stacked by category, peak ${maxTotal} per ${isHourly ? "bucket" : "day"}`;
     const xItems = [`<span class="v9-err-plot-xlabel is-start">${esc(first)}</span>`, mid ? `<span class="v9-err-plot-xlabel is-mid">${esc(mid)}</span>` : "", last ? `<span class="v9-err-plot-xlabel is-end">${esc(last)}</span>` : ""].join("");
     return `<div class="v9-err-plot-wrap"><div class="v9-err-plot-y" aria-hidden="true">`
       + `<span class="v9-err-plot-ytick is-max">${esc(formatYTick(maxTotal))}</span><span class="v9-err-plot-ytick is-mid">${esc(formatYTick(midVal))}</span><span class="v9-err-plot-ytick is-zero">0</span></div>`
-      + `<div class="v9-err-plot-canvas"><svg class="v9-err-strip" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="${esc(aria)}">`
-      + `${gridLines}<line class="v9-err-plot-axis" x1="0" y1="${h - padB}" x2="${w}" y2="${h - padB}" stroke="var(--border-strong)" stroke-width="1" vector-effect="non-scaling-stroke" />${bars}</svg></div>`
+      + `<div class="v9-err-plot-canvas"><svg class="v9-err-strip" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${esc(aria)}">`
+      + `${gridLines}<line class="v9-err-plot-axis" x1="0" y1="${axisY.toFixed(1)}" x2="${w}" y2="${axisY.toFixed(1)}" stroke="var(--border-strong)" stroke-width="1" />${bars}</svg></div>`
       + `<div class="v9-err-plot-x" aria-hidden="true">${xItems}</div></div>`;
+  }
+
+  function redrawStripIfResized() {
+    if (!lastErrArgs || !stripTarget || !stripHost) { disconnectStripObserver(); return; }
+    if (stripTarget.isConnected === false || stripHost.isConnected === false) { disconnectStripObserver(); return; }
+    if (typeof stripHost.querySelector === "function") {
+      const activeChart = stripHost.querySelector("#v9ErrorChart");
+      if (!activeChart || activeChart !== stripTarget) { disconnectStripObserver(); return; }
+    }
+    const canvasEl = (typeof stripTarget.querySelector === "function" && stripTarget.querySelector(".v9-err-plot-canvas")) || stripTarget;
+    const next = measureStripCanvas(canvasEl);
+    if (!next.measured) return;
+    if (Math.abs(next.w - lastStripW) < 2 && Math.abs(next.h - lastStripH) < 2) return;
+    lastStripW = next.w;
+    lastStripH = next.h;
+    stripTarget.innerHTML = renderStrip(lastErrArgs.daily, next);
+  }
+
+  function attachStripObserver(host, chartEl) {
+    if (!host || !chartEl || !lastErrArgs) { disconnectStripObserver(); return; }
+    stripHost = host;
+    stripTarget = chartEl;
+    redrawStripIfResized();
+    if (typeof root.ResizeObserver !== "function" || !stripTarget) return;
+    const raf = typeof root.requestAnimationFrame === "function" ? root.requestAnimationFrame.bind(root) : (fn) => setTimeout(fn, 16);
+    stripRo = new root.ResizeObserver(() => {
+      if (stripRafId) return;
+      stripRafId = raf(() => {
+        stripRafId = 0;
+        redrawStripIfResized();
+      });
+    });
+    stripRo.observe(stripTarget);
   }
 
   function renderRows(byCat, dropsTotal) {
@@ -211,9 +286,10 @@
   function render(bundle) {
     const host = typeof document !== "undefined" ? document.getElementById("v9ErrorsCard") : null;
     hideErrorInsightEl();
-    if (!host) return;
+    if (!host) { disconnectStripObserver(); return; }
     const es = bundle && bundle.error_summary;
     if (!es) {
+      disconnectStripObserver();
       currentBundle = null;
       host.classList.add("hidden");
       host.innerHTML = "";
@@ -239,20 +315,39 @@
       + ` <span class="v9-card-sub">${fmtN(total)} errors across ${fmtN(calls)} calls \u00b7 ${esc(succ)}% success</span></div>`
       + `<div class="v9-err-head-right">${actionHtml}</div></div>`;
     if (total === 0 && dropsTotal === 0) {
+      disconnectStripObserver();
       host.innerHTML = `${head}${summaryHtml}<div class="v9-err-calm" role="status">0 model or connection errors across ${fmtN(calls)} calls in this window</div>`;
-      bindDrawerTriggers(host);
-      return;
-    }
-    const chartHtml = total > 0 ? `<div id="v9ErrorChart">${renderStrip(es.daily_stacked)}</div>` : "";
-    host.innerHTML = `${head}${summaryHtml}${chartHtml}
+    } else {
+      const prevCanvas = typeof host.querySelector === "function" ? host.querySelector("#v9ErrorChart .v9-err-plot-canvas") : null;
+      const initialDims = prevCanvas ? measureStripCanvas(prevCanvas) : { w: 640, h: 160, measured: false };
+      disconnectStripObserver();
+      const initialStripHtml = total > 0 ? renderStrip(es.daily_stacked, initialDims) : "";
+      const chartHtml = total > 0 ? `<div id="v9ErrorChart">${initialStripHtml}</div>` : "";
+      host.innerHTML = `${head}${summaryHtml}${chartHtml}
       <div id="v9ErrorList" class="va-table-wrap v9-table-scroll" tabindex="0" role="region" aria-label="Errors by category">
         <table class="v9-table booktabs">
           <thead><tr><th scope="col">Category</th><th scope="col" class="num">Count (% of calls)</th><th scope="col" class="v9-col-secondary">Source</th><th scope="col" class="v9-col-secondary">Top affected model</th><th scope="col" class="num">Last seen</th></tr></thead>
           <tbody>${renderRows(es.by_category, dropsTotal)}</tbody>
         </table>
       </div>`;
+      if (initialStripHtml) {
+        lastErrArgs = { daily: es.daily_stacked };
+        lastStripW = initialDims.w;
+        lastStripH = initialDims.h;
+        const chartEl = typeof host.querySelector === "function"
+          ? host.querySelector("#v9ErrorChart")
+          : (typeof document !== "undefined" ? document.getElementById("v9ErrorChart") : null);
+        attachStripObserver(host, chartEl);
+      }
+    }
     bindDrawerTriggers(host);
+    (typeof window !== "undefined" ? window : root).AgyV9?.PlotHelp?.attach?.("errors", host.querySelector?.("#v9ErrorsTitle"));
   }
 
-  V9.ErrorsCard = { render, sourceLabel, lastSeenText, humanizeSnakeCase };
+  function reset() {
+    disconnectStripObserver();
+    currentBundle = null;
+  }
+
+  V9.ErrorsCard = { render, reset, dispose: reset, sourceLabel, lastSeenText, humanizeSnakeCase };
 })();

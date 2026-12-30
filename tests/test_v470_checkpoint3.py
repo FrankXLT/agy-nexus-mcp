@@ -322,7 +322,7 @@ def test_v470_node_vm_caret_ytd_trim_singleline_tables_and_drawer(tmp_path: Path
     assert out["caretSaved"] == "lowest" and out["storeCaret"] == "lowest" and out["hasDemoBins"] is True
     assert out["rightYMax"] == 100 and out["scatterSym"].startswith("path://")
     assert out["scatterAll"] != out["scatterPartner"]
-    assert out["wireSmallMax"] is None and out["wireSmallCap"] is False
+    assert out["wireSmallMax"] == 6 and out["wireSmallCap"] is False
     assert out["wireBigMax"] >= 22 and out["wireBigCap"] is True
     assert out["hasApplyYtdTrim"] is False and out["hasYtdTrimBtn"] is False
     assert out["cadenceDaily"] == "(Daily)" and out["cadenceWeekly"] == "(Weekly)"

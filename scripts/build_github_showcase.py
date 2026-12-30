@@ -99,7 +99,7 @@ def _render_session_markdown_docs(
             "## Execution Checklist\n"
             "- [x] Sync Quiet UI Studio `Analytics` tokens & zero-CDN ECharts adapters\n"
             "- [x] Reconcile `Billing Metrics`, `Per-Project Client Billing` & `Prompt Cache Savings`\n"
-            "- [x] Ship v5.6.1 True Token Efficiency (Uncached Equivalent contours), 390px Show All fit, depersonalized real-data demo & Plot Types Guide\n"
+            "- [x] Ship v5.6.2 True Token Efficiency (Uncached Equivalent contours), 390px Show All fit, depersonalized real-data demo & Plot Types Guide\n"
             "- [x] Validate responsive `Analytics` (`390px / 820px / 1440px`) and `Docs & Captures` views\n"
         ),
         "implementation_plan.md": (
@@ -467,8 +467,8 @@ def build_showcase(out_dir: Path, *, refresh: bool = False) -> dict[str, Any]:
     for asset_name in ("demo_snapshot.js", "gallery_select.js", "sheet_builder.js", "icon.svg", "icon-192.png", "icon-512.png"):
         if (src := web_dir / asset_name).is_file():
             strip_png_metadata(src, out_dir / asset_name) if src.suffix.lower() == ".png" else shutil.copy2(src, out_dir / asset_name)
-    for src_d, pat, dst_d in ((web_dir, "demo_thumb_*.png", demo_out), (REPO_ROOT / "docs" / "assets", "*.png", assets_out)):
-        for png_file in sorted(src_d.glob(pat)): strip_png_metadata(png_file, dst_d / png_file.name)
+    for src_d, pat, dst_d in ((web_dir, "demo_thumb_*.png", demo_out), (REPO_ROOT / "docs" / "assets", "*.png", assets_out), (REPO_ROOT / "docs" / "assets", "*.svg", assets_out)):
+        for asset_file in sorted(src_d.glob(pat)): strip_png_metadata(asset_file, dst_d / asset_file.name) if asset_file.suffix.lower() == ".png" else shutil.copy2(asset_file, dst_d / asset_file.name)
     for fp in sorted([*v9_dir.glob("v9_*.css"), *v9_dir.glob("v9_*.js")]): shutil.copy2(fp, out_dir / "v9" / fp.name)
     shutil.copytree(v9_dir / "vendor", out_dir / "v9" / "vendor", dirs_exist_ok=True)
     if (v9_dir / "dist").is_dir(): shutil.copytree(v9_dir / "dist", out_dir / "v9" / "dist", dirs_exist_ok=True)

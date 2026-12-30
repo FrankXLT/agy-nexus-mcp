@@ -277,8 +277,11 @@ console.log(JSON.stringify({ homeSnap, beforeToggle, afterToggle }));
     for snap in (out["homeSnap"], out["beforeToggle"]["sp"], out["afterToggle"]["foot"]):
         assert snap["dots"] == 3
         assert all(lbl in snap["text"] for lbl in ("Gemini Pool", "Partner Pool", "Metered API"))
-        assert all(bad not in snap["text"] for bad in ("$", "%", "Cap Reached", "reset in"))
+        assert all(bad not in snap["text"] for bad in ("$", "Cap Reached", "reset in"))
         assert "v9-pacer-api-chip" not in snap["html"]
+    for foot_snap in (out["homeSnap"], out["afterToggle"]["foot"]):
+        assert "77%" in foot_snap["text"] and "88%" in foot_snap["text"] and "0% \u00b7 Cap" in foot_snap["text"]
+    assert "%" not in out["beforeToggle"]["sp"]["text"]
     bt, at = out["beforeToggle"], out["afterToggle"]
     assert bt["btnText"] == "5h & 7d Pacers" and bt["cardHidden"] is True and bt["barApiChip"] is False
     assert at["btnText"] == "Hide Pacers" and at["cardHidden"] is False and at["expanded"] == "true" and at["cardApiChip"] is False

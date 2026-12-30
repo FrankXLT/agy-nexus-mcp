@@ -18,6 +18,7 @@ import tempfile
 from typing import Any, Callable, Iterator
 
 from agy_nexus.file_lock import LOCK_EX, LOCK_UN, flock, safe_fchmod_600
+from agy_nexus.role_aliases import resolve_canonical_role
 from agy_nexus.telemetry_scanner import DISPLAY_TZ, to_1h_slot
 
 CANCELED_CATEGORY = "canceled_interrupted"
@@ -333,6 +334,28 @@ def _accumulate_canceled(canc: dict[str, Any], canc_recent: list[dict[str, Any]]
         canc_recent.append({"ts": round(ep, 3), "sub_kind": sk, "source": src, "conv_id": str(ev.get("conv_id") or ""), "step_index": ev.get("step_index"), "model_key": mk, "detail": str(ev.get("detail") or "")[:240]})
 
 
+def _bump_dim_bucket(bucket: dict[str, dict[str, int]], key: str, *, in_5h: bool, in_7d: bool, in_win: bool) -> None:
+    if not key: return
+    rec = bucket.setdefault(key, {"error_count": 0, "last_5h": 0, "last_7d": 0})
+    if in_5h: rec["last_5h"] += 1
+    if in_7d: rec["last_7d"] += 1
+    if in_win: rec["error_count"] += 1
+
+
+def _resolve_event_dims(ev: dict[str, Any], db_convs: dict[str, dict[str, Any]]) -> tuple[str, str, str]:
+    """Resolve canonical (role, project_id, root_session_id) from raw event metadata and db_convs."""
+    cid = str(ev.get("conv_id") or "").strip()
+    root_cid, seen = cid, ({cid} if cid else set())
+    for _ in range(6 if (cid and db_convs) else 0):
+        p_id = str((db_convs.get(root_cid) or {}).get("parent_id") or "")
+        if not p_id or p_id in seen or p_id not in db_convs: break
+        seen.add(p_id); root_cid = p_id
+    meta = (db_convs.get(cid) or {}) if (cid and db_convs) else {}
+    root_meta = (db_convs.get(root_cid) or {}) if (root_cid and db_convs) else {}
+    raw_role = str(ev.get("role") or (meta.get("agent_name") if meta.get("is_subagent") else "") or "").strip()
+    return ((resolve_canonical_role(raw_role) or raw_role) if raw_role else ""), str(ev.get("project_id") or meta.get("project_id") or root_meta.get("project_id") or "").strip(), root_cid
+
+
 def aggregate_error_summary(
     all_evs: list[dict[str, Any]], *, eff_tz: Any, now_ep: float, start_d: date, end_d: date,
     total_calls: int, error_categories: tuple[tuple[str, str], ...], category_keys: tuple[str, ...],
@@ -346,7 +369,7 @@ def aggregate_error_summary(
     win_cnt, cnt_5h, cnt_24h, cnt_7d = ({k: 0 for k in category_keys} for _ in range(4))
     sources_map: dict[str, set[str]] = {k: set() for k in category_keys}
     cat_models: dict[str, dict[str, int]] = {k: {} for k in category_keys}
-    last_seen, daily_map, by_model, win_drop_evs = {}, {}, {}, []
+    last_seen, daily_map, by_model, by_role, by_project, by_session, win_drop_evs = {}, {}, {}, {}, {}, {}, []
     canc, canc_recent = empty_canceled_summary(), []
     for ev in all_evs:
         cat, ep = str(ev.get("category") or ""), float(ev.get("ts") or 0.0)
@@ -362,33 +385,29 @@ def aggregate_error_summary(
             continue
         if cat not in win_cnt:
             continue
-        if ep >= cut_5h:
-            cnt_5h[cat] += 1
-            if mk:
-                by_model.setdefault(mk, {"error_count": 0, "last_5h": 0, "last_7d": 0})["last_5h"] += 1
-        if ep >= cut_24h:
-            cnt_24h[cat] += 1
-        if ep >= cut_7d:
-            cnt_7d[cat] += 1
-            if mk:
-                by_model.setdefault(mk, {"error_count": 0, "last_5h": 0, "last_7d": 0})["last_7d"] += 1
-        if s_iso <= day_s <= e_iso:
-            win_cnt[cat] += 1
-            sources_map[cat].add(src)
-            last_seen[cat] = max(last_seen.get(cat, 0.0), ep)
-            if mk:
-                cat_models[cat][mk] = cat_models[cat].get(mk, 0) + 1
-                by_model.setdefault(mk, {"error_count": 0, "last_5h": 0, "last_7d": 0})["error_count"] += 1
+        in_5h, in_7d, in_win = ep >= cut_5h, ep >= cut_7d, s_iso <= day_s <= e_iso
+        if in_5h: cnt_5h[cat] += 1
+        if ep >= cut_24h: cnt_24h[cat] += 1
+        if in_7d: cnt_7d[cat] += 1
+        if in_win:
+            win_cnt[cat] += 1; sources_map[cat].add(src); last_seen[cat] = max(last_seen.get(cat, 0.0), ep)
+            if mk: cat_models[cat][mk] = cat_models[cat].get(mk, 0) + 1
             slot_key = f"{day_s} {(int(s1[11:13]) // step_h) * step_h:02d}:00" if span_days <= 2 else day_s
             daily_map.setdefault(slot_key, {k: 0 for k in category_keys})[cat] += 1
-            if cat == "timeout_stream_drop":
-                win_drop_evs.append(ev)
+            if cat == "timeout_stream_drop": win_drop_evs.append(ev)
+        if in_5h or in_7d or in_win:
+            _bump_dim_bucket(by_model, mk, in_5h=in_5h, in_7d=in_7d, in_win=in_win)
+            rk, pk, sk = _resolve_event_dims(ev, db_convs)
+            _bump_dim_bucket(by_role, rk, in_5h=in_5h, in_7d=in_7d, in_win=in_win)
+            _bump_dim_bucket(by_project, pk, in_5h=in_5h, in_7d=in_7d, in_win=in_win)
+            _bump_dim_bucket(by_session, sk, in_5h=in_5h, in_7d=in_7d, in_win=in_win)
     canc_recent.sort(key=lambda r: float(r.get("ts") or 0.0), reverse=True)
     canc["recent"] = canc_recent[:20]
     return _format_error_summary_payload(
         win_cnt, cnt_5h, cnt_24h, cnt_7d, sources_map, cat_models, last_seen, daily_map, by_model,
         canc, win_drop_evs, error_categories=error_categories, category_keys=category_keys,
         db_convs=db_convs, specs=specs, start_d=start_d, end_d=end_d, total_calls=total_calls,
+        by_role=by_role, by_project=by_project, by_session=by_session,
     )
 
 
@@ -398,6 +417,8 @@ def _format_error_summary_payload(
     daily_map: dict[str, dict[str, int]], by_model: dict[str, dict[str, int]], canc: dict[str, Any],
     win_drop_evs: list[dict[str, Any]], *, error_categories: tuple[tuple[str, str], ...], category_keys: tuple[str, ...],
     db_convs: dict[str, dict[str, Any]], specs: dict[str, dict[str, Any]], start_d: date, end_d: date, total_calls: int,
+    by_role: dict[str, dict[str, int]] | None = None, by_project: dict[str, dict[str, int]] | None = None,
+    by_session: dict[str, dict[str, int]] | None = None,
 ) -> dict[str, Any]:
     total_errors, err_24h, err_7d = sum(win_cnt.values()), sum(cnt_24h.values()), sum(cnt_7d.values())
     success_rate = 100.0 if (total_calls == 0 and total_errors == 0) else round(max(0.0, (1.0 - (total_errors / max(1, int(total_calls) + total_errors))) * 100.0), 2)
@@ -411,26 +432,19 @@ def _format_error_summary_payload(
     span_days = max(1, (end_d - start_d).days + 1)
     if span_days <= 2:
         step_h = 1 if span_days == 1 else 2
-        slot_keys = [
-            f"{(start_d + timedelta(days=d)).strftime('%Y-%m-%d')} {h:02d}:00"
-            for d in range(span_days)
-            for h in range(0, 24, step_h)
-        ]
+        slot_keys = [f"{(start_d + timedelta(days=d)).strftime('%Y-%m-%d')} {h:02d}:00" for d in range(span_days) for h in range(0, 24, step_h)]
         granularity = "hourly"
     else:
         slot_keys = [(start_d + timedelta(days=i)).strftime("%Y-%m-%d") for i in range(min(366, span_days))]
         granularity = "daily"
-    daily_stacked = [
-        {"date": sk, "total": sum((daily_map.get(sk) or {}).values()), **(daily_map.get(sk) or {k: 0 for k in category_keys})}
-        for sk in slot_keys
-    ]
+    daily_stacked = [{"date": sk, "total": sum((daily_map.get(sk) or {}).values()), **(daily_map.get(sk) or {k: 0 for k in category_keys})} for sk in slot_keys]
     return {
         "granularity": granularity, "total_errors": total_errors, "total_calls": int(total_calls), "success_rate_pct": success_rate,
         "errors_24h": err_24h, "errors_7d": err_7d, "total_7d": err_7d,
         "last_5h": {"total_errors": sum(cnt_5h.values()), "by_category": cnt_5h},
-        "last_24h": {"total_errors": err_24h, "by_category": cnt_24h},
-        "last_7d": {"total_errors": err_7d, "by_category": cnt_7d},
+        "last_24h": {"total_errors": err_24h, "by_category": cnt_24h}, "last_7d": {"total_errors": err_7d, "by_category": cnt_7d},
         "daily_stacked": daily_stacked, "by_category": by_category, "by_model": by_model,
+        "by_role": by_role or {}, "by_project": by_project or {}, "by_session": by_session or {},
         "canceled_interrupted": canc, "stream_drops": summarize_stream_drops(win_drop_evs, db_convs=db_convs, specs_map=specs, recent_limit=25),
     }
 
@@ -443,6 +457,43 @@ def empty_error_summary_payload(tot_calls: int, error_categories: tuple[tuple[st
         "last_24h": {"total_errors": 0, "by_category": {k: 0 for k in category_keys}},
         "last_7d": {"total_errors": 0, "by_category": {k: 0 for k in category_keys}},
         "daily_stacked": [], "by_category": [{"key": k, "label": lbl, "count": 0, "pct_of_calls": 0.0, "sources": [], "top_models": [], "last_seen_ts": None, "last_5h": 0, "last_7d": 0} for k, lbl in error_categories],
-        "by_model": {}, "canceled_interrupted": empty_canceled_summary(), "stream_drops": empty_stream_drops_summary(),
+        "by_model": {}, "by_role": {}, "by_project": {}, "by_session": {},
+        "canceled_interrupted": empty_canceled_summary(), "stream_drops": empty_stream_drops_summary(),
     }
 
+
+def _set_err_rate(row: dict[str, Any], ec: int, denom: int) -> int:
+    row["error_count"], row["error_rate_pct"] = ec, (round((ec / denom) * 100.0, 2) if denom > 0 else 0.0)
+    return ec
+
+
+def enrich_bundle_error_counts(bundle: dict[str, Any], err_sum: dict[str, Any]) -> None:
+    """Attach error_count and error_rate_pct onto model, role, project, and session rows."""
+    by_mod, by_role, by_proj, by_sess = err_sum.get("by_model") or {}, err_sum.get("by_role"), err_sum.get("by_project"), err_sum.get("by_session")
+    has_role, has_proj, has_sess = isinstance(by_role, dict), isinstance(by_proj, dict), isinstance(by_sess, dict)
+    seen_roles: set[str] = set(); _fb = lambda r: int(r.get("errors") or r.get("failed_tool_steps") or 0)
+    for row in bundle.get("model_usage_vs_target") or ():
+        if isinstance(row, dict): _set_err_rate(row, int((by_mod.get(str(row.get("model_key") or "")) or {}).get("error_count") or 0), int(row.get("actual_calls") or 0))
+    for row in (r for r in (bundle.get("subagent_list") or ()) if isinstance(r, dict)):
+        rk = str(row.get("role") or ""); canon_rk = (resolve_canonical_role(rk) or rk) if has_role else rk
+        rec = (by_role.get(canon_rk) if isinstance(by_role.get(canon_rk), dict) else by_role.get(rk)) if has_role else None
+        if isinstance(rec, dict): ec = 0 if canon_rk in seen_roles else int(rec.get("error_count") or 0); seen_roles.add(canon_rk)
+        else: ec = _fb(row)
+        _set_err_rate(row, ec, int(row.get("steps") or row.get("total_steps") or 0))
+    att_s = lambda s: _set_err_rate(s, int(rec.get("error_count") or 0) if isinstance((rec := by_sess.get(str(s.get("conversation_id") or "")) if has_sess else None), dict) else _fb(s), int(s.get("window_steps") or 0))
+    def att_p(p: dict[str, Any], s_sum: int) -> int:
+        pid, is_r = str(p.get("project_id") or ""), bool(p.get("is_rollup")) or p.get("project_id") == "__other_projects__"
+        rec = by_proj.get(pid) if (has_proj and not is_r) else None
+        ec = max(int(rec.get("error_count") or 0), s_sum) if isinstance(rec, dict) else ((s_sum if (has_proj or has_sess) else (s_sum or _fb(p))) if is_r else (s_sum if (has_sess and s_sum > 0) else _fb(p)))
+        return _set_err_rate(p, ec, int(p.get("window_steps") or p.get("total_steps") or 0))
+    for s in bundle.get("sessions") or ():
+        if isinstance(s, dict): att_s(s)
+    if isinstance((p_hier := bundle.get("project_hierarchy")), dict):
+        for pg in (r for r in (*(p_hier.get("top_projects") or ()), *([p_hier["other_projects"]] if isinstance(p_hier.get("other_projects"), dict) else ()), *(p_hier.get("idle_projects") or ())) if isinstance(r, dict)):
+            by_pid, s_sum = {}, 0
+            for s in pg.get("sessions") or ():
+                if isinstance(s, dict):
+                    s_ec = att_s(s); s_sum += s_ec
+                    if spid := str(s.get("project_id") or ""): by_pid[spid] = by_pid.get(spid, 0) + s_ec
+            op_sum = sum(att_p(op, by_pid.get(str(op.get("project_id") or ""), 0)) for op in (pg.get("projects") or ()) if isinstance(op, dict))
+            att_p(pg, max(s_sum, op_sum))

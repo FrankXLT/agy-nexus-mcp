@@ -278,8 +278,9 @@ const HM = ctx.window.AgyV9.Heatmap;
 const AN = ctx.window.AgyV9.Analytics;
 
 const g1440 = HM.resolveGridGeometry(53, { clientWidth: 1360 });
-assert.strictEqual(g1440.cellPx, 21);
-assert.strictEqual(g1440.gapPx, 3);
+assert.strictEqual(g1440.cellPx, 18);
+assert.strictEqual(g1440.gapPx, 4);
+assert.strictEqual(g1440.gridH, 150);
 const g1440Pinned = HM.resolveGridGeometry(53, { clientWidth: 1100 });
 assert.strictEqual(g1440Pinned.cellPx, 16);
 assert.strictEqual(g1440Pinned.gapPx, 3);
@@ -311,12 +312,19 @@ const dPath = HM.buildMonthDividerPath(cols, g1440.cellPx, g1440.gapPx);
 assert.ok(dPath.includes("M") && dPath.includes("L"));
 const segCoords = Array.from(dPath.matchAll(/[ML]([0-9.]+) ([0-9.]+)/g)).map((m) => [Number(m[1]), Number(m[2])]);
 assert.ok(segCoords.length >= 20, "Expected stepped month divider coordinates");
+const halfGap = g1440.gapPx / 2;
+const expectHalf = Math.abs((halfGap % 1) - 0.5) < 1e-6;
 for (const [x, y] of segCoords) {
   const xHalf = Math.abs((x % 1) - 0.5) < 1e-6;
   const yHalf = Math.abs((y % 1) - 0.5) < 1e-6;
   assert.ok(xHalf || Number.isInteger(x), `Unexpected x coordinate ${x}`);
   assert.ok(yHalf || Number.isInteger(y), `Unexpected y coordinate ${y}`);
-  if (x > 0 && x < g1440.gridW) assert.ok(xHalf, `Inner divider x=${x} must snap to .5 gutter center`);
+  if (x > 0 && x < g1440.gridW) {
+    assert.ok(
+      expectHalf ? xHalf : (Number.isInteger(x) && (x + halfGap) % g1440.pitch === 0),
+      `Inner divider x=${x} must snap to gutter center`,
+    );
+  }
 }
 HM.renderHeatmap({ period: { key: "current_month", start_date: "2026-11-01", end_date: "2026-11-25" }, heatmap_series: series });
 assert.ok(!heatHost.innerHTML.includes("has-month-left"));
@@ -383,7 +391,7 @@ assert.ok(liveQuotaCard.innerHTML.includes("5-Hour Pacer") && liveQuotaCard.inne
 assert.ok(liveQuotaCard.innerHTML.includes("v9-pacer-legend") && liveQuotaCard.innerHTML.includes("Actual") && liveQuotaCard.innerHTML.includes("Active Avg") && liveQuotaCard.innerHTML.includes("Expected"));
 assert.ok(!liveQuotaCard.innerHTML.includes("v9-pacer-exp-chip") && !liveQuotaCard.innerHTML.includes("v9-pacer-bars") && !liveQuotaCard.innerHTML.includes("v9-pacer-track") && !liveQuotaCard.innerHTML.includes("v9PacerStatus"));
 assert.strictEqual((liveQuotaCard.innerHTML.match(/class="v9-pacer-svg"/g) || []).length, 2);
-assert.ok(!liveQuotaCard.innerHTML.includes("Standby"));
+assert.ok(liveQuotaCard.innerHTML.includes("Gemini Pool") && liveQuotaCard.innerHTML.includes("53%") && liveQuotaCard.innerHTML.includes("Partner Pool") && liveQuotaCard.innerHTML.includes("100%"));
 const pacer5Cool = ctx.window.AgyV9.PacerMath.computeWindowProjection("5h", null, bundleCoolAndWarm, "steps");
 assert.strictEqual(pacer5Cool.pools.google.curRem, 85);
 assert.ok(pacer5Cool.pools.partner.curRem === 100 && pacer5Cool.pools.partner.isStandby === true);
@@ -399,7 +407,7 @@ LQ.render(bStandby);
 assert.ok(!kpiGrid.innerHTML.includes("Pool Split") && kpiGrid.innerHTML.includes('data-tile="use_in_ide"'), "Standby render must preserve Use in IDE tile without Pool Split");
 assert.strictEqual((liveQuotaCard.innerHTML.match(/class="v9-pacer-svg"/g) || []).length, 2);
 assert.strictEqual(ctx.window.AgyV9.PacerMath.computeWindowProjection("7d", null, bStandby, "steps").pools.partner.curRem, 100);
-assert.ok(!liveQuotaCard.innerHTML.includes("Standby"), "Standby label must be removed in Checkpoint 3");
+assert.ok(liveQuotaCard.innerHTML.includes("Partner Pool") && liveQuotaCard.innerHTML.includes("100% \u00b7 Standby"), "Standby render must display 100% · Standby footer pill");
 assertNoLegacyPacing(kpiGrid.innerHTML + liveQuotaCard.innerHTML);
 
 ctx.window.AgyV9.state.metric = "cost";
@@ -464,7 +472,7 @@ const bundleOfflineNoSamples = {
   model_usage_vs_target: [],
 };
 LQ.render(bundleOfflineNoSamples);
-assert.ok(liveQuotaCard.innerHTML.includes("Live Quota &amp; Burndown") && liveQuotaCard.innerHTML.includes("No active cycle samples") && QC.computeOverallQuotaStatus(bundleOfflineNoSamples).pillAria === "IDE OFFLINE");
+assert.ok(liveQuotaCard.innerHTML.includes("Live Quota &amp; Burndown") && liveQuotaCard.innerHTML.includes("IDE offline") && !liveQuotaCard.innerHTML.includes("No active cycle samples") && QC.computeOverallQuotaStatus(bundleOfflineNoSamples).pillAria === "IDE OFFLINE");
 console.log("V409_WAVE5_UI_OK");
 """
 

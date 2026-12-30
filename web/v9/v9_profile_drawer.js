@@ -13,7 +13,7 @@
   const LEGACY_ALIASES = { appearance: "settings", security: "settings", budget: "settings", quota: "settings", notifications: "settings", timeouts: "settings", pricing: "settings", alerts: "settings", updates: "about", health: "about", release: "about", changelog: "about", support: "issue", glossary: "issue", leases: "profile" };
   const ESC_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
   const boundEvts = new WeakMap();
-  let activeSection = "profile", triggerRef = null, wantRestoreFocus = true, pointerDownInside = false;
+  let activeSection = "profile", triggerRef = null, wantRestoreFocus = true, pointerDownInside = false, pendingGuideRaf = 0;
 
   const getEl = (id) => (typeof document !== "undefined" && typeof document.getElementById === "function" ? document.getElementById(id) : null);
   const qsa = (node, sel) => (node && typeof node.querySelectorAll === "function" ? Array.from(node.querySelectorAll(sel)) : []);
@@ -84,6 +84,29 @@
     else if (right > host.scrollLeft + host.clientWidth) host.scrollLeft = Math.max(0, right - host.clientWidth);
   }
 
+  const getPlotGuide = () => (typeof window !== "undefined" ? window.AgyV9?.PlotGuide : null) || root.AgyV9?.PlotGuide || V9.PlotGuide;
+  const anchorMatchesGuide = (anchor) => { const pg = getPlotGuide(); return Boolean(anchor && getEl("v9PlotGuideHost") && pg && (typeof pg.hasCard === "function" ? pg.hasCard(anchor) : typeof pg.scrollToCard === "function")); };
+  function cancelPendingGuideRaf() {
+    if (!pendingGuideRaf) return;
+    const cancelRaf = typeof root.cancelAnimationFrame === "function" ? root.cancelAnimationFrame.bind(root) : (typeof cancelAnimationFrame === "function" ? cancelAnimationFrame : null);
+    if (cancelRaf) cancelRaf(pendingGuideRaf); pendingGuideRaf = 0;
+  }
+  function scrollToGuideAnchor(anchor, dlg) {
+    cancelPendingGuideRaf();
+    const pg = getPlotGuide();
+    if (!anchor || !getEl("v9PlotGuideHost") || typeof pg?.scrollToCard !== "function") return false;
+    const run = () => {
+      pendingGuideRaf = 0;
+      if (!isOpen() || activeSection !== "support") return false;
+      let ok = false; try { ok = Boolean(pg.scrollToCard(anchor)); } catch (_err) {}
+      if (!ok && dlg) focusFirstInDrawer(dlg);
+      return ok;
+    };
+    const raf = typeof root.requestAnimationFrame === "function" ? root.requestAnimationFrame.bind(root) : (typeof requestAnimationFrame === "function" ? requestAnimationFrame : null);
+    if (raf) { if (!anchorMatchesGuide(anchor)) return false; pendingGuideRaf = raf(run); return true; }
+    return run();
+  }
+
   function runSectionHooks(next, opts) {
     const safe = (fn) => { try { fn?.(); } catch (_err) {} };
     if (next === "profile") { syncProfileHeader(); safe(() => V9.Passkeys?.syncSettingsSection?.()); }
@@ -93,16 +116,17 @@
     else if (next === "notifications") safe(() => { V9.Notifications?.syncSettingsSection?.(); V9.OverlayHelpers?.renderAutoDismissCard?.(getEl("v9NotificationsAutoDismissMount")); });
     else if (next === "updates" || next === "about") { safe(() => { V9.AboutModal?.render?.(); if (next === "updates") { V9.Settings?.bindEvents?.(); V9.Settings?.syncUI?.(); } }); if (V9.state?.bundle) renderHealthDrawer(V9.state.bundle); }
     else if (next === "newsfeed") renderNewsfeedCard();
-    else if (next === "support" || next === "issue") { renderIssueCard(); if (next === "support") safe(() => V9.AboutModal?.render?.()); }
+    else if (next === "support" || next === "issue") { renderIssueCard(); if (next === "support") safe(() => { V9.AboutModal?.render?.(); getPlotGuide()?.render?.(); }); }
     else if (next === "settings") { safe(() => { V9.Settings?.bindEvents?.(); V9.Settings?.syncUI?.(); }); if (opts?.tab && typeof V9.Settings?.setActiveTab === "function") safe(() => V9.Settings.setActiveTab(opts.tab)); }
   }
 
   function switchSection(sectionName, opts) {
-    const dlg = getDrawer();
-    const prevSection = activeSection, next = resolveSection(opts?.tab ? opts.tab : sectionName, dlg);
+    cancelPendingGuideRaf();
+    const dlg = getDrawer(), prevSection = activeSection, next = resolveSection(opts?.tab ? opts.tab : sectionName, dlg);
     activeSection = next;
+    if (prevSection === "support" && next !== "support") { try { getPlotGuide()?.clearHighlights?.(); } catch (_err) {} }
     if (dlg) {
-      if (prevSection && prevSection !== next) { const body = dlg.querySelector?.(".v9-drawer-body"); if (body) body.scrollTop = 0; }
+      if (prevSection && prevSection !== next && !opts?.anchor) { const body = dlg.querySelector?.(".v9-drawer-body"); if (body) body.scrollTop = 0; }
       qsa(dlg, "[data-drawer-tab]").forEach((btn) => {
         const isSel = String(btn.getAttribute?.("data-drawer-tab") || "").trim().toLowerCase() === next;
         btn.setAttribute?.("aria-selected", isSel ? "true" : "false");
@@ -122,6 +146,7 @@
     const picker = getEl("v9OverlaySectionPicker");
     if (picker) { if (typeof V9.OverlayHelpers?.syncPicker === "function") V9.OverlayHelpers.syncPicker(picker, next); else picker.value = next; }
     runSectionHooks(next, opts);
+    if (next === "support" && opts?.anchor && !opts._deferScroll) scrollToGuideAnchor(opts.anchor, dlg);
     return next;
   }
 
@@ -141,20 +166,22 @@
     triggerRef = optObj.triggerEl || getTrigger() || triggerRef || null;
     const rawLower = String(sectionName || "").trim().toLowerCase();
     const subTab = optObj.tab || (SETTINGS_SUBTABS.has(rawLower) ? rawLower : "");
-    switchSection(sectionName || activeSection || "profile", subTab ? { tab: subTab } : undefined);
+    const switchOpts = subTab ? { ...optObj, tab: subTab } : (Object.keys(optObj).length ? optObj : undefined);
+    switchSection(sectionName || activeSection || "profile", switchOpts ? { ...switchOpts, _deferScroll: true } : undefined);
     if (dlg.style) dlg.style.zIndex = "9500";
     if (!isOpen()) {
       if (typeof dlg.showModal === "function") { try { dlg.showModal(); } catch (_err) {} }
       if (!isOpen()) { dlg.open = true; dlg.setAttribute?.("open", ""); }
     }
     syncTriggerExpanded(true);
-    focusFirstInDrawer(dlg);
+    const anchored = activeSection === "support" && optObj.anchor ? scrollToGuideAnchor(optObj.anchor, dlg) : false;
+    if (!anchored) focusFirstInDrawer(dlg);
     try { const p = V9.GitHubAuth?.refreshStatus?.(); if (p && typeof p.catch === "function") p.catch(() => {}); } catch (_err) {}
     return true;
   }
 
   function close(restoreFocus) {
-    pointerDownInside = false;
+    pointerDownInside = false; cancelPendingGuideRaf(); try { getPlotGuide()?.clearHighlights?.(); } catch (_err) {}
     const dlg = getDrawer();
     const shouldRestore = restoreFocus !== false;
     wantRestoreFocus = shouldRestore;
@@ -225,7 +252,7 @@
     const mh = ch.modular_hygiene || data.modular_hygiene || data || {};
     const ph = ch.polyglot_health || data.polyglot_health || {};
     const rt = data.routing_telemetry || data.routing || {}, bk = data.backup_321 || data.backup || {};
-    const verText = asciiClean(ch.version?.status_label || ch.version?.installed || data.version || V9.state?.releaseInfo?.installed_version || "5.6.1", "5.6.1");
+    const verText = asciiClean(ch.version?.status_label || ch.version?.installed || data.version || V9.state?.releaseInfo?.installed_version || "5.6.2", "5.6.2");
     const sumText = `${Number(mh.compliant_500 ?? 0)}/${Number(mh.total_modules ?? 0)} <=500L | ${Number(mh.violations_over_650 ?? 0)} >650L | Slots ${Number(rt.active_slots ?? 0)} | Backup ${asciiClean(bk.short_sha || bk.status_label || "--", "--")}`;
     sumEls.forEach((el) => { el.textContent = sumText; });
     if (bodyEl) bodyEl.innerHTML = buildHealthMetricsHtml(mh, ph, rt, bk, verText) + buildWatchlistHtml(mh.watchlist_and_exceptions);
@@ -274,8 +301,8 @@
     const fromAbout = typeof V9.AboutModal?.resolveReleaseInfo === "function" ? V9.AboutModal.resolveReleaseInfo() : null;
     const rel = st.releaseInfo || st.bundle?.version_info || fromAbout || {};
     const ch = st.bundle?.code_health || {};
-    const verRaw = st.releaseInfo?.installed_version || st.bundle?.version_info?.installed_version || ch.version?.installed || st.bundle?.version || (fromAbout?.installed_version !== "5.0.0" ? fromAbout?.installed_version : "") || st.version || "5.6.1";
-    const ver = asciiClean(String(verRaw).replace(/^v/i, ""), "5.6.1");
+    const verRaw = st.releaseInfo?.installed_version || st.bundle?.version_info?.installed_version || ch.version?.installed || st.bundle?.version || (fromAbout?.installed_version !== "5.0.0" ? fromAbout?.installed_version : "") || st.version || "5.6.2";
+    const ver = asciiClean(String(verRaw).replace(/^v/i, ""), "5.6.2");
     const src = String(rel.source || rel.notes_source || (st.demoMode ? "demo" : "local_changelog")).toLowerCase();
     const srcLabel = src.includes("github") ? "GitHub Release" : (src.includes("demo") ? "Demo Snapshot" : "Local CHANGELOG");
     const rawNotes = String(rel.release_notes || rel.notes || fromAbout?.notes || "").trim();
@@ -301,21 +328,11 @@
     const itemsHtml = split.prose.map((line) => `<li>${fmtMd(line)}</li>`).join("");
     const techHtml = split.technical.length && typeof V9.OverlayHelpers?.buildTechDetailsHtml === "function" ? V9.OverlayHelpers.buildTechDetailsHtml(split.technical) : "";
     const badgeState = rel.updateReady ? "warn" : "nominal", badgeText = rel.updateReady ? "Update Ready" : "Current";
-    const html = '<div class="v9-drawer-feed-list">'
-      + '<article class="v9-drawer-feed-card">'
+    const html = '<div class="v9-drawer-feed-list"><article class="v9-drawer-feed-card">'
       + `<div class="v9-drawer-card-head"><h3>Release Highlights <span class="v9-mono-num">v${esc(rel.ver)}</span></h3><span class="va-pill" data-variant="status" data-state="${badgeState}">${esc(badgeText)}</span></div>`
-      + `<p class="v9-drawer-card-meta">Source: ${esc(rel.srcLabel)}</p>`
-      + (itemsHtml ? `<ul class="v9-drawer-card-list">${itemsHtml}</ul>` : "")
-      + techHtml
-      + '</article>'
-      + '<article class="v9-drawer-feed-card">'
-      + '<div class="v9-drawer-card-head"><h3>Price Book Catalog</h3><span class="va-pill" data-variant="status" data-state="nominal">Active</span></div>'
-      + `<p class="v9-drawer-card-meta">${esc(catStatus)} &middot; ${fmtMd(catLine)}</p>`
-      + '</article>'
-      + '<article class="v9-drawer-feed-card is-muted">'
-      + '<div class="v9-drawer-card-head"><h3>Community Pulse</h3><span class="va-pill" data-variant="status" data-state="muted">Standby</span></div>'
-      + '<p class="v9-drawer-card-meta">Local release highlights and catalog sync active. Live Community Pulse syncs when connected.</p>'
-      + '</article></div>';
+      + `<p class="v9-drawer-card-meta">Source: ${esc(rel.srcLabel)}</p>${itemsHtml ? `<ul class="v9-drawer-card-list">${itemsHtml}</ul>` : ""}${techHtml}</article>`
+      + `<article class="v9-drawer-feed-card"><div class="v9-drawer-card-head"><h3>Price Book Catalog</h3><span class="va-pill" data-variant="status" data-state="nominal">Active</span></div><p class="v9-drawer-card-meta">${esc(catStatus)} &middot; ${fmtMd(catLine)}</p></article>`
+      + '<article class="v9-drawer-feed-card is-muted"><div class="v9-drawer-card-head"><h3>Community Pulse</h3><span class="va-pill" data-variant="status" data-state="muted">Standby</span></div><p class="v9-drawer-card-meta">Local release highlights and catalog sync active. Live Community Pulse syncs when connected.</p></article></div>';
     return setNewsfeedSlot(html);
   }
 
@@ -358,22 +375,11 @@
     const titleParam = encodeURIComponent(`[${diag.fields[0][1]}] Issue Report`);
     const bodyParam = encodeURIComponent(`### Environment Diagnostics\n\`\`\`\n${diag.text}\n\`\`\`\n\n### Steps to Reproduce\n`);
     const issueUrl = safeHttpsUrl(`https://github.com/FrankXLT/agy-nexus-mcp/issues/new?title=${titleParam}&body=${bodyParam}`);
-    const html = '<div class="v9-drawer-feed-list">'
-      + '<article class="v9-drawer-feed-card">'
-      + '<div class="v9-drawer-card-head"><h3>Report New &middot; Issue Diagnostics</h3><span class="va-pill" data-variant="status" data-state="nominal">Ready</span></div>'
-      + `<dl class="v9-drawer-diag-grid">${rowsHtml}</dl>`
-      + '<div class="v9-drawer-actions">'
-      + '<button type="button" id="v9DrawerCopyDiagBtn" class="v9-nav-btn">Copy Diagnostics</button>'
-      + `<a class="v9-nav-btn v9-btn-primary" href="${esc(issueUrl)}" target="_blank" rel="noopener noreferrer">Open GitHub Issue</a>`
-      + '</div></article>'
-      + '<article class="v9-drawer-feed-card is-muted">'
-      + `<div class="v9-drawer-card-head"><h3>Known on This Version</h3><span class="va-pill" data-variant="status" data-state="muted">v${esc(ver)}</span></div>`
-      + `<p class="v9-drawer-card-meta">Connect issue tracker to check known issues on v${esc(ver)}.</p>`
-      + '</article>'
-      + '<article class="v9-drawer-feed-card is-muted">'
-      + '<div class="v9-drawer-card-head"><h3>My Issues</h3><span class="va-pill" data-variant="status" data-state="muted">Standby</span></div>'
-      + '<p class="v9-drawer-card-meta">Sign in with GitHub to inspect your reported issues.</p>'
-      + '</article></div>';
+    const html = '<div class="v9-drawer-feed-list"><article class="v9-drawer-feed-card">'
+      + `<div class="v9-drawer-card-head"><h3>Report New &middot; Issue Diagnostics</h3><span class="va-pill" data-variant="status" data-state="nominal">Ready</span></div><dl class="v9-drawer-diag-grid">${rowsHtml}</dl>`
+      + `<div class="v9-drawer-actions"><button type="button" id="v9DrawerCopyDiagBtn" class="v9-nav-btn">Copy Diagnostics</button><a class="v9-nav-btn v9-btn-primary" href="${esc(issueUrl)}" target="_blank" rel="noopener noreferrer">Open GitHub Issue</a></div></article>`
+      + `<article class="v9-drawer-feed-card is-muted"><div class="v9-drawer-card-head"><h3>Known on This Version</h3><span class="va-pill" data-variant="status" data-state="muted">v${esc(ver)}</span></div><p class="v9-drawer-card-meta">Connect issue tracker to check known issues on v${esc(ver)}.</p></article>`
+      + '<article class="v9-drawer-feed-card is-muted"><div class="v9-drawer-card-head"><h3>My Issues</h3><span class="va-pill" data-variant="status" data-state="muted">Standby</span></div><p class="v9-drawer-card-meta">Sign in with GitHub to inspect your reported issues.</p></article></div>';
     const ok = setIssueSlot(html);
     const btn = getEl("v9DrawerCopyDiagBtn") || getEl("v9DrawerIssueSlot")?.querySelector?.("#v9DrawerCopyDiagBtn");
     bindOnce(btn, "click", () => copyDiagnosticsText(buildIssueDiagnostics().text, btn));
@@ -478,8 +484,7 @@
     if (typeof document !== "undefined") bindOnce(document, "keydown", (ev) => { if (ev?.key === "Escape" && isOpen() && !hasHigherOpenDialog(dlg)) { ev.preventDefault?.(); close(true); } });
     try { V9.GitHubAuth?.init?.(); } catch (_err) {}
     try { V9.IssueTracker?.init?.(); } catch (_err) {}
-    renderNewsfeedCard();
-    renderIssueCard();
+    renderNewsfeedCard(); renderIssueCard();
     if (!opts?.skipSwitch) {
       const preSelected = tabs.find((t) => t.getAttribute?.("aria-selected") === "true")?.getAttribute?.("data-drawer-tab");
       switchSection(preSelected || activeSection || "profile");
@@ -489,8 +494,5 @@
 
   V9.ProfileDrawer = { init, open: openSection, openSection, close, isOpen, switchSection, renderHealthDrawer, setNewsfeedSlot, setIssueSlot, renderNewsfeedCard, renderIssueCard };
 
-  if (typeof document !== "undefined") {
-    if (document.readyState && document.readyState !== "loading") init();
-    else if (typeof document.addEventListener === "function") document.addEventListener("DOMContentLoaded", () => init(), { once: true });
-  }
+  if (typeof document !== "undefined") { if (document.readyState && document.readyState !== "loading") init(); else if (typeof document.addEventListener === "function") document.addEventListener("DOMContentLoaded", () => init(), { once: true }); }
 })();

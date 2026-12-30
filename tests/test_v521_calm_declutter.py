@@ -55,7 +55,13 @@ def test_v521_calm_declutter_backend_contracts(tmp_path: Path) -> None:
         {"dates": d95_dates, "step_hours": 24, "resolution": "daily", "keys": ["hydrogen"], "cost_layers": {"hydrogen": [1.0] * 95}},
         [], start_d=d95_dates[0], end_d=d95_dates[-1], now_ep=now_ep, direct_api_entries=[],
     )
-    assert b95["resolution"] == "weekly" and b95["step_hours"] == 168 and len(b95["dates"]) < 95
+    assert b95["resolution"] == "daily" and b95["step_hours"] == 24 and len(b95["dates"]) == 95
+    d450_dates = [(date(2025, 9, 1) + timedelta(days=i)).isoformat() for i in range(450)]
+    b450 = pool_cost_series.build_daily_cost_by_pool(
+        {"dates": d450_dates, "step_hours": 24, "resolution": "daily", "keys": ["hydrogen"], "cost_layers": {"hydrogen": [1.0] * 450}},
+        [], start_d=d450_dates[0], end_d=d450_dates[-1], now_ep=now_ep, direct_api_entries=[],
+    )
+    assert b450["resolution"] == "weekly" and b450["step_hours"] == 168 and len(b450["dates"]) < 450
 
     # 3. Dominant Pool & Gemini Sessions (Python project_stats)
     ps_series = project_stats.build_project_sessions_series(
@@ -90,6 +96,10 @@ const d95 = Array.from({ length: 95 }, (_, i) => {
   const dt = new Date(Date.UTC(2026, 8, 1 + i));
   return dt.toISOString().slice(0, 10);
 });
+const d450 = Array.from({ length: 450 }, (_, i) => {
+  const dt = new Date(Date.UTC(2025, 8, 1 + i));
+  return dt.toISOString().slice(0, 10);
+});
 const mkModelBundle = (dates, stepHours, resolution) => ({
   model_series: {
     dates,
@@ -116,9 +126,13 @@ const tblRows48 = countModelRows();
 const opt95 = V9.BillingPoolChart.renderDailyPoolCostChart(mkModelBundle(d95, 24, "daily"));
 const sub95 = elems.v9DailyPoolSub.textContent;
 const tblRows95 = countModelRows();
+const opt450 = V9.BillingPoolChart.renderDailyPoolCostChart(mkModelBundle(d450, 24, "daily"));
+const sub450 = elems.v9DailyPoolSub.textContent;
+const tblRows450 = countModelRows();
 const dq168 = V9.DemoQuota.buildDailyCostByPool({ model_series: { dates: h168, step_hours: 1, keys: ["hydrogen"], cost_layers: { hydrogen: h168.map(() => 1) } }, model_usage_vs_target: [] });
 const dq48 = V9.DemoQuota.buildDailyCostByPool({ model_series: { dates: h48, step_hours: 1, keys: ["hydrogen"], cost_layers: { hydrogen: h48.map(() => 1) } }, model_usage_vs_target: [] });
 const dq95 = V9.DemoQuota.buildDailyCostByPool({ model_series: { dates: d95.map((d) => `${d} 12:00`), step_hours: 1, keys: ["hydrogen"], cost_layers: { hydrogen: d95.map(() => 1) } }, model_usage_vs_target: [] });
+const dq450 = V9.DemoQuota.buildDailyCostByPool({ model_series: { dates: d450.map((d) => `${d} 12:00`), step_hours: 1, keys: ["hydrogen"], cost_layers: { hydrogen: d450.map(() => 1) } }, model_usage_vs_target: [] });
 const demoMonthRes = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0).daily_cost_by_pool.resolution;
 
 V9.applyTheme("white");
@@ -163,9 +177,11 @@ console.log(JSON.stringify({
   len168: opt168.xAxis.data.length, sub168, tblRows168,
   len48: opt48.xAxis.data.length, sub48, tblRows48,
   len95: opt95.xAxis.data.length, sub95, tblRows95,
+  len450: opt450.xAxis.data.length, sub450, tblRows450,
   dq168: [dq168.resolution, dq168.step_hours, dq168.dates.length],
   dq48: [dq48.resolution, dq48.step_hours, dq48.dates.length],
-  dq95: [dq95.resolution, dq95.step_hours, dq95.dates.length < 95],
+  dq95: [dq95.resolution, dq95.step_hours, dq95.dates.length],
+  dq450: [dq450.resolution, dq450.step_hours, dq450.dates.length < 450],
   demoMonthRes,
   gemProjLight, gemSessLight, ptnSessLight, gemProjDark, gemSessDark,
   wireRightDesk: wireDesk.opt.grid.right, wireRightNarrow: wireNarrow.opt.grid.right, wireTicks,
@@ -176,8 +192,9 @@ console.log(JSON.stringify({
     assert len(res["deduped"]) == 1 and res["deduped"][0]["seq"] == 2 and res["deduped"][0]["body"] == "v2"
     assert res["len168"] == 7 and "Daily" in res["sub168"] and "1 model" in res["sub168"] and res["tblRows168"] == 1
     assert res["len48"] == 48 and "Hourly" in res["sub48"] and "1 model" in res["sub48"] and res["tblRows48"] == 1
-    assert res["len95"] < 95 and "Weekly" in res["sub95"] and "1 model" in res["sub95"] and res["tblRows95"] == 1
-    assert res["dq168"] == ["daily", 24, 7] and res["dq48"] == ["hourly", 1, 48] and res["dq95"] == ["weekly", 168, True]
+    assert res["len95"] == 95 and "Daily" in res["sub95"] and "1 model" in res["sub95"] and res["tblRows95"] == 1
+    assert res["len450"] < 450 and "Weekly" in res["sub450"] and "1 model" in res["sub450"] and res["tblRows450"] == 1
+    assert res["dq168"] == ["daily", 24, 7] and res["dq48"] == ["hourly", 1, 48] and res["dq95"] == ["daily", 24, 95] and res["dq450"] == ["weekly", 168, True]
     assert res["demoMonthRes"] == "daily"
     partner_purples = {"#6D28D9", "#8B5CF6", "#A78BFA", "#C4B5FD"}
     assert res["gemProjLight"] in ("#3B82F6", "#2563EB") and res["gemProjLight"] not in partner_purples

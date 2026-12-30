@@ -7,6 +7,8 @@
   const VALID_COL_RE = /^(#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+(?:\s*,\s*(?:#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+\)|rgba?\([0-9.,\s%]+\)|hsla?\([0-9.,\s%]+\)|(?:Canvas|CanvasText|GrayText|Highlight|HighlightText|LinkText|ButtonText)))?\)|rgba?\([0-9.,\s%]+\)|hsla?\([0-9.,\s%]+\)|(?:Canvas|CanvasText|GrayText|Highlight|HighlightText|LinkText|ButtonText))$/;
   const safeCol = (c) => (typeof c === "string" && VALID_COL_RE.test(c.trim()) ? c.trim() : "var(--accent-primary, #2563EB)");
   const fmtNum = (n) => (V9.fmtNum ? V9.fmtNum(n) : String(Math.round(Number(n || 0))));
+  const formatAvgSteps = (v) => (V9.SubagentShared?.formatAvgSteps ? V9.SubagentShared.formatAvgSteps(v, fmtNum) : (v == null ? "\u2014" : (v >= 100 ? fmtNum(v) : (Number.isInteger(v) ? String(v) : v.toFixed(1)))));
+  const safeErrCnt = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
   const SUBAGENT_PRIMARY_CAP = 12;
   const getDepColor = (m, idx) => safeCol(V9.getDeprecatedModelColor ? V9.getDeprecatedModelColor(m, idx) : (V9.cssVar ? V9.cssVar("--v9-dep-0", "rgba(15, 23, 42, 0.26)") : "rgba(15, 23, 42, 0.26)"));
   const getDepGroupColor = () => safeCol(V9.getDeprecatedGroupColor ? V9.getDeprecatedGroupColor() : (V9.cssVar ? V9.cssVar("--v9-dep-group", "rgba(15, 23, 42, 0.22)") : "rgba(15, 23, 42, 0.22)"));
@@ -37,6 +39,8 @@
     return !k ? "" : (typeof V9.resolveCanonicalRole === "function" ? String(V9.resolveCanonicalRole(k) || k).trim().toLowerCase() : (LEGACY_ROLE_MAP[k] || k));
   };
   const isRegisteredRole = (item) => (item && item.is_registered !== undefined ? Boolean(item.is_registered) : REGISTERED_ROLES.has(resolveCanonicalRole(item && item.role)));
+  const ROLE_EFF = { "lead-architect": "H", "swarm-orchestrator": "M", "repo-scout": "M", "test-auditor": "L", "gemini-surgeon": "H", "rapid-prototyper": "H", "gemini-specialist": "M", "partner-specialist": "M", "partner-backup": "M", "primary-sentinel": "H", "secondary-sentinel": "H", "partner-sentinel": "H" };
+  const roleEffort = (item) => { const r = String(item?.effort || item?.effort_tier || V9.SubagentShared?.getRoleEffort?.(item?.role) || ROLE_EFF[resolveCanonicalRole(item?.role)] || "").trim().toUpperCase().charAt(0); return (r === "H" || r === "M" || r === "L") ? r : ""; };
 
   function sumLayer(layerMap, modelKey, fallback) {
     const arr = layerMap && layerMap[modelKey];
@@ -51,8 +55,8 @@
     let mx = 0;
     (items || []).forEach((r) => {
       if (!r || r.collapsed === true || r.is_collapsed === true) return;
-      const isDepGroup = Boolean(r.isDeprecatedGroup || r.is_deprecated_group || r.isDeprecatedSummary || r.is_deprecated_summary || r.deprecatedSummary);
-      if (isDepGroup && r.expanded !== true && r.is_expanded !== true && r.collapsed !== false) return;
+      const isDep = Boolean(r.isDeprecatedGroup || r.is_deprecated_group || r.isDeprecatedSummary || r.is_deprecated_summary || r.deprecatedSummary);
+      if (isDep && r.expanded !== true && r.is_expanded !== true && r.collapsed !== false) return;
       [r.sharePct, r.targetPct, r.last5hPct, r.last7dPct, r.prev5hPct, r.prev7dPct].forEach((v) => { const n = Number(v); if (Number.isFinite(n) && n > mx) mx = n; });
     });
     return mx <= 50 ? 50 : (mx <= 75 ? 75 : 100);
@@ -81,11 +85,7 @@
     const pick = (obj, liveOk) => (!obj || liveOk === false ? 0 : (Number.isFinite(Number(obj[pk] ?? obj.share_pct ?? obj.pct)) ? Number(obj[pk] ?? obj.share_pct ?? obj.pct) : 0));
     const live5 = base ? base.live5 : (isLive !== false && (!r.last_5h || r.last_5h.live !== false));
     const live7 = base ? base.live7 : (isLive !== false && (!r.last_7d || r.last_7d.live !== false));
-    return {
-      live5, live7,
-      pct5: base && base.pct5 ? base.pct5 : pick(r.last_5h, live5), pct7: base && base.pct7 ? base.pct7 : pick(r.last_7d, live7),
-      prev5: base && base.prev5 ? base.prev5 : pick(r.prev_5h, live5), prev7: base && base.prev7 ? base.prev7 : pick(r.prev_7d, live7),
-    };
+    return { live5, live7, pct5: base?.pct5 || pick(r.last_5h, live5), pct7: base?.pct7 || pick(r.last_7d, live7), prev5: base?.prev5 || pick(r.prev_5h, live5), prev7: base?.prev7 || pick(r.prev_7d, live7) };
   }
 
   function buildBarHtml(opts, entry, SB) {
@@ -124,10 +124,10 @@
     const prevSpan = thead.dataset ? thead.dataset.v9SpanTag : undefined, prevMetric = thead.dataset ? thead.dataset.v9Metric : undefined;
     const hasSort = thead.querySelector && thead.querySelector(`[data-sort-table="${tableId}"]`);
     const hasStaleCols = tableId === "models"
-      ? Boolean(thead.querySelector?.('[data-col="errors"], [data-col="delta"], [data-col="pool"], [data-col="rate"], [data-col="cost"]'))
+      ? Boolean(thead.querySelector?.('[data-col="delta"], [data-col="pool"], [data-col="rate"], [data-col="cost"]'))
       : Boolean(thead.querySelector?.('[data-col="cost"], [data-col="rate"], [data-col="clean"], [data-col="efficiency"]'));
-    const missingSubLayout = tableId === "subagents" && thead.querySelector && (!thead.querySelector('[data-col="steps_per_run"]') || !thead.querySelector('[data-col="model"]'));
-    if (!hasSort || hasStaleCols || missingSubLayout || prevMetric !== metric || (spanTag && prevSpan && prevSpan !== spanTag)) {
+    const missingCols = thead.querySelector && (!thead.querySelector('[data-col="errors"]') || (tableId === "subagents" && (!thead.querySelector('[data-col="steps_per_run"]') || !thead.querySelector('[data-col="model"]'))));
+    if (!hasSort || hasStaleCols || missingCols || prevMetric !== metric || (spanTag && prevSpan && prevSpan !== spanTag)) {
       thead.innerHTML = `<tr>${thHtmlStr}</tr>`;
     } else {
       V9.TableSort.syncTheadSort(thead, tableId);
@@ -140,11 +140,7 @@
       const shareTh = (shareBtn && shareBtn.closest && shareBtn.closest("th")) || thead.rows?.[0]?.cells?.[shareIdx];
       shareTh?.classList?.add?.("v9-col-share-caliper");
     }
-    if (thead.dataset) {
-      if (spanTag) thead.dataset.v9SpanTag = spanTag;
-      if (metric) thead.dataset.v9Metric = metric;
-      if (scaleMax != null) thead.dataset.v9ScaleMax = String(scaleMax);
-    }
+    if (thead.dataset) { if (spanTag) thead.dataset.v9SpanTag = spanTag; if (metric) thead.dataset.v9Metric = metric; if (scaleMax != null) thead.dataset.v9ScaleMax = String(scaleMax); }
   }
 
   const parOf = (n) => (n && (n.parentElement || n.parentNode)) || null;
@@ -176,7 +172,11 @@
     if (card && parOf(el) === card) moveInto(card, el);
   }
 
-  const buildErrPill = (cnt, rate) => (cnt > 0 ? ` <span class="v9-inline-err-pill" title="${esc(`${fmtNum(cnt)} errors (${Number(rate || 0).toFixed(1)}%)`)}">${fmtNum(cnt)} err</span>` : "");
+  function buildErrCell(cnt, rate) {
+    const n = safeErrCnt(cnt), r = Number(rate), tip = n > 0 ? esc(`${fmtNum(n)} errors (${(Number.isFinite(r) ? r : 0).toFixed(1)}%)`) : "";
+    const inner = n > 0 ? `<span class="v9-inline-err-pill" title="${tip}">${fmtNum(n)}</span>` : '<span class="v9-muted-zero v9-cell-sub">\u2014</span>';
+    return `<td data-col="errors" class="num v9-num v9-col-errors v9-mono-num v9-cell-nowrap">${inner}</td>`;
+  }
 
   function renderModelRow(entry, ctx, extraCls, hiddenAttr) {
     const m = entry.m || {}, mk = m.model_key || m.key || "", isDep = isModelDep(m), col = colAt(entry.origIdx, m);
@@ -185,11 +185,12 @@
     const reps = Array.isArray(m.replacement_models) && m.replacement_models.length ? ` -> ${m.replacement_models.join(", ")}` : "";
     const modelTip = `${label}${isDep ? ` (Sunset ${m.sunset_date || "deprecated"}${reps})` : ""}`;
     const barHtml = buildBarHtml({ row: m, sharePct: entry.actualPct, targetPct: entry.targetPct, metric: ctx.metric, isLive: ctx.isLive, color: col, isModel: true, spanTag: ctx.spanTag, scaleMax: ctx.scaleMax }, entry, ctx.SB);
-    const errCnt = Number(m.error_count != null ? m.error_count : (m.errors || 0)), errRate = Number(m.error_rate_pct || 0);
+    const errCnt = safeErrCnt(m.error_count ?? m.errors), calls = Number(m.actual_calls || 0);
+    const errRate = m.error_rate_pct != null ? Number(m.error_rate_pct) : (calls > 0 ? (errCnt / calls) * 100 : 0);
     return `<tr class="${cls}" data-solo-model="${esc(mk)}"${hiddenAttr || ""}>
       <td data-col="model" class="v9-cell-nowrap"><span class="v9-swatch-dot" style="background:${esc(safeCol(col))}"></span><span class="v9-cell-main v9-cell-nowrap" title="${esc(modelTip)}">${esc(label)}</span></td>
       <td data-col="share" class="v9-bar-cell v9-col-share-caliper v9-cell-nowrap">${barHtml}</td>
-      <td data-col="calls" class="num v9-mono-num v9-cell-nowrap">${fmtNum(m.actual_calls)}${buildErrPill(errCnt, errRate)}</td>
+      <td data-col="calls" class="num v9-mono-num v9-cell-nowrap">${fmtNum(m.actual_calls)}</td>${buildErrCell(errCnt, errRate)}
       <td data-col="${esc(ctx.metric)}" class="num v9-mono-num v9-cell-nowrap">${fmtNum(ctx.metric === "tokens" ? entry.tok : entry.steps)}</td>
     </tr>`;
   }
@@ -201,7 +202,7 @@
       acc.calls += Number(m.actual_calls || 0); acc.tokens += Number(e.tok || 0);
       acc.steps += Number(e.steps != null ? e.steps : (m.actual_calls || 0));
       acc.sharePct += Number(e.actualPct || 0); acc.targetPct += Number(e.targetPct || 0);
-      acc.errors += Number(m.error_count != null ? m.error_count : (m.errors || 0));
+      acc.errors += safeErrCnt(m.error_count ?? m.errors);
       if (m.last_5h && m.last_5h.live !== false) acc.p5 += Number(m.last_5h[pk] != null ? m.last_5h[pk] : (m.last_5h.share_pct || 0));
       if (m.last_7d && m.last_7d.live !== false) acc.p7 += Number(m.last_7d[pk] != null ? m.last_7d[pk] : (m.last_7d.share_pct || 0));
       return acc;
@@ -213,12 +214,12 @@
     const barHtml = ctx.SB && ctx.SB.renderCaliperShareBar
       ? ctx.SB.renderCaliperShareBar({ sharePct: agg.sharePct, targetPct: agg.targetPct, last5hPct: agg.p5, last7dPct: agg.p7, live5h: ctx.isLive, live7d: ctx.isLive, color: depColor, spanTag: ctx.spanTag, scaleMax: ctx.scaleMax })
       : buildBarHtml({ sharePct: agg.sharePct, targetPct: agg.targetPct, color: depColor, spanTag: ctx.spanTag, scaleMax: ctx.scaleMax }, null, ctx.SB);
-    const ctrlIds = depRows.map((_, i) => `v9-dep-model-row-${i}`).join(" "), errRate = agg.calls > 0 ? (agg.errors / agg.calls) * 100 : 0;
+    const ctrlIds = depRows.map((_, i) => `v9-dep-model-row-${i}`).join(" "), depErrs = safeErrCnt(agg.errors), errRate = agg.calls > 0 ? (depErrs / agg.calls) * 100 : 0;
     const namesTip = depRows.map((e) => e.label || normModelLabel(e.m, e.m?.model_key || "")).filter(Boolean).join(", ");
     return `<tr class="va-row-compact v9-deprecated-summary-row v9-expand-rollup-row" data-deprecated-summary="1">
       <td data-col="model" class="v9-cell-nowrap"><span class="v9-swatch-dot" style="background:${esc(depColor)}"></span><button type="button" class="v9-deprecated-toggle-btn" aria-expanded="${isExp ? "true" : "false"}" aria-controls="${esc(ctrlIds)}" data-deprecated-toggle="1" data-dep-count="${depRows.length}" title="${esc(namesTip)}">${isExp ? "&#9662;" : "&#9656;"} Deprecated Models (${depRows.length})</button></td>
       <td data-col="share" class="v9-bar-cell v9-col-share-caliper v9-cell-nowrap">${barHtml}</td>
-      <td data-col="calls" class="num v9-mono-num v9-cell-nowrap">${fmtNum(agg.calls)}${buildErrPill(agg.errors, errRate)}</td>
+      <td data-col="calls" class="num v9-mono-num v9-cell-nowrap">${fmtNum(agg.calls)}</td>${buildErrCell(depErrs, errRate)}
       <td data-col="${esc(ctx.metric)}" class="num v9-mono-num v9-cell-nowrap">${fmtNum(ctx.metric === "tokens" ? agg.tokens : agg.steps)}</td>
     </tr>`;
   }
@@ -277,13 +278,13 @@
     if (subEl) subEl.textContent = `${fmtNum(enriched.reduce((s, e) => s + e.calls, 0))} calls \u00b7 ${fmtNum(enriched.reduce((s, e) => s + e.tok, 0))} tokens`;
     if (TS?.getSort) {
       const sk = TS.getSort("models").key;
-      if (["errors", "delta", "pool", "rate", "cost"].includes(sk)) TS.setSort("models", "share", "desc");
+      if (["delta", "pool", "rate", "cost"].includes(sk)) TS.setSort("models", "share", "desc");
       else if (opMetric === "tokens" && sk === "steps") TS.setSort("models", "tokens", TS.getSort("models").dir);
       else if (opMetric === "steps" && sk === "tokens") TS.setSort("models", "steps", TS.getSort("models").dir);
     }
     const sorted = TS ? TS.sortItems(enriched, "models", {
       name: { type: "text", get: (e) => e.label }, share: (e) => e.actualPct * 1e6 + Number(e.val || e.calls),
-      calls: (e) => e.calls, steps: (e) => e.steps, tokens: (e) => e.tok,
+      calls: (e) => e.calls, errors: (e) => safeErrCnt(e.m?.error_count ?? e.m?.errors), steps: (e) => e.steps, tokens: (e) => e.tok,
     }) : enriched;
     const activeRows = sorted.filter((e) => !isModelDep(e.m)), depRows = sorted.filter((e) => isModelDep(e.m));
     const depAgg = depRows.length > 0 ? aggregateDeprecatedModels(depRows, opMetric) : null;
@@ -299,6 +300,7 @@
         thCol("models", "name", "Model", "model", { type: "text" }),
         thCol("models", "share", "Share", "share", { cls: "v9-col-share-caliper", scaleMax: 100 }),
         thCol("models", "calls", "Calls", "calls", { cls: "num" }),
+        thCol("models", "errors", "Errors", "errors", { cls: "num v9-num v9-col-errors" }),
         thCol("models", opMetric, opMetric === "tokens" ? "Tokens" : "Steps", opMetric, { cls: "num" }),
       ].join("");
       ensureWorkloadHead(table, "models", headHtml, opMetric, spanTag, 1, "Share", 100);
@@ -315,37 +317,37 @@
       depRows.forEach((entry, idx) => html.push(renderModelRow(entry, ctx, `v9-deprecated-child v9-expand-subrow ${isExp ? "is-expanded" : "is-collapsed"}`, ` id="v9-dep-model-row-${idx}"${isExp ? "" : " hidden"}`)));
     }
     const emptyMsg = b.project_scope ? "No model usage in this project window." : "No model usage in this window.";
-    tbody.innerHTML = html.length ? html.join("") : `<tr class="v9-empty-row"><td colspan="4" class="v9-cell-sub">${esc(emptyMsg)}</td></tr>`;
+    tbody.innerHTML = html.length ? html.join("") : `<tr class="v9-empty-row"><td colspan="5" class="v9-cell-sub">${esc(emptyMsg)}</td></tr>`;
     bindModelEvents(tbody, b, rerenderFn, depRows.length);
     if (TS && table) TS.bindSortHeaders(table, "models", () => renderModelSection((V9.state && V9.state.bundle) || b, rerenderFn), () => activeRows.length);
   }
 
   function buildSubagentModelHtml(item, isLive, SB) {
-    const fbRaw = item.dominant_model_label || item.dominant_model_key || item.adjudication_text || "";
-    const rm = SB && SB.formatPrimaryModel ? SB.formatPrimaryModel(item, isLive) : { html: "", text: fbRaw, fullTip: fbRaw, adjStatus: String(item.adjudication_status || (item.model_diverged ? "diverged" : "aligned")).toLowerCase() };
-    const cleanPrimary = normModelLabel(rm.text || fbRaw, "\u2014");
-    const extraMatch = rm.html && rm.html.match(/<span class="v9-sub-more"[^>]*>.*?<\/span>/);
-    const inner = `<span class="v9-sub-primary v9-cell-nowrap" title="${esc(rm.fullTip ? normModelLabel(rm.fullTip, cleanPrimary) : cleanPrimary)}">${esc(cleanPrimary)}</span>${extraMatch ? ` ${extraMatch[0]}` : ""}`;
-    return {
-      adjDesktop: `<span class="v9-adj-pill is-plain v9-cell-nowrap" data-adj="${esc(rm.adjStatus)}">${inner}</span>`,
-      adjMobile: cleanPrimary && cleanPrimary !== "\u2014" ? `<span class="v9-sub-adj-mobile v9-cell-nowrap" data-adj="${esc(rm.adjStatus)}">${inner}</span>` : "",
-      sortText: cleanPrimary,
-    };
+    const fbRaw = item.dominant_model_label || item.dominant_model_key || item.target_model_label || item.adjudication_text || "";
+    const adjFb = String(item.adjudication_status || (item.model_diverged ? "diverged" : "aligned")).toLowerCase();
+    const wrap = (inner, p, a) => ({ adjDesktop: inner.includes("v9-adj-pill") ? inner : `<span class="v9-adj-pill is-plain v9-cell-nowrap" data-adj="${esc(a)}">${inner}</span>`, adjMobile: p && p !== "\u2014" ? `<span class="v9-sub-adj-mobile v9-cell-nowrap" data-adj="${esc(a)}">${inner}</span>` : "", sortText: p });
+    if (V9.SubagentShared?.buildModelBadgeHtml && (item.target_model_label || Number(item.extra_model_count || 0) > 0)) {
+      const sh = V9.SubagentShared.buildModelBadgeHtml(item, esc, normModelLabel), shHtml = typeof sh === "string" ? sh : (sh?.html || "");
+      if (sh?.adjDesktop) return sh;
+      if (shHtml) return wrap(shHtml, normModelLabel(sh?.text || sh?.primary || fbRaw, "\u2014"), sh?.adjStatus || adjFb);
+    }
+    const rm = SB && SB.formatPrimaryModel ? SB.formatPrimaryModel(item, isLive) : { html: "", text: fbRaw, fullTip: fbRaw, adjStatus: adjFb }, cleanPrimary = normModelLabel(rm.text || fbRaw, "\u2014");
+    const extraMatch = rm.html && rm.html.match(/<span class="v9-sub-more"[^>]*>.*?<\/span>/), extraN = Number(item.extra_model_count || 0);
+    const extraSpan = extraMatch ? ` ${extraMatch[0]}` : (extraN > 0 ? ` <span class="v9-sub-more" title="${esc(rm.fullTip || cleanPrimary)}">+${extraN}</span>` : "");
+    return wrap(`<span class="v9-sub-primary v9-cell-nowrap" title="${esc(rm.fullTip ? normModelLabel(rm.fullTip, cleanPrimary) : cleanPrimary)}">${esc(cleanPrimary)}</span>${extraSpan}`, cleanPrimary, rm.adjStatus);
   }
 
   function renderSubagentRow(entry, isLive, metric, SB, extraCls, scaleMax) {
     const item = entry.item, col = typeof V9.getRolePoolColor === "function" ? V9.getRolePoolColor(item) : colAt(entry.origIdx), solo = Boolean(V9.state && V9.state.soloSubagent === item.role);
     const cls = ["v9-row-click", "va-row-compact", extraCls || "", solo ? "is-solo" : (V9.state && V9.state.soloSubagent ? "is-dim" : "")].filter(Boolean).join(" ");
     const barHtml = buildBarHtml({ row: item, sharePct: entry.sharePct, metric, isLive, color: col, extraTip: `${entry.runs} runs \u00b7 ${entry.avgStepsTxt} avg \u00b7 ${fmtNum(entry.maxSteps)} max`, scaleMax }, null, SB);
-    const { adjDesktop, adjMobile } = buildSubagentModelHtml(item, isLive, SB);
+    const { adjDesktop, adjMobile } = buildSubagentModelHtml(item, isLive, SB), errCnt = safeErrCnt(item.error_count ?? item.errors ?? item.failed_tool_steps), stepsN = Number(item.steps || 0);
+    const errRate = item.error_rate_pct != null ? Number(item.error_rate_pct) : (stepsN > 0 ? (errCnt / stepsN) * 100 : (entry.runs > 0 ? (errCnt / entry.runs) * 100 : 0));
+    const roleTitle = V9.SubagentShared?.formatRoleTitle ? V9.SubagentShared.formatRoleTitle(item.role) : item.role, eff = roleEffort(item), effBadge = eff ? ` <span class="v9-speed-effort-badge" data-effort="${esc(eff)}" title="Effort tier: ${esc(eff)}">${esc(eff)}</span>` : "";
     return `<tr class="${cls}" data-solo-sub="${esc(item.role)}">
-      <td data-col="role" class="v9-cell-nowrap"><span class="v9-swatch-dot" style="background:${esc(safeCol(col))}"></span><span class="v9-cell-main v9-cell-nowrap" title="${esc(item.role)}">${esc(item.role)}</span>${adjMobile}</td>
-      <td data-col="share" class="v9-bar-cell v9-col-share-caliper v9-cell-nowrap">${barHtml}</td>
-      <td data-col="runs" class="num v9-mono-num v9-cell-nowrap">${fmtNum(entry.runs)}</td>
-      <td data-col="steps_per_run" class="num v9-col-secondary v9-mono-num v9-cell-nowrap" title="${esc(`${entry.avgStepsTxt} avg \u00b7 ${fmtNum(entry.maxSteps)} max`)}">${esc(entry.avgStepsTxt)}</td>
-      <td data-col="model" class="v9-col-secondary v9-cell-nowrap">${adjDesktop}</td>
-      <td data-col="${esc(metric)}" class="num v9-col-secondary v9-mono-num v9-cell-nowrap">${fmtNum(metric === "tokens" ? item.tokens : item.steps)}</td>
-    </tr>`;
+      <td data-col="role" class="v9-cell-nowrap"><span class="v9-swatch-dot" style="background:${esc(safeCol(col))}"></span><span class="v9-cell-main v9-cell-nowrap" title="${esc(item.role)}">${esc(roleTitle)}</span>${effBadge}${adjMobile}</td>
+      <td data-col="share" class="v9-bar-cell v9-col-share-caliper v9-cell-nowrap">${barHtml}</td><td data-col="runs" class="num v9-mono-num v9-cell-nowrap">${fmtNum(entry.runs)}</td>${buildErrCell(errCnt, errRate)}
+      <td data-col="steps_per_run" class="num v9-col-secondary v9-mono-num v9-cell-nowrap" title="${esc(`${entry.avgStepsTxt} avg \u00b7 ${fmtNum(entry.maxSteps)} max`)}">${esc(entry.avgStepsTxt)}</td><td data-col="model" class="v9-col-secondary v9-cell-nowrap">${adjDesktop}</td><td data-col="${esc(metric)}" class="num v9-col-secondary v9-mono-num v9-cell-nowrap">${fmtNum(metric === "tokens" ? item.tokens : item.steps)}</td></tr>`;
   }
 
   function aggregateTailSubagents(tailEntries, metric) {
@@ -353,26 +355,28 @@
     const agg = tailEntries.reduce((acc, e) => {
       const it = e.item || {}, mdl = normModelLabel(it.dominant_model_label || it.dominant_model_key || "");
       acc.runs += Number(e.runs || 0); acc.tokens += Number(it.tokens || 0); acc.steps += Number(it.steps || 0); acc.sharePct += Number(e.sharePct || 0);
+      acc.errors += safeErrCnt(it.error_count ?? it.errors ?? it.failed_tool_steps);
       if (mdl) models.add(mdl);
       if (it.last_5h && it.last_5h.live !== false) acc.p5 += Number(it.last_5h[pk] != null ? it.last_5h[pk] : (it.last_5h.share_pct || 0));
       if (it.last_7d && it.last_7d.live !== false) acc.p7 += Number(it.last_7d[pk] != null ? it.last_7d[pk] : (it.last_7d.share_pct || 0));
       return acc;
-    }, { runs: 0, tokens: 0, steps: 0, sharePct: 0, p5: 0, p7: 0 });
+    }, { runs: 0, tokens: 0, steps: 0, sharePct: 0, errors: 0, p5: 0, p7: 0 });
     agg.modelLabel = models.size === 1 ? Array.from(models)[0] : "\u2014";
     return agg;
   }
 
   function buildOtherRolesRow(tailEntries, isLive, metric, SB, isExpanded, isDim, scaleMax, preAgg) {
     const agg = preAgg || aggregateTailSubagents(tailEntries, metric), avgSteps = agg.runs > 0 ? agg.steps / agg.runs : 0;
-    const avgTxt = avgSteps > 0 && avgSteps < 10 ? avgSteps.toFixed(1) : fmtNum(avgSteps), otherCol = safeCol(V9.cssVar ? V9.cssVar("--v9-role-other", "rgba(15, 23, 42, 0.12)") : "rgba(15, 23, 42, 0.12)");
+    const avgTxt = formatAvgSteps(avgSteps), otherCol = safeCol(V9.cssVar ? V9.cssVar("--v9-role-other", "rgba(15, 23, 42, 0.12)") : "rgba(15, 23, 42, 0.12)");
     const barHtml = SB && SB.renderCaliperShareBar
       ? SB.renderCaliperShareBar({ sharePct: agg.sharePct, last5hPct: agg.p5, last7dPct: agg.p7, live5h: isLive, live7d: isLive, color: otherCol, scaleMax })
       : buildBarHtml({ sharePct: agg.sharePct, color: otherCol, scaleMax }, null, SB);
     const chev = '<svg class="v9-sub-chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 2l4 3-4 3z" fill="currentColor"/></svg>';
+    const errRate = agg.steps > 0 ? (agg.errors / agg.steps) * 100 : (agg.runs > 0 ? (agg.errors / agg.runs) * 100 : 0);
     return `<tr class="va-row-compact v9-expand-rollup-row v9-sub-rollup-row${isDim ? " is-dim" : ""}" data-sub-rollup="other">
       <td data-col="role" class="v9-cell-nowrap"><button type="button" class="v9-sub-rollup-btn" aria-expanded="${isExpanded ? "true" : "false"}">${chev}<span>Other Roles (${tailEntries.length})</span></button></td>
       <td data-col="share" class="v9-bar-cell v9-col-share-caliper v9-cell-nowrap">${barHtml}</td>
-      <td data-col="runs" class="num v9-mono-num v9-cell-nowrap">${fmtNum(agg.runs)}</td>
+      <td data-col="runs" class="num v9-mono-num v9-cell-nowrap">${fmtNum(agg.runs)}</td>${buildErrCell(agg.errors, errRate)}
       <td data-col="steps_per_run" class="num v9-col-secondary v9-mono-num v9-cell-nowrap">${esc(avgTxt)}</td>
       <td data-col="model" class="v9-col-secondary v9-cell-nowrap"><span class="v9-adj-pill is-plain v9-cell-nowrap">${esc(agg.modelLabel)}</span></td>
       <td data-col="${esc(metric)}" class="num v9-col-secondary v9-mono-num v9-cell-nowrap">${fmtNum(metric === "tokens" ? agg.tokens : agg.steps)}</td>
@@ -395,10 +399,7 @@
     }));
     tbody.querySelectorAll(".v9-sub-rollup-btn").forEach((btn) => btn.addEventListener("click", () => {
       const hadFocus = typeof document !== "undefined" && document.activeElement === btn;
-      if (V9.state) {
-        const next = !(V9.state.showOtherSubagents || V9.state.showUnregSubagents);
-        V9.state.showOtherSubagents = next; V9.state.showUnregSubagents = next;
-      }
+      if (V9.state) { const next = !(V9.state.showOtherSubagents || V9.state.showUnregSubagents); V9.state.showOtherSubagents = V9.state.showUnregSubagents = next; }
       renderSubagentSection((V9.state && V9.state.bundle) || b, rerenderFn);
       if (hadFocus) tbody.querySelector?.(".v9-sub-rollup-btn")?.focus?.();
     }));
@@ -408,12 +409,13 @@
   const SUB_SUM_KEYS = ["runs", "steps", "tokens", "cost", "cost_usd", "est_cost_usd", "api_retail_usd", "errors", "error_count", "share_pct", "total_steps", "tool_calls", "edit_ops", "unique_files_edited", "rework_loops", "read_bytes", "failed_tool_steps", "sessions_with_edits"];
   const mergeRoleWin = (a, b) => (!a || !b) ? Object.assign({}, a || b) : ["steps_pct", "tokens_pct", "share_pct", "pct", "steps", "tokens", "runs"].reduce((o, k) => {
     const aL = a.live !== false, bL = b.live !== false;
-    if ((aL && a[k] != null) || (bL && b[k] != null)) o[k] = (aL ? Number(a[k] || 0) : 0) + (bL ? Number(b[k] || 0) : 0);
-    return o;
+    if ((aL && a[k] != null) || (bL && b[k] != null)) o[k] = (aL ? Number(a[k] || 0) : 0) + (bL ? Number(b[k] || 0) : 0); return o;
   }, Object.assign({}, a, { live: a.live !== false || b.live !== false }));
   function mergeSubagentItems(a, b) {
     const out = Object.assign({}, (Number(b.steps || 0) || Number(b.runs || 0)) > (Number(a.steps || 0) || Number(a.runs || 0)) ? b : a, { role: a.role });
-    SUB_SUM_KEYS.forEach((k) => { if (a[k] != null || b[k] != null) out[k] = Number(a[k] || 0) + Number(b[k] || 0); });
+    SUB_SUM_KEYS.forEach((k) => { if (a[k] != null || b[k] != null) { const fn = k === "errors" || k === "error_count" || k === "failed_tool_steps" ? safeErrCnt : (v) => Number(v || 0); out[k] = fn(a[k]) + fn(b[k]); } });
+    const pickErr = (x) => x.error_count ?? x.errors ?? x.failed_tool_steps;
+    if (pickErr(a) != null || pickErr(b) != null) out.error_count = safeErrCnt(pickErr(a)) + safeErrCnt(pickErr(b));
     if (a.max_steps_per_run != null || b.max_steps_per_run != null) out.max_steps_per_run = Math.max(Number(a.max_steps_per_run || 0), Number(b.max_steps_per_run || 0));
     out.avg_steps_per_run = Number(out.runs || 0) > 0 ? Number(out.steps || 0) / Number(out.runs || 0) : 0;
     if (a.is_registered !== undefined || b.is_registered !== undefined) out.is_registered = Boolean(a.is_registered || b.is_registered || REGISTERED_ROLES.has(out.role));
@@ -442,7 +444,7 @@
       const sharePct = totDenom > 0 ? (metricVal / totDenom) * 100 : Number(item.share_pct || 0);
       const rawAvg = item.avg_steps_per_run != null ? Number(item.avg_steps_per_run) : (runs > 0 ? Number(item.steps || 0) / runs : 0);
       const avgSteps = Number.isFinite(rawAvg) ? rawAvg : 0;
-      return { item, origIdx, runs, metricVal, sharePct, avgSteps, maxSteps: Number(item.max_steps_per_run || avgSteps || 0), avgStepsTxt: avgSteps > 0 && avgSteps < 10 ? avgSteps.toFixed(1) : fmtNum(avgSteps) };
+      return { item, origIdx, runs, metricVal, sharePct, avgSteps, maxSteps: Number(item.max_steps_per_run || avgSteps || 0), avgStepsTxt: formatAvgSteps(avgSteps) };
     });
     if (TS?.getSort) {
       const sk = TS.getSort("subagents").key;
@@ -452,13 +454,14 @@
     }
     const sorted = TS ? TS.sortItems(enriched, "subagents", {
       name: { type: "text", get: (e) => e.item.role || "" }, share: (e) => e.sharePct * 1e6 + e.metricVal, runs: (e) => e.runs,
+      errors: (e) => safeErrCnt(e.item?.error_count ?? e.item?.errors ?? e.item?.failed_tool_steps),
       steps_per_run: (e) => e.avgSteps, steps_run: (e) => e.avgSteps, model: { type: "text", get: (e) => buildSubagentModelHtml(e.item, isLive, SB).sortText },
       steps: (e) => Number(e.item.steps || 0), tokens: (e) => Number(e.item.tokens || 0),
     }) : enriched;
     const { primaryEntries, tailEntries } = splitSubagentEntries(sorted);
-    if (subEl) subEl.textContent = `${fmtNum(totalRuns)} runs \u00b7 ${list.length} ${list.length === 1 ? "role" : "roles"}`;
     const hasSoloTail = Boolean(V9.state?.soloSubagent && tailEntries.some((e) => e.item.role === V9.state.soloSubagent));
     const isExpanded = Boolean(V9.state && (V9.state.showOtherSubagents || V9.state.showUnregSubagents || hasSoloTail));
+    if (subEl) subEl.textContent = `${fmtNum(totalRuns)} runs \u00b7 ${V9.SubagentShared?.formatRoleCountText ? V9.SubagentShared.formatRoleCountText(primaryEntries.length, tailEntries.length, isExpanded) : (!isExpanded && tailEntries.length > 0 ? `${primaryEntries.length} ${primaryEntries.length === 1 ? "role" : "roles"} \u00b7 +${tailEntries.length} other` : `${list.length} ${list.length === 1 ? "role" : "roles"}`)}`;
     const tailAgg = tailEntries.length > 0 ? aggregateTailSubagents(tailEntries, opMetric) : null;
     const scalePts = (isExpanded ? primaryEntries.concat(tailEntries) : primaryEntries).map((e) => {
       const cal = resolveRowShares(e.item, opMetric, isLive, SB);
@@ -471,6 +474,7 @@
         thCol("subagents", "name", "Role", "role", { type: "text" }),
         thCol("subagents", "share", shareLbl, "share", { cls: "v9-col-share-caliper", scaleMax }),
         thCol("subagents", "runs", "Runs", "runs", { cls: "num" }),
+        thCol("subagents", "errors", "Errors", "errors", { cls: "num v9-num v9-col-errors" }),
         thCol("subagents", "steps_per_run", "Avg Steps", "steps_per_run", { cls: "num v9-col-secondary" }),
         thCol("subagents", "model", "Model", "model", { type: "text", cls: "v9-col-secondary" }),
         thCol("subagents", opMetric, opMetric === "tokens" ? "Tokens" : "Steps", opMetric, { cls: "num v9-col-secondary" }),
@@ -488,12 +492,8 @@
       if (isExpanded) tailEntries.forEach((entry) => rowsHtml.push(renderSubagentRow(entry, isLive, opMetric, SB, "v9-expand-subrow v9-sub-unreg-child", scaleMax)));
     }
     const emptyMsg = b.project_scope ? "No subagent activity in this project window." : "No subagent activity in this window.";
-    tbody.innerHTML = rowsHtml.length ? rowsHtml.join("") : `<tr class="v9-empty-row"><td colspan="6" class="v9-cell-sub">${esc(emptyMsg)}</td></tr>`;
+    tbody.innerHTML = rowsHtml.length ? rowsHtml.join("") : `<tr class="v9-empty-row"><td colspan="7" class="v9-cell-sub">${esc(emptyMsg)}</td></tr>`;
     bindSubagentEvents(tbody, table, b, rerenderFn, primaryEntries.length);
   }
-
-  V9.WorkloadTables = {
-    renderModelSection, renderSubagentSection, renderModelTable: renderModelSection, renderSubagentTable: renderSubagentSection,
-    isRegisteredRole, aggregateDeprecatedModels, resolveCanonicalRole, normalizeSubagentList,
-  };
+  V9.WorkloadTables = { renderModelSection, renderSubagentSection, renderModelTable: renderModelSection, renderSubagentTable: renderSubagentSection, isRegisteredRole, aggregateDeprecatedModels, resolveCanonicalRole, normalizeSubagentList };
 })();

@@ -2,16 +2,13 @@
 """agy_nexus.fleet_index — Two-Layer In-Memory RAM Fleet Index & Window Slicer (v5.1.0)."""
 from __future__ import annotations
 
+import inspect, json, os, threading, time
+from collections import Counter
 from datetime import datetime, timezone
-import inspect
-import json
-import os
 from pathlib import Path
-import threading
-import time
 from typing import Any
 
-from agy_nexus import code_health as code_health_mod, config as cfg, error_telemetry, ls_quota_probe, model_pricing, session_tree, telemetry_scanner
+from agy_nexus import code_health as code_health_mod, config as cfg, error_telemetry, ls_quota_probe, model_pricing, session_tree, telemetry_scanner, wire_window
 from agy_nexus.cost_ledger import LEDGER_VERSION, _atomic_write_json_600, build_conv_ledger_entry, load_cost_ledger
 from agy_nexus.file_lock import LOCK_EX, LOCK_UN, flock, safe_fchmod_600
 from agy_nexus.model_pricing import get_pool_target_split
@@ -26,7 +23,6 @@ from agy_nexus.wire_schemas import build_protocol_handshakes, resolve_schema_dat
 _UNSET = object()
 _DEFAULT_LIVE_BG = (Path.home() / ".gemini/antigravity/sidecar_data/ag-bridge-bg").resolve()
 _ERR_CACHE_VERSION = int(getattr(error_telemetry, "CACHE_VERSION", 2))
-
 _FLEET_LOCK = threading.RLock()
 _FLEET_LEDGERS: dict[tuple[str, str, str, str, str], FleetLedger] = {}
 _PERSIST_LOCK = threading.Lock()
@@ -36,6 +32,8 @@ _IN_FLIGHT_KEYS: set[tuple[str, str]] = set()
 _CACHE_IO_LOCKS: dict[tuple[str, str], threading.Lock] = {}
 _WORKER_THREAD: threading.Thread | None = None
 _FLUSH_COUNT = 0
+_WIRE_LEDGER_CACHE: dict[tuple[str, int, int], list[dict[str, Any]]] = {}
+_WIRE_WIN_CACHE: dict[tuple[Any, ...], dict[str, Any]] = {}
 
 
 class FleetLedger:
@@ -72,9 +70,9 @@ def _resolve_fleet_paths(
     brain_dir: Path | None = None, db_file: Path | None = None, agy_config_dir: Path | None = None,
     bg_dir: Path | None = None, data_dir: Path | None = None, config_dir: Path | None = None,
 ) -> tuple[tuple[str, str, str, str, str], Path, Path, Path, Path, Path]:
-    base = (data_dir or Path.home() / ".gemini/antigravity").expanduser()
-    eb, ed = (brain_dir or (base / "brain")).expanduser(), (db_file or (base / "conversation_summaries.db")).expanduser()
-    ec, eg = (agy_config_dir or config_dir or (Path.home() / ".gemini/config")).expanduser(), (bg_dir or (base / "sidecar_data/ag-bridge-bg")).expanduser()
+    base = (Path(data_dir) if data_dir is not None else Path.home() / ".gemini/antigravity").expanduser()
+    eb, ed = (Path(brain_dir) if brain_dir is not None else (base / "brain")).expanduser(), (Path(db_file) if db_file is not None else (base / "conversation_summaries.db")).expanduser()
+    ec, eg = (Path(agy_config_dir or config_dir) if (agy_config_dir or config_dir) is not None else (Path.home() / ".gemini/config")).expanduser(), (Path(bg_dir) if bg_dir is not None else (base / "sidecar_data/ag-bridge-bg")).expanduser()
     return tuple(str(p.resolve()) for p in (base, eb, ed, ec, eg)), base, eb, ed, ec, eg  # type: ignore[return-value]
 
 
@@ -363,38 +361,46 @@ def _build_nonblocking_quota_info(ledger: FleetLedger, quota_override: dict[str,
     }
 
 
-def _wire_telemetry_fast(bg_dir: Path, base_data: Path, *, allow_stale: bool) -> dict[str, Any]:
-    with _WIRE_RING_LOCK:
-        records = list(WIRE_TELEMETRY_RING)
+def _wire_telemetry_fast(bg_dir: Path, base_data: Path, *, allow_stale: bool, s_iso: str = "", e_iso: str = "") -> dict[str, Any]:
+    """Return cached/memoized wire telemetry summary, date-scoped to [s_iso, e_iso] when supplied."""
     lp = bg_dir / "mcp_telemetry_ledger.jsonl"
-    if not lp.is_symlink() and lp.is_file():
-        try:
-            l_recs = [json.loads(ln) for ln in lp.read_text(encoding="utf-8", errors="replace").splitlines()[-telemetry_scanner.MAX_WIRE_RING:] if ln.strip().startswith("{")]
-            if not records or sum(1 for x in l_recs if not _is_handshake_record(x)) > sum(1 for x in records if not _is_handshake_record(x)): records = l_recs
-        except Exception: pass
-    tool_recs, hs_recs = [x for x in records if not _is_handshake_record(x)], [x for x in records if _is_handshake_record(x)]
+    sig = None if lp.is_symlink() else _file_sig(lp)
+    with _WIRE_RING_LOCK:
+        ring_snap = list(telemetry_scanner.WIRE_TELEMETRY_RING)
+        l_recs = _WIRE_LEDGER_CACHE.get((str(lp), *sig)) if sig is not None else None
+        ring_sig = (len(ring_snap), str(ring_snap[-1].get("ts") or ""), str(ring_snap[-1].get("tool") or ""), int(ring_snap[-1].get("bytes") or 0)) if ring_snap else (0,)
+        win_key = (str(lp), sig, ring_sig, s_iso, e_iso, bool(allow_stale))
+        if allow_stale and (cached_w := _WIRE_WIN_CACHE.get(win_key)) is not None: return dict(cached_w)
+    if sig is not None and l_recs is None:
+        l_recs = wire_window._stream_ledger_jsonl(lp, max_lines=100000)
+        with _WIRE_RING_LOCK:
+            if len(_WIRE_LEDGER_CACHE) >= 4: _WIRE_LEDGER_CACHE.clear()
+            _WIRE_LEDGER_CACHE[(str(lp), *sig)] = l_recs
+    base_recs = (l_recs if (s_iso or e_iso) else l_recs[-MAX_WIRE_RING:]) if l_recs else []
+    if base_recs and ring_snap:
+        cnt, records = Counter(wire_window._dedupe_key(r) for r in base_recs), list(base_recs)
+        for r in ring_snap:
+            if cnt[k := wire_window._dedupe_key(r)] > 0: cnt[k] -= 1
+            else: records.append(r)
+    else: records = base_recs or ring_snap
+    hs_recs = [x for x in records if _is_handshake_record(x)]
     tl_recs = [x for x in hs_recs if str(x.get("rpc") or "").strip().lower() == "tools/list" or str(x.get("tool") or "").strip() == "[rpc:tools/list]"]
     hs = build_protocol_handshakes(hs_recs, tl_recs, resolve_schema_data_dir(bg_dir, base_data), bg_dir=bg_dir, allow_stale=allow_stale)
-    recent = [{**r, "product": _effective_record_product(r)} for r in reversed(tool_recs[-max(1, min(250, telemetry_scanner.MAX_WIRE_RING)):])]
-    if not tool_recs:
-        return {"total_recorded_calls": 0, "avg_kb": 0.0, "max_kb": 0.0, "total_mcp_tokens": 0, "budget_compliance_pct": 100.0, "by_product": {}, "protocol_handshakes": hs, "schema_servers": hs["schema_servers"], "top_subtools": [], "recent_calls": recent, "window_calls": list(reversed(recent))}
-    kb_vals, compliant = [float(x.get("kb", 0.0)) for x in tool_recs], sum(1 for x in tool_recs if x.get("under_20kb_budget", True))
-    tot_tokens, by_prod = sum(int(x.get("est_tokens", 0) or round(int(x.get("bytes", 0)) / 4.0)) for x in tool_recs), {}
-    for x in tool_recs:
-        rec = by_prod.setdefault(_effective_record_product(x), {"calls": 0, "tokens": 0, "bytes": 0})
-        rec["calls"] += 1; rec["tokens"] += int(x.get("est_tokens", 0) or round(int(x.get("bytes", 0)) / 4.0)); rec["bytes"] += int(x.get("bytes", 0))
-    return {"total_recorded_calls": len(tool_recs), "avg_kb": round(sum(kb_vals) / len(kb_vals), 2), "max_kb": round(max(kb_vals), 2), "total_mcp_tokens": tot_tokens, "budget_compliance_pct": round((compliant / len(tool_recs)) * 100.0, 1), "by_product": by_prod, "protocol_handshakes": hs, "schema_servers": hs["schema_servers"], "top_subtools": telemetry_scanner._build_top_subtools(tool_recs), "recent_calls": recent, "window_calls": list(reversed(recent))}
-
+    out = wire_window.summarize_wire_window(records, start_date=s_iso, end_date=e_iso, limit=10000 if (s_iso or e_iso) else 250, protocol_handshakes=hs, build_top_subtools_fn=telemetry_scanner._build_top_subtools, effective_product_fn=_effective_record_product, is_handshake_fn=_is_handshake_record, display_tz=DISPLAY_TZ)
+    with _WIRE_RING_LOCK:
+        if len(_WIRE_WIN_CACHE) >= 16: _WIRE_WIN_CACHE.clear()
+        _WIRE_WIN_CACHE[win_key] = out
+    return dict(out)
 
 def slice_bundle_from_ledger(
     ledger: FleetLedger, *, period: str = "last_90d", style: str = "default", timeframe: str = "", horizon_mode: str = "",
     offset: int = 0, anchor_date: str = "", project_id: str = "", include_ascii: bool = True, compact_sessions: bool = False,
-    allow_stale_sidecars: bool = True, quota_override: dict[str, Any] | None = None,
+    allow_stale_sidecars: bool = True, quota_override: dict[str, Any] | None = None, resolution: str = "",
 ) -> dict[str, Any]:
     """Layer-2 pure in-memory Window & Project Slicer executing strictly from Layer-1 RAM."""
     now_loc = datetime.now(DISPLAY_TZ); today = now_loc.date()
     start_d, end_d, p_label, pk, tf, hm, anchor, offset = _resolve_window_bounds(period, timeframe, horizon_mode, offset, anchor_date, today)
-    s_iso, e_iso = start_d.strftime("%Y-%m-%d"), end_d.strftime("%Y-%m-%d")
+    s_iso, e_iso, res_val = start_d.strftime("%Y-%m-%d"), end_d.strftime("%Y-%m-%d"), str(resolution or "").strip().lower()
     with ledger.lock, model_pricing.cached_catalog_scope():
         quota_info, main_mk, main_switch_date = _build_nonblocking_quota_info(ledger, quota_override=quota_override), ledger.main_mk, ledger.main_switch_date
         full_conv_cache, full_db_convs = dict(ledger.conv_cache), dict(ledger.db_convs)
@@ -418,63 +424,54 @@ def slice_bundle_from_ledger(
         trimmed_days = [x["date"] for x in chart_days] if tf == "year" else [x["date"] for x in (chart_days[max(0, next((i for i, x in enumerate(chart_days) if x["steps"] > 0), 0) - 1):] if len(chart_days) > 7 else chart_days)]
         tree_for_series = {"projects": [tp for tp in (tree_bundle.get("projects") or []) if str(tp.get("project_id") or "") == target_pid]} if target_pid else tree_bundle
         cand_cids = set(agg["root_sess_stats"]) | {str(s.get("conversation_id") or "") for tp in (tree_for_series.get("projects") or []) for s in (tp.get("sessions") or [])}
-        series_pkg = build_series_and_project_hierarchy(period_key=pk, trimmed_days=trimmed_days, today_iso=today.strftime("%Y-%m-%d"), now_hour=now_loc.hour, s1_tot_steps=agg["s1_tot_steps"], s1_tot_toks=agg["s1_tot_toks"], s1_tot_cost=agg["s1_tot_cost"], s1_mod_steps=agg["s1_mod_steps"], s1_mod_toks=agg["s1_mod_toks"], s1_mod_cost=agg["s1_mod_cost"], s1_sub_steps=agg["s1_sub_steps"], s1_sub_toks=agg["s1_sub_toks"], s1_sub_cost=agg["s1_sub_cost"], s1_ws_steps=agg["s1_ws_steps"], all_ws_list=tbl["all_ws_list"], subagent_list=tbl["subagent_list"], root_sess_stats=agg["root_sess_stats"], db_convs=db_convs, projects_map=projects_map, tree_bundle=tree_for_series, l24_slots=tbl["l24_slots"], has_l24=tbl["has_last_24h"], retired_cids=(cand_cids & retired_all), bg_dir=ledger.bg_dir, brain_dir=ledger.brain_dir, archived_projects=agg.get("archived_projects"))
+        series_pkg = _call_supported(build_series_and_project_hierarchy, period_key=pk, trimmed_days=trimmed_days, today_iso=today.strftime("%Y-%m-%d"), now_hour=now_loc.hour, s1_tot_steps=agg["s1_tot_steps"], s1_tot_toks=agg["s1_tot_toks"], s1_tot_cost=agg["s1_tot_cost"], s1_mod_steps=agg["s1_mod_steps"], s1_mod_toks=agg["s1_mod_toks"], s1_mod_cost=agg["s1_mod_cost"], s1_sub_steps=agg["s1_sub_steps"], s1_sub_toks=agg["s1_sub_toks"], s1_sub_cost=agg["s1_sub_cost"], s1_ws_steps=agg["s1_ws_steps"], all_ws_list=tbl["all_ws_list"], subagent_list=tbl["subagent_list"], root_sess_stats=agg["root_sess_stats"], db_convs=db_convs, projects_map=projects_map, tree_bundle=tree_for_series, l24_slots=tbl["l24_slots"], has_l24=tbl["has_last_24h"], retired_cids=(cand_cids & retired_all), bg_dir=ledger.bg_dir, brain_dir=ledger.brain_dir, archived_projects=agg.get("archived_projects"), resolution=res_val)
         slot_groups, p_hier = series_pkg.pop("groups", []), series_pkg["project_hierarchy"]
-        if target_pid and fleet_idx is not None:
-            p_hier["total_sessions_count"], p_hier["latest_session_id"] = fleet_idx["total_sessions_count"], fleet_idx["latest_session_id"]
-        elif compact_sessions:
-            compact_project_hierarchy_sessions(p_hier)
+        if target_pid and fleet_idx is not None: p_hier["total_sessions_count"], p_hier["latest_session_id"] = fleet_idx["total_sessions_count"], fleet_idx["latest_session_id"]
+        elif compact_sessions: compact_project_hierarchy_sessions(p_hier)
         err_convs = ledger.error_events_cache.setdefault("conversations", {})
         prev_err_sig = {k: (v.get("mtime"), v.get("size")) for k, v in err_convs.items() if isinstance(v, dict)}
         pre_statted = {cid: (float(cd.get("mtime") or 0.0), int(cd.get("size") or 0)) for cid, cd in full_conv_cache.items() if isinstance(cd, dict) and cd.get("mtime") is not None}
         ch_fn = getattr(code_health_mod, "get_code_health_summary_cached", code_health_mod.get_code_health_summary)
+        wire_fast = None if target_pid else _wire_telemetry_fast(ledger.bg_dir, ledger.data_dir, allow_stale=allow_stale_sidecars, s_iso=s_iso, e_iso=e_iso)
         bundle = _call_supported(
-            _assemble_stats_output,
-            agg=agg, tbl=tbl, series_pkg=series_pkg, slot_groups=slot_groups, p_hier=p_hier, heatmap_series=tbl["heatmap_series"], tree_bundle=tree_bundle, quota_info=quota_info,
+            _assemble_stats_output, agg=agg, tbl=tbl, series_pkg=series_pkg, slot_groups=slot_groups, p_hier=p_hier, heatmap_series=tbl["heatmap_series"], tree_bundle=tree_bundle, quota_info=quota_info,
             db_convs=db_convs, projects_map=projects_map, fleet_idx=fleet_idx, target_pid=target_pid, archived_convs=archived_convs,
             sess_s1_steps={rc: rs["s1_steps"] for rc, rs in agg["root_sess_stats"].items()} if target_pid else {},
             sess_s1_toks={rc: rs["s1_toks"] for rc, rs in agg["root_sess_stats"].items()} if target_pid else {},
             sess_s1_cost={rc: rs["s1_cost"] for rc, rs in agg["root_sess_stats"].items()} if target_pid else {},
             start_d=start_d, end_d=end_d, today=today, now_loc=now_loc, anchor=anchor, pk=pk, p_label=p_label, s_iso=s_iso, e_iso=e_iso, tf=tf, hm=hm, offset=offset,
-            style=style, bg_dir=ledger.bg_dir, include_ascii=include_ascii, base_data=ledger.data_dir, config_dir=ledger.config_dir, full_conv_cache=full_conv_cache, ledger=ledger.cost_ledger,
-            conv_cache=conv_cache, live_sess_map=live_sess_map,
-            recent_ctx={"conv_cache": conv_cache, "full_live_cids": full_live_cids, "parent_model_map": parent_model_map, "main_mk": main_mk, "main_switch_date": main_switch_date, "agent_target_map": agent_target_map, "brain_dir": ledger.brain_dir, "project_id": project_id, "persist_history": False, "persist_errors": False, "ram_events_cache": ledger.error_events_cache, "pre_statted": pre_statted, "allow_stale_sidecars": allow_stale_sidecars, "wire_telemetry": _wire_telemetry_fast(ledger.bg_dir, ledger.data_dir, allow_stale=allow_stale_sidecars), "code_health": _call_supported(ch_fn, bg_dir=ledger.bg_dir, max_stale_s=300.0, allow_stale=allow_stale_sidecars), "project_scope_fn": lambda *a, **kw: _call_supported(build_project_scope_payload, *a, **{"bg_dir": ledger.bg_dir, "brain_dir": ledger.brain_dir, **kw})},
+            style=style, bg_dir=ledger.bg_dir, include_ascii=include_ascii, base_data=ledger.data_dir, config_dir=ledger.config_dir, full_conv_cache=full_conv_cache, ledger=ledger.cost_ledger, conv_cache=conv_cache, live_sess_map=live_sess_map, resolution=res_val,
+            recent_ctx={"conv_cache": conv_cache, "full_live_cids": full_live_cids, "parent_model_map": parent_model_map, "main_mk": main_mk, "main_switch_date": main_switch_date, "agent_target_map": agent_target_map, "brain_dir": ledger.brain_dir, "project_id": project_id, "persist_history": False, "persist_errors": False, "ram_events_cache": ledger.error_events_cache, "pre_statted": pre_statted, "allow_stale_sidecars": allow_stale_sidecars, "wire_telemetry": wire_fast, "code_health": _call_supported(ch_fn, bg_dir=ledger.bg_dir, max_stale_s=300.0, allow_stale=allow_stale_sidecars), "project_scope_fn": lambda *a, **kw: _call_supported(build_project_scope_payload, *a, **{"bg_dir": ledger.bg_dir, "brain_dir": ledger.brain_dir, **kw})},
         )
         if bool(ledger.error_events_cache.get("dirty")) or {k: (v.get("mtime"), v.get("size")) for k, v in err_convs.items() if isinstance(v, dict)} != prev_err_sig:
             ledger.error_events_cache["dirty"] = False; ledger.error_dirty = True
         ledger.slice_count += 1
         return bundle
 
-
 def get_or_slice_stats_bundle(
     brain_dir: Path | None = None, db_file: Path | None = None, agy_config_dir: Path | None = None, bg_dir: Path | None = None,
     period: str = "last_90d", *, style: str = "default", data_dir: Path | None = None, config_dir: Path | None = None,
     timeframe: str = "", horizon_mode: str = "", offset: int = 0, anchor_date: str = "", project_id: str = "",
-    include_ascii: bool = True, compact_sessions: bool = False, persist_async: bool = True, allow_stale_sidecars: bool = True, quota_override: dict[str, Any] | None = None,
+    include_ascii: bool = True, compact_sessions: bool = False, persist_async: bool = True, allow_stale_sidecars: bool = True, quota_override: dict[str, Any] | None = None, resolution: str = "",
 ) -> dict[str, Any]:
     """Refresh Layer-1 RAM ledger incrementally, slice bundle via Layer 2, and enqueue/flush disk persists."""
     key, base_data, eff_brain, eff_db, eff_cfg, eff_bg = _resolve_fleet_paths(brain_dir, db_file, agy_config_dir, bg_dir, data_dir, config_dir)
-    with _FLEET_LOCK:
-        ledger = _FLEET_LEDGERS.get(key) or _FLEET_LEDGERS.setdefault(key, FleetLedger(key, base_data, eff_brain, eff_db, eff_cfg, eff_bg))
+    with _FLEET_LOCK: ledger = _FLEET_LEDGERS.get(key) or _FLEET_LEDGERS.setdefault(key, FleetLedger(key, base_data, eff_brain, eff_db, eff_cfg, eff_bg))
     with ledger.lock:
-        if not (allow_stale_sidecars and ledger.refresh_count > 0 and (time.monotonic() - ledger.last_refresh_mono) < 8.0):
-            refresh_ledger(ledger)
-    bundle = slice_bundle_from_ledger(ledger, period=period, style=style, timeframe=timeframe, horizon_mode=horizon_mode, offset=offset, anchor_date=anchor_date, project_id=project_id, include_ascii=include_ascii, compact_sessions=compact_sessions, allow_stale_sidecars=allow_stale_sidecars, quota_override=quota_override)
+        if not (allow_stale_sidecars and ledger.refresh_count > 0 and (time.monotonic() - ledger.last_refresh_mono) < 8.0): refresh_ledger(ledger)
+    bundle = slice_bundle_from_ledger(ledger, period=period, style=style, timeframe=timeframe, horizon_mode=horizon_mode, offset=offset, anchor_date=anchor_date, project_id=project_id, include_ascii=include_ascii, compact_sessions=compact_sessions, allow_stale_sidecars=allow_stale_sidecars, quota_override=quota_override, resolution=resolution)
     enqueue_async_persist(ledger)
-    if not persist_async:
-        flush_pending_persists(eff_bg)
+    if not persist_async: flush_pending_persists(eff_bg)
     return bundle
-
 
 def invalidate_fleet_index(bg_dir: Path | None = None) -> int:
     """Drop cached RAM FleetLedger(s) and pending async writes for bg_dir (or all environments)."""
     bg_res, removed = (str(Path(bg_dir).expanduser().resolve()) if bg_dir is not None else None), 0
     with _FLEET_LOCK:
-        for k in [k for k in _FLEET_LEDGERS if bg_res is None or k[4] == bg_res]:
-            del _FLEET_LEDGERS[k]; removed += 1
+        for k in [k for k in _FLEET_LEDGERS if bg_res is None or k[4] == bg_res]: del _FLEET_LEDGERS[k]; removed += 1
     with _PERSIST_LOCK:
-        for pk in [pk for pk in _PENDING_PERSISTS if bg_res is None or pk[0] == bg_res]:
-            _PENDING_PERSISTS.pop(pk, None)
+        for pk in [pk for pk in _PENDING_PERSISTS if bg_res is None or pk[0] == bg_res]: _PENDING_PERSISTS.pop(pk, None)
+    with _WIRE_RING_LOCK: _WIRE_LEDGER_CACHE.clear(); _WIRE_WIN_CACHE.clear()
     return removed
 
 def get_ledger_stats() -> dict[str, Any]:

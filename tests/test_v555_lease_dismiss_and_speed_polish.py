@@ -13,11 +13,7 @@ SRC_DIR, WEB_DIR, V9_DIR = ROOT_DIR / "src", ROOT_DIR / "web", ROOT_DIR / "web" 
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from agy_nexus import (  # noqa: E402
-    config as cfg, lease_requests, lease_web_routes, model_pricing, notifications_web_api,
-    passkey_auth, passkey_store, relay_bus, session_leases, speed_telemetry,
-    telemetry_scanner, web_auth_routes, web_push, web_routes, webhook_notifier,
-)
+from agy_nexus import config as cfg, lease_requests, lease_web_routes, model_pricing, notifications_web_api, passkey_auth, passkey_store, relay_bus, session_leases, speed_telemetry, telemetry_scanner, web_auth_routes, web_push, web_routes, webhook_notifier  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -431,28 +427,28 @@ def test_five_model_speed_resolution_buckets_and_plot_vm(tmp_path: Path) -> None
         "c_psent": {"sub_turns": [mk_t("2026-12-26", now_ep - 3000, "H")]},
         "c_main": {"sub_turns": [mk_t("2026-12-26", now_ep - 900, "H"), mk_t("2026-12-25", now_ep - 90000, "M")]},
     }
-    db_convs = {
-        "c_surg": {"is_subagent": True, "agent_name": "gemini-surgeon", "last_updated_ts": now_ep - 600},
-        "c_spec": {"is_subagent": True, "agent_name": "gemini-specialist", "last_updated_ts": now_ep - 1200},
-        "c_arch": {"is_subagent": True, "agent_name": "lead-architect", "last_updated_ts": now_ep - 1800},
-        "c_scout": {"is_subagent": True, "agent_name": "repo-scout", "last_updated_ts": now_ep - 2400},
-        "c_psent": {"is_subagent": True, "agent_name": "partner-sentinel", "last_updated_ts": now_ep - 3000},
-        "c_main": {"is_subagent": False, "agent_name": "", "last_updated_ts": now_ep - 900},
-    }
+    sub_roles = (("c_surg", "gemini-surgeon", 600), ("c_spec", "gemini-specialist", 1200), ("c_arch", "lead-architect", 1800), ("c_scout", "rapid-prototyper", 2400), ("c_psent", "partner-sentinel", 3000))
+    db_convs = {**{c: {"is_subagent": True, "agent_name": r, "last_updated_ts": now_ep - off} for c, r, off in sub_roles}, "c_main": {"is_subagent": False, "agent_name": "", "last_updated_ts": now_ep - 900}}
     p14 = speed_telemetry.build_speed_first_pass_payload(conv_cache, db_convs, s_iso="2026-12-13", e_iso="2026-12-26", now_ep=now_ep, main_mk="carbon")
     p90 = speed_telemetry.build_speed_first_pass_payload(conv_cache, db_convs, s_iso="2026-10-01", e_iso="2026-12-26", now_ep=now_ep, main_mk="carbon")
     p120 = speed_telemetry.build_speed_first_pass_payload(conv_cache, db_convs, s_iso="2026-08-29", e_iso="2026-12-26", now_ep=now_ep, main_mk="carbon")
     assert (p14["bucket_label"], p14["bucket_seconds"]) == ("6h", 21600) and (p90["bucket_label"], p90["bucket_seconds"]) == ("1d", 86400) and (p120["bucket_label"], p120["bucket_seconds"]) == ("7d", 604800)
 
     by_role, by_model = {r["key"]: r for r in p14["by_role"]}, {m["key"]: m for m in p14["by_model"]}
-    assert set(by_role) == {"gemini-surgeon", "gemini-specialist", "lead-architect", "repo-scout", "partner-sentinel"}
-    assert "swarm-orchestrator" not in by_role and all(r["r"] != "swarm-orchestrator" for r in p14["runs"])
-    assert p14["total_runs"] == 8 and p14["model_total_runs"] == 10 and len(p14["runs"]) != len(p14["model_runs"])
+    cols = p14["scatter_cols"]
+    r_idx, e_idx, fp_idx, mn_idx = cols.index("r"), cols.index("e"), cols.index("fp"), cols.index("mn")
+    r_tbl = p14["scatter_tables"]["r"]
+    sub_scatter = [row for row in p14["scatter_runs"] if row[mn_idx] == 0]
+    assert set(by_role) == {"gemini-surgeon", "gemini-specialist", "lead-architect", "rapid-prototyper", "partner-sentinel"}
+    assert "swarm-orchestrator" not in by_role and all(r_tbl[row[r_idx]] != "swarm-orchestrator" for row in sub_scatter)
+    assert p14["scatter_mode"] == "individual" and p14["runs"] == [] and p14["model_runs"] == []
+    assert p14["total_runs"] == 8 and p14["model_total_runs"] == 10 and len(sub_scatter) == 8 and len(p14["scatter_runs"]) == 10
     assert set(by_model) == {"hydrogen", "neon", "carbon", "helium", "claude_sonnet_5_5"}
     assert "swarm-orchestrator" in by_model["carbon"]["active_roles"] and by_model["carbon"]["is_read_only"] is False
     assert speed_telemetry.build_speed_first_pass_payload({"c_m": {"sub_turns": [mk_t("2026-12-26", now_ep - 60, "H", 2, 0)]}}, {"c_m": {"is_subagent": False, "agent_name": "", "last_updated_ts": now_ep - 60}}, s_iso="2026-12-26", e_iso="2026-12-26", now_ep=now_ep, main_mk="carbon")["by_model"][0]["is_read_only"] is False
-    surg_slice = next(r for r in p14["runs"] if r["r"] == "gemini-surgeon" and r["e"] == "H")
-    assert surg_slice["n"] == 3 and 0.0 < surg_slice["fp"] < 100.0 and surg_slice["fp"] == pytest.approx(66.7)
+    surg_runs = [row for row in sub_scatter if r_tbl[row[r_idx]] == "gemini-surgeon" and row[e_idx] == "H"]
+    surg_h = next(c for c in p14["effort_medians"]["subagents"] if c["key"] == "gemini-surgeon" and c["effort"] == "H")
+    assert len(surg_runs) == 3 and sorted(row[fp_idx] for row in surg_runs) == [0.0, 100.0, 100.0] and surg_h["runs"] == 3 and surg_h["clean_pct"] == pytest.approx(66.7)
 
     sub_eff, mod_eff = p14["effort_medians"]["subagents"], p14["effort_medians"]["models"]
     assert len(sub_eff) == 6 and all("role" in c and c["key"] == c["role"] for c in sub_eff)
@@ -465,6 +461,7 @@ def test_five_model_speed_resolution_buckets_and_plot_vm(tmp_path: Path) -> None
     assert "font-size: 0.625rem" in css_txt.split(".v9-speed-axis-cap {", 1)[1].split("}", 1)[0]
     assert "margin-inline-end" in css_txt.split(".v9-speed-swatch {", 1)[1].split("}", 1)[0]
 
+    plot_loads = "\n".join(f'vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / f))}, "utf-8"), ctx);' for f in ("v9_speed_log.js", "v9_speed_trends.js", "v9_speed_runs.js", "v9_speed_plot.js"))
     plot_vm = f"""
 const assert = require("node:assert/strict"), fs = require("node:fs"), vm = require("node:vm");
 function mkEl(tag) {{
@@ -475,27 +472,28 @@ function mkEl(tag) {{
     classList: {{ add() {{}}, remove() {{}} }}, addEventListener() {{}}, querySelector: () => null, getBoundingClientRect: () => ({{ width: 900, height: 280 }}),
   }};
 }}
-const ctx = {{ window: null, globalThis: null, Math, Number, String, Array, Object, Set, Map, JSON, RegExp, console, document: {{ createElement: mkEl, createElementNS: (_ns, t) => mkEl(t), addEventListener() {{}} }} }};
+const ctx = {{ window: null, globalThis: null, Math, Number, String, Array, Object, Set, Map, WeakMap, WeakSet, Int32Array, Error, JSON, RegExp, console, document: {{ createElement: mkEl, createElementNS: (_ns, t) => mkEl(t), addEventListener() {{}} }} }};
 ctx.window = ctx.globalThis = ctx;
-vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_speed_plot.js"))}, "utf-8"), ctx);
+{plot_loads}
 const host = mkEl("div"), payload = {json.dumps(p14)}, palette = {{ hydrogen: "#2563eb", neon: "#7c3aed", carbon: "#0f766e", helium: "#d97706", claude_sonnet_5_5: "#dc2626" }};
-const collect = (root) => {{
-  const d = [], r = [];
-  (function walk(n) {{ const toks = (n.attrs.class || "").split(/\\s+/); if (toks.includes("v9-speed-dot")) d.push(n); if (toks.includes("v9-speed-ring")) r.push(n); n.children.forEach(walk); }})(root);
-  return {{ d, r }};
+const collect = (root) => {{ const d = [], r = []; (function walk(n) {{ const t = (n.attrs.class || "").split(/\\s+/); if (t.includes("v9-speed-dot")) d.push(n); if (t.includes("v9-speed-ring")) r.push(n); n.children.forEach(walk); }})(root); return {{ d, r }}; }};
+const checkRings = (rings) => {{
+  assert.strictEqual(new Set(rings.map((r) => r.attrs["data-speed-pop-id"])).size, rings.length);
+  for (const r of rings) {{ const st = r.children.find((c) => c.tagName === "CIRCLE").attrs.stroke; assert.notStrictEqual(st, "var(--text-primary)"); assert.ok(Object.values(palette).includes(st), "Unexpected ring stroke: " + st); }}
 }};
 ctx.AgyV9.SpeedPlot.renderPlot(host, {{ data: payload, view: "models", overlay: "scatter", getColor: (k) => palette[k] || "#111111" }});
-const {{ d: dots, r: rings }} = collect(host);
-assert.strictEqual(dots.length, payload.model_runs.length);
-assert.strictEqual(rings.length, payload.effort_medians.models.length);
-assert.strictEqual(new Set(rings.map((r) => r.attrs["data-speed-pop-id"])).size, rings.length);
-for (const r of rings) {{
-  const stroke = r.children.find((c) => c.tagName === "CIRCLE").attrs.stroke;
-  assert.notStrictEqual(stroke, "var(--text-primary)");
-  assert.ok(Object.values(palette).includes(stroke), "Unexpected ring stroke: " + stroke);
-}}
+const {{ d: dots, r: spanRings }} = collect(host);
+assert.strictEqual(dots.length, payload.scatter_runs.length);
+assert.strictEqual(spanRings.length, payload.by_model.length);
+assert.ok(spanRings.every((r) => r.attrs["data-span-badge"] === "S"));
+checkRings(spanRings);
+ctx.AgyV9.SpeedPlot.renderPlot(host, {{ data: payload, view: "models", overlay: "scatter", difficulty: "split", getColor: (k) => palette[k] || "#111111" }});
+const {{ d: dotsSplit, r: effRings }} = collect(host);
+assert.strictEqual(dotsSplit.length, payload.scatter_runs.length);
+assert.strictEqual(effRings.length, payload.effort_medians.models.length);
+checkRings(effRings);
 const host2 = mkEl("div");
-ctx.AgyV9.SpeedPlot.renderPlot(host2, {{ data: {{ runs: [{{ r: "lead-architect", e: "H", sps: 1.2, fp: 90, rw: 5, clean: 90, b: "5h", n: 1 }}], effort_medians: {{ subagents: [{{ key: "lead-architect", sps: 1.2, clean: 90 }}] }} }}, view: "subagents", overlay: "scatter" }});
+ctx.AgyV9.SpeedPlot.renderPlot(host2, {{ data: {{ runs: [{{ r: "lead-architect", e: "H", sps: 1.2, fp: 90, rw: 5, clean: 90, b: "5h", n: 1 }}], effort_medians: {{ subagents: [{{ key: "lead-architect", sps: 1.2, clean: 90 }}] }} }}, view: "subagents", overlay: "scatter", difficulty: "split" }});
 assert.strictEqual(collect(host2).r.length, 0);
 console.log(JSON.stringify({{ ok: true }}));
 """

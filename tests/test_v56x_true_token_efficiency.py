@@ -68,6 +68,7 @@ def test_v56x_speed_log_plot_trends_card_and_help_node_vm() -> None:
     files = [
         str(V9_DIR / "v9_speed_log.js"),
         str(V9_DIR / "v9_speed_trends.js"),
+        str(V9_DIR / "v9_speed_runs.js"),
         str(V9_DIR / "v9_speed_plot.js"),
         str(V9_DIR / "v9_speed_card.js"),
         str(V9_DIR / "v9_plot_help.js"),
@@ -111,10 +112,17 @@ for (const f of {json.dumps(files)}) vm.runInContext(fs.readFileSync(f, "utf8"),
 
 const SL = ctx.V9SpeedLog;
 assert.strictEqual(SL.isLogTokKey("tokens"), true);
+assert.strictEqual(SL.isLogSpsKey("sps"), true);
+assert.strictEqual(SL.isLogSpsKey("sec_per_step"), true);
+assert.strictEqual(SL.isLogSpsKey("median_sps"), true);
+assert.strictEqual(SL.isLogSpsKey("cache"), false);
 assert.strictEqual(SL.isCacheTokView("tokens", "cache", "cache"), true);
-assert.strictEqual(SL.isCacheTokView("sps", "clean", "first_pass"), false);
+assert.strictEqual(SL.isCacheTokView("tokens", "sps", "pace"), false);
 assert.strictEqual(SL.fmtTokCompact(10000), "10k");
 assert.strictEqual(SL.fmtTokCompact(1000000), "1M");
+for (const [v, exp] of [[0.25, "0.25s"], [0.5, "0.5s"], [1, "1s"], [2.5, "2.5s"], [10, "10s"], [20, "20s"], [60, "60s"], [null, "--"]]) {{
+  assert.strictEqual(SL.fmtSpsTick(v), exp);
+}}
 assert.ok(Math.abs(SL.effectiveUncachedLoad(100000, 80) - 28000) < 1e-6);
 assert.strictEqual(SL.effectiveUncachedLoad(100000, 0), 100000);
 assert.strictEqual(SL.effectiveUncachedLoad(100000, 100), 10000);
@@ -124,6 +132,14 @@ assert.ok(dom.ticks.length >= 2 && dom.ticks.length <= 6);
 assert.strictEqual(dom.sx(0, 48, 600), null);
 assert.strictEqual(dom.sx(-50, 48, 600), null);
 assert.ok(dom.sx(10000, 48, 600) < dom.sx(100000, 48, 600));
+
+const spsDom = SL.computeSpsLogDomain([0.5, 2, 18, 55]);
+assert.ok(spsDom.ticks.length >= 2 && spsDom.ticks.length <= 6);
+assert.ok(spsDom.ticks.every((t) => SL.fmtSpsTick(t).endsWith("s")));
+assert.strictEqual(spsDom.sy(0, 30, 260), null);
+assert.strictEqual(spsDom.sy(-1, 30, 260), null);
+assert.ok(spsDom.sy(1, 30, 260) > spsDom.sy(20, 30, 260));
+assert.ok(SL.computeSpsLogDomain([2.0]).ticks.length >= 2);
 
 const levels = SL.pickContourLevels(dom.lo, dom.hi);
 assert.ok(levels.length >= 2 && levels.length <= 3, "Expected 2-3 equal-burn contour levels");
@@ -136,20 +152,42 @@ const layer = SL.renderEqualBurnContours(svg, {{
 assert.ok(layer && layer.children.some((c) => c.attrs.class === "v9-speed-contour"));
 assert.ok(layer.children.some((c) => c.attrs.class === "v9-speed-contour-lbl" && c.textContent.endsWith(" uncached eq")));
 
-const stops = ctx.V9.SpeedTrends.buildTrendStops(
-  {{ runs: 30, clean_pct: 90, cache_pct: 80, tokens_per_run: 100000, horizons: {{ span: {{ runs: 30, cache_pct: 80, tokens_per_run: 100000 }}, "7d": {{ runs: 12, cache_pct: 72, tokens_per_run: 80000 }}, "5h": {{ runs: 4, cache_pct: 64, tokens_per_run: 35000 }} }} }},
-  "tokens", "cache", {{ period: {{ label: "MTD" }} }},
-);
-assert.strictEqual(stops.length, 3, "Expected distinct log-token stops 100k -> 80k -> 35k");
+const T = ctx.V9.SpeedTrends;
+for (const [inp, exp] of [
+  ["ytd", "Y"], [{{ period: {{ preset: "52w" }} }}, "Y"], [{{ period: {{ timeframe: "year", horizon_mode: "to_date" }} }}, "Y"],
+  ["qtd", "Q"], [{{ period: {{ preset: "90d" }} }}, "Q"], [{{ period: {{ timeframe: "quarter", horizon_mode: "to_date" }} }}, "Q"],
+  ["mtd", "M"], [{{ period: {{ preset: "30d" }} }}, "M"], [{{ period: {{ timeframe: "month", horizon_mode: "to_date" }} }}, "M"],
+  ["wtd", "W"], [{{ period: {{ preset: "7d" }} }}, "W"], [{{ period: {{ timeframe: "week", horizon_mode: "to_date" }} }}, "W"],
+  ["today", "D"], [{{ period: {{ preset: "1d" }} }}, "D"],
+  ["Dec 2026", "S"], [{{ period: {{ label: "Dec 2026" }} }}, "S"],
+]) {{
+  assert.strictEqual(T.resolveSpanLetter(inp), exp, "resolveSpanLetter failed for " + JSON.stringify(inp));
+}}
 
-const dedup = ctx.V9.SpeedTrends.buildTrendStops(
-  {{ runs: 10, cache_pct: 80, tokens_per_run: 100000, horizons: {{ span: {{ runs: 10, cache_pct: 80, tokens_per_run: 100000 }}, "7d": {{ runs: 10, cache_pct: 80, tokens_per_run: 100000 }} }} }},
-  "tokens", "cache", {{ period: {{ label: "MTD" }} }},
-);
-assert.strictEqual(dedup.length, 1);
+const offsetItem = {{ runs: 30, clean_pct: 90, cache_pct: 80, tokens_per_run: 100000, sec_per_step: 4.0, horizons: {{ span: {{ runs: 30, cache_pct: 80, tokens_per_run: 100000, sec_per_step: 4.0 }}, "7d": {{ runs: 12, cache_pct: 72, tokens_per_run: 80000, sec_per_step: 2.0 }}, "5h": {{ runs: 4, cache_pct: 64, tokens_per_run: 35000, sec_per_step: 0.8 }} }} }};
+const stops = T.buildTrendStops(offsetItem, "tokens", "cache", {{ period: {{ label: "MTD" }} }});
+assert.strictEqual(stops.length, 3, "Expected distinct log-token stops 100k -> 80k -> 35k");
+assert.strictEqual(JSON.stringify(stops.map((s) => s.label)), JSON.stringify(["M", "7d", "5h"]));
+assert.strictEqual(JSON.stringify(T.buildTrendStops(offsetItem, "tokens", "cache", {{ period: {{ label: "QTD" }} }}).map((s) => s.label)), JSON.stringify(["Q", "7d", "5h"]));
+assert.strictEqual(JSON.stringify(T.buildTrendStops(offsetItem, "tokens", "cache", {{ period: {{ label: "YTD" }} }}).map((s) => s.label)), JSON.stringify(["Y", "7d", "5h"]));
+const spsStops = T.buildTrendStops(offsetItem, "tokens", "sps", {{ period: {{ label: "Dec 2026" }} }});
+assert.strictEqual(JSON.stringify(spsStops.map((s) => s.label)), JSON.stringify(["S", "7d", "5h"]));
+assert.strictEqual(JSON.stringify(spsStops.map((s) => s.y)), JSON.stringify([4.0, 2.0, 0.8]));
+
+const overlapItem = {{ runs: 10, cache_pct: 80, tokens_per_run: 100000, sec_per_step: 2.5, horizons: {{ span: {{ runs: 10, cache_pct: 80, tokens_per_run: 100000, sec_per_step: 2.5 }}, "7d": {{ runs: 10, cache_pct: 80, tokens_per_run: 100000, sec_per_step: 2.5 }} }} }};
+for (const [lbl, exp] of [["MTD", "M\u00b77d"], ["QTD", "Q\u00b77d"], ["YTD", "Y\u00b77d"], ["WTD", "W"], ["Dec 2026", "S\u00b77d"]]) {{
+  const merged = T.buildTrendStops(overlapItem, "tokens", "cache", {{ period: {{ label: lbl }} }});
+  assert.strictEqual(merged.length, 1);
+  assert.strictEqual(merged[0].label, exp);
+  const mergedSps = T.buildTrendStops(overlapItem, "tokens", "sps", {{ period: {{ label: lbl }} }});
+  assert.strictEqual(mergedSps.length, 1);
+  assert.strictEqual(mergedSps[0].label, exp);
+}}
+const zeroSpsItem = {{ runs: 10, tokens_per_run: 50000, sec_per_step: 0, horizons: {{ span: {{ runs: 10, tokens_per_run: 50000, sec_per_step: 0 }}, "5h": {{ runs: 2, tokens_per_run: 25000, sec_per_step: 1.5 }} }} }};
+assert.strictEqual(JSON.stringify(T.buildTrendStops(zeroSpsItem, "tokens", "sps", {{ period: {{ label: "MTD" }} }}).map((s) => s.label)), JSON.stringify(["5h"]));
 
 const helpTxt = JSON.stringify(ctx.V9.PlotHelp.getContent("speed"));
-assert.ok(helpTxt.includes("0% to 100%") && helpTxt.includes("Efficiency Map"));
+assert.ok(helpTxt.includes("Cache Hit Rate") && helpTxt.includes("Efficiency Map"));
 
 // Demo fallback emits positive tk + p25_tokens/p75_tokens + horizon tokens_per_run
 const demoPayload = {{
@@ -161,11 +199,15 @@ ctx.V9DemoSpeed.decorateSpeed(demoPayload);
 const r0 = demoPayload.speed_first_pass.by_role[0];
 assert.ok(r0.tokens_per_run > 0 && r0.p25_tokens > 0 && r0.p75_tokens > r0.p25_tokens);
 assert.ok(r0.horizons.span.tokens_per_run > 0);
-assert.ok(demoPayload.speed_first_pass.runs.every((x) => x.tk > 0));
+assert.strictEqual(demoPayload.speed_first_pass.scatter_mode, "individual");
+assert.ok(demoPayload.speed_first_pass.scatter_runs.length > 0);
+assert.strictEqual(demoPayload.speed_first_pass.runs.length, 0);
+const tkIdx = demoPayload.speed_first_pass.scatter_cols.indexOf("tk");
+assert.ok(tkIdx >= 0 && demoPayload.speed_first_pass.scatter_runs.every((r) => r[tkIdx] > 0));
 
 // Contours toggle: default ON, renders contours only when Cache Efficiency + showContours !== false, persists v9_speed_show_contours
-const hostOn = makeEl("div"), hostOff = makeEl("div"), hostFp = makeEl("div");
-hostOn.clientWidth = 640; hostOff.clientWidth = 640; hostFp.clientWidth = 640;
+const hostOn = makeEl("div"), hostOff = makeEl("div"), hostPace = makeEl("div");
+hostOn.clientWidth = 640; hostOff.clientWidth = 640; hostPace.clientWidth = 640;
 const plotData = {{
   by_role: [
     {{ key: "gemini-surgeon", label: "Gemini Surgeon", runs: 20, cache_pct: 82, clean_pct: 90, sps: 3.1, tokens_per_run: 50000 }},
@@ -179,21 +221,58 @@ const plotData = {{
 const hasContourLayer = (h) => h.children.some((c) => c.tagName === "svg" && c.children.some((g) => g.attrs.class === "v9-speed-contour-layer"));
 ctx.V9.SpeedPlot.renderPlot(hostOn, {{ data: plotData, view: "subagents", xKey: "tokens", yKey: "cache", preset: "cache", showContours: true }});
 ctx.V9.SpeedPlot.renderPlot(hostOff, {{ data: plotData, view: "subagents", xKey: "tokens", yKey: "cache", preset: "cache", showContours: false }});
-ctx.V9.SpeedPlot.renderPlot(hostFp, {{ data: plotData, view: "subagents", xKey: "sps", yKey: "clean", preset: "first_pass", showContours: true }});
+ctx.V9.SpeedPlot.renderPlot(hostPace, {{ data: plotData, view: "subagents", xKey: "tokens", yKey: "sps", preset: "pace", showContours: true }});
 assert.strictEqual(hasContourLayer(hostOn), true, "Contours must render by default on Cache Efficiency");
 assert.strictEqual(hasContourLayer(hostOff), false, "Contours must hide when showContours=false");
-assert.strictEqual(hasContourLayer(hostFp), false, "Contours must stay hidden on First-Pass Speed");
+assert.strictEqual(hasContourLayer(hostPace), false, "Contours must stay hidden on Execution Pace");
+const xTicksOf = (h) => {{
+  const svg = h.children.find((c) => c.tagName === "svg");
+  const tg = svg && svg.children.find((g) => g.attrs.class === "v9-speed-tick-layer");
+  const lbls = tg ? tg.children.filter((el) => el.attrs.class === "v9-speed-tick-lbl" && Number.isFinite(Number(el.attrs.y))) : [];
+  if (!lbls.length) return [];
+  const maxY = Math.max(...lbls.map((el) => Number(el.attrs.y)));
+  return lbls.filter((el) => Math.abs(Number(el.attrs.y) - maxY) < 0.5).map((el) => el.textContent);
+}};
+const decData = {{
+  by_role: [{{ key: "gemini-surgeon", label: "Surgeon", runs: 5, sps: 3.0, cache_pct: null, tokens_per_run: 50000 }}, {{ key: "test-auditor", label: "Auditor", runs: 5, sps: 0, cache_pct: 80, tokens_per_run: 50000 }}],
+  by_model: [{{ key: "carbon", label: "Carbon", runs: 10, sps: 2.0, cache_pct: 80, tokens_per_run: 50000 }}],
+  model_runs: [{{ r: "gemini-surgeon", m: "carbon", b: "5h", ch: null, fp: 90, sps: 3.0, tk: 20000000 }}, {{ r: "test-auditor", m: "carbon", b: "7d", ch: 85, fp: 95, sps: 0, tk: 1000 }}],
+  runs: [{{ r: "gemini-surgeon", b: "5h", ch: null, fp: 90, sps: 3.0, tk: 20000000 }}, {{ r: "test-auditor", b: "7d", ch: 85, fp: 95, sps: 0, tk: 1000 }}],
+}};
+const hostDecC = makeEl("div"), hostDecP = makeEl("div"); hostDecC.clientWidth = 760; hostDecP.clientWidth = 760;
+ctx.V9.SpeedPlot.renderPlot(hostDecC, {{ data: decData, view: "subagents", xKey: "tokens", yKey: "cache", preset: "cache", showContours: true }});
+ctx.V9.SpeedPlot.renderPlot(hostDecP, {{ data: decData, view: "subagents", xKey: "tokens", yKey: "sps", preset: "pace", showContours: true }});
+const xtC = xTicksOf(hostDecC), xtP = xTicksOf(hostDecP);
+assert.ok(xtC.length >= 2 && JSON.stringify(xtC) === JSON.stringify(xtP), "X ticks must stay identical across presets despite null Y values: " + JSON.stringify({{ xtC, xtP }}));
+assert.strictEqual(ctx.V9.SpeedCard.getState().preset, "cache", "Default preset must be cache");
 assert.strictEqual(ctx.V9.SpeedCard.getState().showContours, true, "Default showContours must be true");
 
-// Persisted OFF in localStorage v9_speed_show_contours survives reload
-const lsStore = {{ v9_speed_show_contours: "0" }};
-const ctx2 = Object.assign({{}}, ctx, {{
-  localStorage: {{ getItem: (k) => (k in lsStore ? lsStore[k] : null), setItem: (k, v) => {{ lsStore[k] = String(v); }} }},
-}});
-ctx2.window = ctx2; ctx2.globalThis = ctx2; ctx2.AgyV9 = {{}}; ctx2.V9 = ctx2.AgyV9;
-vm.createContext(ctx2);
-vm.runInContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_speed_card.js"))}, "utf8"), ctx2);
-assert.strictEqual(ctx2.V9.SpeedCard.getState().showContours, false, "Reload must restore v9_speed_show_contours=0");
+// Persisted OFF in localStorage v9_speed_show_contours survives reload; retired presets migrate to "cache"; "spread" sanitizes to "scatter"
+for (const retired of ["first_pass", "survival", "rework"]) {{
+  const lsStore = {{ v9_speed_show_contours: "0", agy_v9_speed_card: JSON.stringify({{ overlay: "spread", preset: retired }}) }};
+  const card2 = makeEl("article");
+  const ctx2 = Object.assign({{}}, ctx, {{
+    localStorage: {{ getItem: (k) => (k in lsStore ? lsStore[k] : null), setItem: (k, v) => {{ lsStore[k] = String(v); }} }},
+    document: Object.assign({{}}, ctx.document, {{ getElementById: (id) => (id === "v9SpeedCard" ? card2 : null) }}),
+  }});
+  ctx2.window = ctx2; ctx2.globalThis = ctx2; ctx2.AgyV9 = {{}}; ctx2.V9 = ctx2.AgyV9;
+  vm.createContext(ctx2);
+  vm.runInContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_speed_card.js"))}, "utf8"), ctx2);
+  assert.strictEqual(ctx2.V9.SpeedCard.getState().preset, "cache", "Retired preset must auto-migrate to cache: " + retired);
+  assert.strictEqual(ctx2.V9.SpeedCard.getState().showContours, false, "Reload must restore v9_speed_show_contours=0");
+  assert.strictEqual(ctx2.V9.SpeedCard.getState().overlay, "scatter", "Saved spread must sanitize to scatter");
+  if (retired === "first_pass") {{
+    ctx2.V9.SpeedCard.render({{ speed_first_pass: Object.assign({{ total_runs: 35 }}, plotData) }});
+    assert.strictEqual(ctx2.V9.SpeedCard.getState().effectivePreset, "cache", "effectivePreset must be cache when cache data exists");
+    assert.ok(card2.innerHTML.includes('value="cache" selected') && card2.innerHTML.includes('value="pace"') && !card2.innerHTML.includes('value="first_pass"'));
+    assert.ok(card2.innerHTML.includes('data-speed-overlay="scatter"') && card2.innerHTML.includes('>Runs<'));
+    assert.ok(card2.innerHTML.includes('data-speed-overlay="off"') && card2.innerHTML.includes('>Off<'));
+    assert.ok(!card2.innerHTML.includes('data-speed-overlay="spread"') && !card2.innerHTML.includes('>Spread<'));
+    ctx2.V9.SpeedCard.render({{ speed_first_pass: Object.assign({{ total_runs: 35, has_cache_data: false }}, plotData) }});
+    assert.strictEqual(ctx2.V9.SpeedCard.getState().effectivePreset, "pace", "effectivePreset must fall back to pace when has_cache_data=false");
+    assert.ok(card2.innerHTML.includes('value="pace" selected') && !card2.innerHTML.includes('value="cache"'));
+  }}
+}}
 console.log("VM_OK");
 """
     proc = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=False)
@@ -205,26 +284,36 @@ def test_v56x_registration_budgets_and_demo_snapshot_tokens() -> None:
     from agy_nexus.web_routes import PWA_ASSETS
     import build_web_bundles as bwb
 
-    assert "v9/v9_speed_log.js" in PWA_ASSETS
+    assert "v9/v9_speed_log.js" in PWA_ASSETS and "v9/v9_speed_runs.js" in PWA_ASSETS
     studio_sources = next(srcs for name, _kind, srcs in bwb.BUNDLE_SPECS if name == "v9_studio_js")
-    assert "web/v9/v9_speed_log.js" in studio_sources
-    assert "v9/v9_speed_log.js" in (SRC_DIR / "agy_nexus" / "selftest_runner.py").read_text(encoding="utf-8")
+    assert "web/v9/v9_speed_log.js" in studio_sources and "web/v9/v9_speed_runs.js" in studio_sources
+    selftest_txt = (SRC_DIR / "agy_nexus" / "selftest_runner.py").read_text(encoding="utf-8")
+    assert "v9/v9_speed_log.js" in selftest_txt and "v9/v9_speed_runs.js" in selftest_txt
 
     # Phase 3 Uncached Equivalent labels, Contours toggle & 390px Show All toolbar fit guards
     card_js = (V9_DIR / "v9_speed_card.js").read_text(encoding="utf-8")
     plot_js = (V9_DIR / "v9_speed_plot.js").read_text(encoding="utf-8")
     help_js = (V9_DIR / "v9_plot_help.js").read_text(encoding="utf-8")
     card_css = (V9_DIR / "v9_speed_card.css").read_text(encoding="utf-8")
-    assert "Uncached equivalent (cached = 10%)" in card_js and "data-speed-contours-toggle" in card_js and "v9_speed_show_contours" in card_js
+    assert "Uncached equivalent contours: equal full-price token burn (cached = 10%, uncached = 100%; down-left = leaner)" in card_js
+    assert "1 dot = 1 run" in card_js and "data-speed-contours-toggle" in card_js and "v9_speed_show_contours" in card_js
+    bridge_sec = card_js.split("function buildBridgeBarHtml", 1)[1].split("function renderTableHtml", 1)[0]
+    legend_sec = card_js.split("function renderFooterLegendHtml", 1)[1].split("function rerenderActive", 1)[0]
+    assert "data-speed-contours-toggle" in bridge_sec and "data-speed-contours-toggle" not in legend_sec
+    assert 'ovBtn("scatter", "Runs")' in bridge_sec and 'ovBtn("off", "Off")' in bridge_sec
+    assert '"spread"' not in card_js and "Spread" not in bridge_sec
     assert '"Uncached Equivalent"' in plot_js and "Effective Uncached Load" not in plot_js and "o.showContours !== false" in plot_js
+    assert 'replace(/[\\s.-]+/g, "_")' in plot_js
     assert "Uncached Equivalent" in help_js and "Effective Uncached" not in help_js
-    assert "@media (max-width: 420px)" in card_css and ".v9-speed-leg-contour" in card_css and ".v9-speed-contour-toggle" in card_css
+    assert "st.effectivePreset || st.preset" in help_js
+    assert "@media (max-width: 440px)" in card_css and ".v9-speed-leg-contour" in card_css and ".v9-speed-contour-toggle" in card_css
 
     for p in (
         SRC_DIR / "agy_nexus" / "speed_helpers.py",
         SRC_DIR / "agy_nexus" / "speed_horizons.py",
         SRC_DIR / "agy_nexus" / "speed_telemetry.py",
         V9_DIR / "v9_speed_log.js",
+        V9_DIR / "v9_speed_runs.js",
         V9_DIR / "v9_speed_plot.js",
         V9_DIR / "v9_speed_trends.js",
         V9_DIR / "v9_speed_card.js",
@@ -237,14 +326,14 @@ def test_v56x_registration_budgets_and_demo_snapshot_tokens() -> None:
         if p.suffix in {".js", ".css"}:
             txt = "\n".join(lines)
             assert "!important" not in txt, f"!important found in {p.name}"
-            if p.name in {"v9_speed_log.js", "v9_speed_plot.js", "v9_speed_trends.js"}:
+            if p.name in {"v9_speed_log.js", "v9_speed_runs.js", "v9_speed_plot.js", "v9_speed_trends.js"}:
                 assert "innerHTML" not in txt, f"innerHTML found in {p.name}"
 
     snap_js = (
         "const fs=require('fs'), vm=require('vm');"
         f"const ctx={{window:{{}}}}; vm.runInNewContext(fs.readFileSync({json.dumps(str(WEB_DIR / 'demo_snapshot.js'))},'utf8'), ctx);"
         "const bs=ctx.window.DEMO_SNAPSHOT.bundles;"
-        "const out=Object.entries(bs).map(([k,b])=>({k,hasTok:Boolean(b.speed_first_pass?.has_token_data),roleTok:(b.speed_first_pass?.by_role?.[0]?.tokens_per_run||0),p25:(b.speed_first_pass?.by_role?.[0]?.p25_tokens||0),p75:(b.speed_first_pass?.by_role?.[0]?.p75_tokens||0),sliceTk:(b.speed_first_pass?.runs?.[0]?.tk||0)}));"
+        "const out=Object.entries(bs).map(([k,b])=>{const s=b.speed_first_pass||{},tkIdx=(s.scatter_cols||[]).indexOf('tk');return {k,hasTok:Boolean(s.has_token_data),roleTok:(s.by_role?.[0]?.tokens_per_run||0),p25:(s.by_role?.[0]?.p25_tokens||0),p75:(s.by_role?.[0]?.p75_tokens||0),sliceTk:(s.scatter_mode==='individual'&&tkIdx>=0?(s.scatter_runs?.[0]?.[tkIdx]||0):(s.runs?.[0]?.tk||0))};});"
         "console.log(JSON.stringify(out));"
     )
     proc = subprocess.run(["node", "-e", snap_js], capture_output=True, text=True, check=True)

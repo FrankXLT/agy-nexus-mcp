@@ -23,6 +23,7 @@
   const clearNode = (el) => { if (!el) return; if (typeof el.replaceChildren === "function") el.replaceChildren(); else while (el.firstChild) el.removeChild(el.firstChild); };
   const fmtNum = (n) => (typeof V9.fmtNum === "function" ? V9.fmtNum(n) : Math.round(Number(n || 0)).toLocaleString());
   const fmtVal = (v, m) => (m === "cost" ? (V9.fmtUsd ? V9.fmtUsd(v) : `$${Number(v || 0).toFixed(2)}`) : fmtNum(v));
+  const safeErrCnt = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
   const soloStateProp = (tab) => (tab === "models" ? "soloModel" : (tab === "subagents" ? "soloSubagent" : "soloProject"));
   const setHiddenState = (el, hide) => {
     if (!el) return;
@@ -134,7 +135,7 @@
         const lbl = V9.UiShared?.normalizeModelLabel ? V9.UiShared.normalizeModelLabel(rawLbl) : rawLbl;
         const col = V9.getModelColor ? V9.getModelColor(m, m.vendor_family || m.pool_key || "", false) : fbCol(i);
         const calls = Number(m.actual_calls ?? m.calls ?? 0), steps = Number(m.steps ?? calls), tok = Number(m.est_tokens ?? m.tokens ?? 0);
-        return { key: k, name: lbl, color: col, calls, steps, tokens: tok, val: metric === "tokens" ? tok : steps, entry: resolveEntry([k], [lbl, rawLbl]), ...hz(m) };
+        return { key: k, name: lbl, color: col, calls, steps, tokens: tok, error_count: safeErrCnt(m.error_count ?? m.errors), error_rate_pct: m.error_rate_pct, val: metric === "tokens" ? tok : steps, entry: resolveEntry([k], [lbl, rawLbl]), ...hz(m) };
       }).filter((e) => e.calls > 0 || e.val > 0);
     }
     if (tab === "subagents") {
@@ -144,21 +145,21 @@
         const runs = Number(it.runs || 0), steps = Number(it.steps || 0), tok = Number(it.tokens || 0);
         const rawMdl = it.dominant_model_label || it.dominant_model_key || "";
         const mdl = V9.UiShared?.normalizeModelLabel ? V9.UiShared.normalizeModelLabel(rawMdl) : String(rawMdl || "\u2014");
-        return { key: it.role, name: it.role, color: V9.getRolePoolColor ? V9.getRolePoolColor(it) : fbCol(i), calls: runs, steps, tokens: tok, val: metric === "tokens" ? tok : steps, model: mdl || "\u2014", entry: resolveEntry([it.role], [it.role]), ...hz(it) };
+        return { key: it.role, name: it.role, color: V9.getRolePoolColor ? V9.getRolePoolColor(it) : fbCol(i), calls: runs, steps, tokens: tok, error_count: safeErrCnt(it.error_count ?? it.errors ?? it.failed_tool_steps), error_rate_pct: it.error_rate_pct, val: metric === "tokens" ? tok : steps, model: mdl || "\u2014", entry: resolveEntry([it.role], [it.role]), ...hz(it) };
       }).filter((e) => e.calls > 0 || e.val > 0);
     }
     if (bundle?.project_scope && bundle?.project_sessions_series) {
       const pss = bundle.project_sessions_series, labels = pss.labels || {};
       return (pss.sessions || []).map((s, i) => {
         const cid = s.conversation_id || "", steps = Number(s.window_steps ?? s.step_count ?? 0), tok = Number(s.window_tokens ?? s.tokens ?? 0);
-        return { key: cid, name: s.title || labels[cid] || cid.slice(0, 8), color: V9.getSessionPoolColor ? V9.getSessionPoolColor(s, i) : fbCol(i), calls: 1, steps, tokens: tok, val: metric === "tokens" ? tok : steps, age: s.relative_age || "\u2014", status: String(s.status || "IDLE").toUpperCase(), entry: resolveEntry([cid], [labels[cid]]), ...hz(s) };
+        return { key: cid, name: s.title || labels[cid] || cid.slice(0, 8), color: V9.getSessionPoolColor ? V9.getSessionPoolColor(s, i) : fbCol(i), calls: 1, steps, tokens: tok, error_count: safeErrCnt(s.error_count ?? s.errors ?? s.failed_tool_steps), error_rate_pct: s.error_rate_pct, val: metric === "tokens" ? tok : steps, age: s.relative_age || "\u2014", status: String(s.status || "IDLE").toUpperCase(), entry: resolveEntry([cid], [labels[cid]]), ...hz(s) };
       }).filter((e) => e.val > 0 || e.steps > 0);
     }
     const rawProjs = collectProjectsList(bundle);
     return rawProjs.map((p, i) => {
       const pid = p.project_id || "", steps = Number(p.window_steps || 0), tok = Number(p.window_tokens || 0), actS = Number(p.active_sessions_count || 0), totS = Number(p.total_sessions || actS);
       const col = V9.ProjectPalette?.resolveProjectColor ? V9.ProjectPalette.resolveProjectColor(bundle, pid, p, rawProjs) : (V9.UiShared?.resolveProjectColor ? V9.UiShared.resolveProjectColor(bundle, pid, p) : fbCol(i));
-      return { key: pid, name: p.project_name || pid, color: col, calls: actS, steps, tokens: tok, sessTxt: `${actS} / ${totS}`, val: metric === "tokens" ? tok : steps, age: p.relative_age || "\u2014", entry: resolveEntry([pid], [p.project_name]), ...hz(p) };
+      return { key: pid, name: p.project_name || pid, color: col, calls: actS, steps, tokens: tok, error_count: safeErrCnt(p.error_count ?? p.errors ?? p.failed_tool_steps), error_rate_pct: p.error_rate_pct, sessTxt: `${actS} / ${totS}`, val: metric === "tokens" ? tok : steps, age: p.relative_age || "\u2014", entry: resolveEntry([pid], [p.project_name]), ...hz(p) };
     }).filter((e) => e.val > 0);
   }
 
@@ -178,6 +179,15 @@
         sharePct, last5hPct: winShares.pct5, last7dPct: winShares.pct7, prev5hPct: winShares.prev5, prev7dPct: winShares.prev7,
         live5h: winShares.live5, live7d: winShares.live7, color: col, scaleMax, spanTag,
       }));
+      return td;
+    }
+    if (ck === "errors") {
+      td.className = "num v9-num v9-col-errors v9-mono-num";
+      td.setAttribute("data-col", "errors");
+      const tierErr = safeErrCnt(entity.entry?.[tier]?.error_count ?? entity.entry?.[tier]?.errors);
+      td.appendChild(tierErr > 0
+        ? mkEl("span", "v9-inline-err-pill", { title: `${fmtNum(tierErr)} errors` }, fmtNum(tierErr))
+        : mkEl("span", "v9-muted-zero v9-cell-sub", null, "\u2014"));
       return td;
     }
     const numMap = { calls: tierCalls, runs: tierCalls, steps: tierSteps != null ? tierSteps : tierVal, tokens: tierTok != null ? tierTok : tierVal };
@@ -233,7 +243,7 @@
     const table = tbody?.closest?.("table");
     if (!tbody || !table) return;
     const ths = Array.from(table.tHead?.rows?.[0]?.cells || []), metric = V9.state?.metric === "tokens" ? "tokens" : "steps";
-    const fbCols = tab === "models" ? ["model", "share", "calls", metric] : (tab === "subagents" ? ["role", "share", "runs", "steps_per_run", "model", metric] : (b.project_scope ? ["name", "age", "status", "share", "steps", "tokens", "actions"] : ["name", "age", "sessions", "share", metric, "actions"]));
+    const fbCols = tab === "models" ? ["model", "share", "calls", "errors", metric] : (tab === "subagents" ? ["role", "share", "runs", "errors", "steps_per_run", "model", metric] : (b.project_scope ? ["name", "age", "status", "share", "errors", "steps", "tokens", "actions"] : ["name", "age", "sessions", "share", "errors", metric, "actions"]));
     const colKeys = ths.length ? ths.map((th, i) => th.getAttribute("data-col") || th.getAttribute("data-sort-key") || th.querySelector?.("[data-sort-key]")?.getAttribute?.("data-sort-key") || fbCols[i] || "extra") : fbCols;
     const entities = gatherTableEntities(b, tab, metric), totalVal = entities.reduce((acc, e) => acc + Math.max(0, Number(e.val || 0)), 0) || 1;
     const surface = (V9.cssVar && V9.cssVar("--bg-surface", "")) || (isDark() ? "#0F172A" : "#FFFFFF"), soloKey = V9.state?.[soloStateProp(tab)] || "";

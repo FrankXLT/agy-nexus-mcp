@@ -164,8 +164,8 @@ def test_v543_12_role_roster_and_hydrogen_restoration() -> None:
         assert spec["targetModel"] == "Gemini 4 Hydrogen"
 
     scout = role_aliases.CANONICAL_ROLE_SPECS["repo-scout"]
-    assert scout["default_model_key"] == "helium"
-    assert scout["targetModel"] == "Gemini Helium"
+    assert scout["default_model_key"] == "hydrogen"
+    assert scout["targetModel"] == "Gemini 4 Hydrogen"
     assert scout["effort"] == "Medium"
     assert scout["tool_class"] == "RO+Ex"
 
@@ -185,7 +185,7 @@ def test_v543_12_role_roster_and_hydrogen_restoration() -> None:
         agent_md = (ROOT_DIR / "agents" / agent_name).read_text(encoding="utf-8")
         assert 'targetModel: "Gemini 4 Hydrogen"' in agent_md
     scout_md = (ROOT_DIR / "agents" / "repo-scout.md").read_text(encoding="utf-8")
-    assert 'targetModel: "Gemini Helium"' in scout_md
+    assert 'targetModel: "Gemini 4 Hydrogen"' in scout_md
     assert 'difficultyLevel: "Medium"' in scout_md
 
 
@@ -427,13 +427,13 @@ def test_v543_run_advisor_and_strong_spec_guardrail() -> None:
 
 
 def test_v543_version_metadata() -> None:
-    """Verify Release 5.6.1 version metadata parity across package, pyproject.toml, and server.json."""
-    assert agy_nexus.__version__ == "5.6.1"
+    """Verify Release 5.6.2 version metadata parity across package, pyproject.toml, and server.json."""
+    assert agy_nexus.__version__ == "5.6.2"
     pyproject_text = (ROOT_DIR / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "5.6.1"' in pyproject_text
+    assert 'version = "5.6.2"' in pyproject_text
     server_meta = json.loads((ROOT_DIR / "server.json").read_text(encoding="utf-8"))
-    assert server_meta["version"] == "5.6.1"
-    assert server_meta["packages"][0]["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:5.6.1"
+    assert server_meta["version"] == "5.6.2"
+    assert server_meta["packages"][0]["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:5.6.2"
 
 
 def test_v543_sentinel_p1_regressions(tmp_path: Path, _isolate_v543_env: dict[str, Path]) -> None:

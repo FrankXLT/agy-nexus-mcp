@@ -271,6 +271,11 @@
     background: var(--v9-canvas); color: var(--text-primary); font-family: var(--font-mono); font-size: var(--ts-sm);
   }
   .v9-auth-status { min-block-size: 1.25rem; font-size: var(--ts-xs); color: var(--status-warn); font-family: var(--font-mono); }
+  #v9AuthStatus[data-persistent="1"], .v9-auth-status.is-persistent {
+    padding: 0.5rem 0.7rem; border: 1px solid color-mix(in srgb, var(--status-warn) 40%, transparent);
+    border-radius: var(--radius-sm, 6px); background: color-mix(in srgb, var(--status-warn) 10%, transparent);
+    color: var(--status-warn); color: color-mix(in srgb, var(--status-warn) 85%, var(--text-primary)); line-height: 1.4;
+  }
 
   /* Native Modal Dialogs */
   dialog.v9-dialog {

@@ -1,0 +1,117 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* AGY-Nexus /web/v9 -- Option 1 MCP Wire Footprint Controls, Scatter States & Comparison Table */
+
+#v9WireCard .v9-wire-controls {
+  display: flex; flex-direction: column; gap: calc(var(--density-row-py, 0.4rem) * 1.1);
+  padding-block: 0.15rem calc(var(--density-row-py, 0.4rem) * 0.9);
+  border-block-end: 1px solid var(--border-hairline); min-inline-size: 0;
+}
+.v9-wire-ctrl-primary {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 0.45rem 0.75rem; min-inline-size: 0;
+}
+.v9-wire-ctrl-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin-inline-start: auto; }
+.v9-wire-seg-group {
+  display: inline-flex; align-items: center; padding: 2px; gap: 2px; min-inline-size: 0;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); background: var(--bg-elevated);
+}
+.v9-wire-seg-btn {
+  appearance: none; border: 1px solid transparent; border-radius: var(--radius-xs); background: transparent;
+  color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--ts-xs); font-weight: 600;
+  line-height: 1.2; padding: 0.28rem 0.62rem; white-space: nowrap; cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.v9-wire-seg-btn:hover { color: var(--text-primary); }
+.v9-wire-seg-btn.is-active { background: var(--bg-surface); color: var(--text-primary); border-color: var(--border-strong); }
+.v9-wire-clear-btn {
+  appearance: none; border: 1px solid var(--border-strong); border-radius: var(--radius-inner);
+  background: var(--bg-surface); color: var(--text-secondary); font-family: var(--font-mono);
+  font-size: var(--ts-xs); font-weight: 600; padding: 0.28rem 0.58rem; white-space: nowrap; cursor: pointer;
+}
+.v9-wire-clear-btn:hover { color: var(--text-primary); background: var(--bg-elevated); }
+
+.v9-wire-server-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.42rem; min-inline-size: 0; }
+.v9-wire-srv-pill {
+  appearance: none; display: inline-flex; align-items: center; gap: 0.28rem; padding: 0.22rem 0.52rem;
+  border: 1px solid var(--border-hairline); border-radius: var(--radius-inner); background: var(--bg-surface);
+  color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--ts-xs); line-height: 1.25;
+  white-space: nowrap; cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.v9-wire-srv-pill:hover { background: var(--bg-elevated); border-color: var(--border-strong); color: var(--text-primary); }
+.v9-wire-srv-pill.is-active {
+  background: color-mix(in srgb, var(--accent-primary) 12%, var(--bg-surface));
+  border-color: var(--accent-primary); color: var(--text-primary); font-weight: 600;
+}
+.v9-wire-srv-meta { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.v9-wire-srv-pill.is-active .v9-wire-srv-meta { color: var(--text-secondary); }
+:is(.v9-wire-seg-btn, .v9-wire-srv-pill, .v9-wire-clear-btn, .v9-wire-sort-btn, .v9-wire-row):focus-visible {
+  outline: 2px solid var(--accent-primary); outline-offset: -1px;
+}
+
+#v9WireCard table.v9-wire-subtools-table { table-layout: fixed; inline-size: 100%; border-collapse: collapse; }
+#v9WireCard table.v9-wire-subtools-table .v9-wire-col-tool { inline-size: 38%; }
+#v9WireCard table.v9-wire-subtools-table .v9-wire-col-calls { inline-size: 11%; }
+#v9WireCard table.v9-wire-subtools-table .v9-wire-col-ms { inline-size: 17%; }
+#v9WireCard table.v9-wire-subtools-table .v9-wire-col-kb { inline-size: 16%; }
+#v9WireCard table.v9-wire-subtools-table .v9-wire-col-gem { inline-size: 18%; }
+#v9WireCard table.v9-wire-subtools-table th { padding-inline: 0.48rem; white-space: nowrap; }
+#v9WireCard table.v9-wire-subtools-table td { padding-inline: 0.48rem; overflow: hidden; text-overflow: ellipsis; }
+
+.v9-wire-sort-btn {
+  appearance: none; display: inline-flex; align-items: center; gap: 0.22rem; padding: 0; border: 0;
+  background: transparent; color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit;
+  cursor: pointer; white-space: nowrap;
+}
+#v9WireCard table.v9-wire-subtools-table th.num .v9-wire-sort-btn { justify-content: flex-end; }
+.v9-wire-sort-btn:hover, .v9-wire-sort-btn.is-active { color: var(--text-primary); }
+.v9-wire-sort-chev { font-size: 0.72em; opacity: 0.42; }
+.v9-wire-sort-btn.is-active .v9-wire-sort-chev { opacity: 1; color: var(--accent-primary); }
+
+#v9WireCard table.v9-wire-subtools-table tbody tr.v9-wire-row { cursor: pointer; }
+#v9WireCard table.v9-wire-subtools-table tbody tr.v9-wire-row:hover td { background: var(--bg-elevated); }
+#v9WireCard table.v9-wire-subtools-table tbody tr.v9-wire-row.is-dim td { opacity: 0.54; }
+#v9WireCard table.v9-wire-subtools-table tbody tr.v9-wire-row.is-selected td {
+  background: color-mix(in srgb, var(--accent-primary) 10%, var(--bg-surface)); font-weight: 600;
+}
+#v9WireCard table.v9-wire-subtools-table tbody tr.v9-wire-row.is-selected td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent-primary);
+}
+
+#v9WireCard .v9-wire-subtool-cell { display: flex; align-items: center; gap: 0.36rem; min-inline-size: 0; max-inline-size: 100%; overflow: hidden; }
+#v9WireCard .v9-wire-subtool-name { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#v9WireCard .v9-wire-srv-tag { flex-shrink: 0; font-size: 0.9em; padding: 0 0.28rem; }
+.v9-wire-cmp-badge { inline-size: 6px; block-size: 12px; border-radius: 2px; flex-shrink: 0; }
+
+#v9WireCard .v9-wire-dot.is-ide { background: var(--v9-chart-1, #2563EB); }
+#v9WireCard .v9-wire-dot.is-gemini { background: var(--status-ok, #059669); }
+#v9WireCard .v9-wire-dot.is-gem-over { background: var(--status-danger, #DC2626); box-shadow: 0 0 0 1px var(--bg-surface); }
+#v9WireCard .v9-wire-dot.is-mixed { background: linear-gradient(90deg, var(--v9-chart-1, #2563EB) 50%, var(--status-ok, #059669) 50%); }
+:is([data-theme="dark"], [data-theme="dark-paper"]) #v9WireCard .v9-wire-dot.is-ide { background: var(--v9-chart-1, #60A5FA); }
+:is([data-theme="dark"], [data-theme="dark-paper"]) #v9WireCard .v9-wire-dot.is-gemini { background: var(--status-ok, #34D399); }
+:is([data-theme="dark"], [data-theme="dark-paper"]) #v9WireCard .v9-wire-dot.is-gem-over { background: var(--status-danger, #F87171); }
+
+#v9WireCard table.v9-wire-subtools-table td.is-fault { color: var(--status-danger); font-weight: 600; }
+#v9WireCard table.v9-wire-subtools-table td.is-warn { color: var(--status-warn); font-weight: 600; }
+#v9WireCard table.v9-wire-subtools-table td.is-ok { color: var(--status-ok); font-weight: 600; }
+#v9WireCard table.v9-wire-subtools-table :is(td.is-muted, td[data-tone="muted"]) { color: var(--text-muted); font-weight: 400; }
+
+.v9-lg-m-ring {
+  display: inline-flex; align-items: center; justify-content: center; inline-size: 13px; block-size: 13px;
+  border: 1.5px solid var(--text-secondary); border-radius: 999px; background: var(--bg-surface);
+  color: var(--text-primary); font-family: var(--font-mono); font-size: 0.5625rem; font-weight: 700; line-height: 1;
+}
+
+@media (max-width: 960px) {
+  #v9WireCard table.v9-wire-subtools-table :is(th, td) { padding-inline: 0.34rem; }
+  #v9WireCard table.v9-wire-subtools-table .v9-wire-col-tool { inline-size: 36%; }
+  #v9WireCard table.v9-wire-subtools-table .v9-wire-col-gem { inline-size: 20%; }
+  #v9WireCard .v9-wire-srv-tag { display: inline-block; vertical-align: middle; max-inline-size: 6.2rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@media (max-width: 740px) {
+  #v9WireCard table.v9-wire-subtools-table { table-layout: auto; }
+  #v9WireCard table.v9-wire-subtools-table :is(th, td):first-child { min-inline-size: 170px; white-space: nowrap; }
+}
+@media (max-width: 639px) {
+  .v9-wire-ctrl-actions { margin-inline-start: 0; }
+  .v9-wire-srv-pill { padding: 0.2rem 0.44rem; }
+}

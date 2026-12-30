@@ -100,7 +100,7 @@
       return { dates: b.dates || [], layers: out, stepHours: b.stepHours || 24, cadenceLabel: b.cadenceLabel || "Daily", effRes, subDayAvail };
     }
     const isHourly = cad.stepHours < 24 || dates.some((d) => /\d{2}:\d{2}/.test(d)), daySet = new Set(dates.map((d) => d.slice(0, 10)).filter(Boolean));
-    const binDaily = isHourly && daySet.size >= 4 && daySet.size <= 92, binWeekly = (isHourly && daySet.size > 92) || (!isHourly && cad.stepHours < 168 && daySet.size > 92);
+    const binDaily = isHourly && daySet.size >= 4 && daySet.size <= 420, binWeekly = (isHourly && daySet.size > 420) || (!isHourly && cad.stepHours < 168 && daySet.size > 420);
     if (!binDaily && !binWeekly) {
       const out = {}; keys.forEach((k) => { out[k] = clean(k).map(round4); });
       const eff = isHourly && cad.stepHours >= 24 ? { stepHours: 1, label: "Hourly" } : cad;
@@ -287,7 +287,7 @@
     return { opts, projectsRows, scopePid };
   }
   function buildProjectCostOption(bundle, scopeProjectId, opts = null, parsedArg = null) {
-    const u = unpackOptionArgs(bundle, scopeProjectId, opts), widthPx = num(u.opts.widthPx, 0), parsed = parsedArg || resolveProjectSeries(bundle, u.projectsRows, u.opts.topN, u.scopePid, widthPx);
+    const u = unpackOptionArgs(bundle, scopeProjectId, opts), widthPx = num(u.opts.widthPx, 0), w = widthPx > 0 ? widthPx : 900, targetTicks = w < 440 ? 4 : w < 760 ? 6 : w < 1200 ? 9 : 12, parsed = parsedArg || resolveProjectSeries(bundle, u.projectsRows, u.opts.topN, u.scopePid, widthPx);
     const defs = parsed.series.map((s) => ({ name: s.label, color: s.color, data: s.data }));
     if (parsed.otherSeries) defs.push({ name: parsed.otherSeries.label, color: parsed.otherSeries.color, data: parsed.otherSeries.data });
     if (!parsed.dates.length || parsed.totalUsd <= 0 || !defs.length) return null;
@@ -311,7 +311,7 @@
     return {
       animation: false, backgroundColor: "transparent", tooltip: buildTooltip(parsed, text, elev, spineCol, gridCol, axisFont), legend: { show: false },
       grid: { left: maxBin >= 1000 ? 60 : 52, right: 16, top: 28, bottom: 26, containLabel: false },
-      xAxis: { type: "category", data: axisLabels, axisLine: { lineStyle: { color: spineCol } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { color: muted, fontSize: sfs(11), fontFamily: axisFont, hideOverlap: true, interval: widthPx > 0 && widthPx < 480 ? Math.max(1, Math.floor(parsed.dates.length / 3)) : "auto" } },
+      xAxis: { type: "category", data: axisLabels, axisLine: { lineStyle: { color: spineCol } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { color: muted, fontSize: sfs(11), fontFamily: axisFont, hideOverlap: true, interval: parsed.dates.length > targetTicks * 2 ? Math.max(1, Math.floor(parsed.dates.length / targetTicks)) : "auto" } },
       yAxis: { type: "value", name: "USD", nameLocation: "end", nameGap: 10, nameTextStyle: { color: muted, fontSize: sfs(11), fontFamily: axisFont }, min: 0, splitNumber: 4, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: muted, fontSize: sfs(11), fontFamily: axisFont, margin: 8, formatter: fmtAxisUsd }, splitLine: { lineStyle: { color: gridCol, type: "dashed" } } },
       series,
     };

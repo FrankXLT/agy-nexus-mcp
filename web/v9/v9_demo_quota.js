@@ -246,7 +246,7 @@
   const isoMonday = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || "")); if (!m) return String(s || "").slice(0, 10); const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
   function rollupPoolSeries(dates, sh, gArr, pArr, aArr) {
     const isH = sh === 1 || dates.some((d) => /\d{2}:\d{2}/.test(String(d || ""))), daySet = new Set(dates.map((d) => String(d || "").slice(0, 10)).filter(Boolean));
-    const binDaily = isH && daySet.size >= 4 && daySet.size <= 92, binWeekly = daySet.size > 92 && (isH || sh < 168);
+    const binDaily = isH && daySet.size >= 4 && daySet.size <= 420, binWeekly = daySet.size > 420 && (isH || sh < 168);
     if (!binDaily && !binWeekly) return { res: isH ? "hourly" : (sh >= 168 ? "weekly" : "daily"), sh: isH ? 1 : sh, dates, gArr, pArr, aArr };
     const wk = binWeekly, bkt = new Map();
     dates.forEach((d, i) => { const day = String(d || "").slice(0, 10); if (!day) return; const k = wk ? isoMonday(day) : day, cur = bkt.get(k) || [0, 0, 0]; cur[0] += Number(gArr[i] || 0); cur[1] += Number(pArr[i] || 0); cur[2] += Number(aArr[i] || 0); bkt.set(k, cur); });

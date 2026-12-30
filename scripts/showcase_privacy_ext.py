@@ -31,6 +31,25 @@ REALISTIC_PROJECT_POOL: tuple[tuple[str, str], ...] = (
     ("health-checker", "Health Checker"), ("diff-viewer", "Diff Viewer"),
     ("data-catalog", "Data Catalog"), ("patch-manager", "Patch Manager"),
     ("edge-cache", "Edge Cache"), ("model-registry", "Model Registry"),
+    ("build-cache", "Build Cache"), ("artifact-store", "Artifact Store"),
+    ("config-diff", "Config Diff"), ("session-proxy", "Session Proxy"),
+    ("audit-ledger", "Audit Ledger"), ("quota-guard", "Quota Guard"),
+    ("route-planner", "Route Planner"), ("bundle-lint", "Bundle Lint"),
+    ("state-machine", "State Machine"), ("event-replay", "Event Replay"),
+    ("metric-bridge", "Metric Bridge"), ("schema-linter", "Schema Linter"),
+    ("log-router", "Log Router"), ("span-buffer", "Span Buffer"),
+    ("batch-loader", "Batch Loader"), ("task-runner", "Task Runner"),
+    ("cron-service", "Cron Service"), ("file-watcher", "File Watcher"),
+    ("blob-gateway", "Blob Gateway"), ("key-rotator", "Key Rotator"),
+    ("cert-manager", "Cert Manager"), ("dns-updater", "DNS Updater"),
+    ("flag-service", "Flag Service"), ("hook-broker", "Hook Broker"),
+    ("diff-engine", "Diff Engine"), ("lint-daemon", "Lint Daemon"),
+    ("spec-checker", "Spec Checker"), ("flow-builder", "Flow Builder"),
+    ("grid-engine", "Grid Engine"), ("plot-service", "Plot Service"),
+    ("chart-kernel", "Chart Kernel"), ("data-sampler", "Data Sampler"),
+    ("pack-builder", "Pack Builder"), ("sync-adapter", "Sync Adapter"),
+    ("edge-worker", "Edge Worker"), ("node-monitor", "Node Monitor"),
+    ("mail-gateway", "Mail Gateway"),
 )
 
 DOMAIN_TITLES: dict[str, list[str]] = {
@@ -63,7 +82,18 @@ _UUID_EXACT_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[
 _UUID_SCAN_RE = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I)
 _SFP_SKIP_SCRUB_KEYS = frozenset({"project_id", "p", "pl", "label", "project_name", "conversation_id", "cid", "sl", "short_id", "title", "workspace", "key", "effort", "model_key", "deprecated", "sunset_date", "b", "e"})
 _SFP_EM_KNOWN = frozenset({"projects", "sessions", "subagents", "models"})
-_SFP_TOP_KNOWN = frozenset({"by_project", "by_session", "effort_medians", "project_runs", "session_runs", "by_role", "by_model", "runs", "model_runs"})
+_SFP_TOP_KNOWN = frozenset({
+    "by_project", "by_session", "effort_medians", "project_runs", "session_runs",
+    "by_role", "by_model", "runs", "model_runs",
+    "scatter_mode", "scatter_cap", "scatter_tables", "scatter_cols", "scatter_runs",
+    "has_cost_data", "total_cost_usd", "total_cache_saved_usd",
+})
+_SFP_CANONICAL_ROLES = frozenset({
+    "lead-architect", "swarm-orchestrator", "repo-scout", "test-auditor",
+    "gemini-surgeon", "rapid-prototyper", "gemini-specialist", "partner-specialist",
+    "partner-backup", "primary-sentinel", "secondary-sentinel", "partner-sentinel",
+    "subagent",
+})
 _DW_SEC_KNOWN = frozenset({"keys", "by_key", "layers", "cost_layers", "token_layers"})
 
 def _h12(raw: str) -> str: return hashlib.sha256((raw or "").strip().lower().encode("utf-8")).hexdigest()[:12]
@@ -159,6 +189,10 @@ def _is_pid_mapped(raw_pid: str, dp: Any, pid_slugs: dict[str, str]) -> bool:
     p2a = getattr(dp, "_pid_to_alias", None)
     return raw_pid in pid_slugs or (isinstance(p2a, dict) and raw_pid in p2a and bool(p2a[raw_pid][0]))
 
+def _alias_sfp_id(raw_id: Any, dp: Any) -> str:
+    val = str(raw_id or "")
+    return str(dp.uuid_alias(val)) if val else ""
+
 def _scrub_sfp_project_row(
     row: dict[str, Any], dp: Any, scrub_dyn_ws: Any, pid_slugs: dict[str, str], *, has_effort_suffix: bool = False,
 ) -> None:
@@ -167,7 +201,7 @@ def _scrub_sfp_project_row(
     raw_name = str(row.get("project_name") or row.get("pl") or raw_lbl or row.get("label") or "")
     raw_ws = str(row.get("workspace") or "")
     ws_slug = dp.alias_repo(ws_raw) if (ws_raw := repo_slug_from_ws(raw_ws)) else ""
-    new_pid, new_pname = (dp.uuid_alias(raw_pid) if raw_pid else ""), dp.alias_project_name(raw_pid, raw_name, ws_slug)
+    new_pid, new_pname = _alias_sfp_id(raw_pid, dp), dp.alias_project_name(raw_pid, raw_name, ws_slug)
     mapped_slug = _slug_from_pid(raw_pid, new_pname, dp, pid_slugs)
     slug_hint = mapped_slug if _is_pid_mapped(raw_pid, dp, pid_slugs) else (ws_slug or mapped_slug)
     if raw_pid:
@@ -185,7 +219,7 @@ def _scrub_sfp_project_row(
     if raw_ws: row["workspace"] = dp.alias_workspace_path(raw_ws, slug_hint)
     new_cid = ""
     for ck in ("conversation_id", "cid"):
-        if row.get(ck): row[ck] = new_cid = dp.uuid_alias(str(row[ck]))
+        if row.get(ck): row[ck] = new_cid = _alias_sfp_id(row[ck], dp)
     if "short_id" in row: row["short_id"] = new_cid[:8]
     for tk in ("title", "sl"):
         if row.get(tk): row[tk] = dp.alias_title(str(row[tk]), slug_hint, new_cid or new_pid)
@@ -196,7 +230,7 @@ def _scrub_sfp_session_row(
 ) -> None:
     raw_pid = str(row.get("project_id") or row.get("p") or "")
     raw_cid, eff = str(row.get("conversation_id") or row.get("cid") or row.get("key") or ""), str(row.get("effort") or "")
-    new_pid, new_cid = (dp.uuid_alias(raw_pid) if raw_pid else ""), (dp.uuid_alias(raw_cid) if raw_cid else "")
+    new_pid, new_cid = _alias_sfp_id(raw_pid, dp), _alias_sfp_id(raw_cid, dp)
     raw_ws = str(row.get("workspace") or "")
     ws_slug = dp.alias_repo(ws_raw) if (ws_raw := repo_slug_from_ws(raw_ws)) else ""
     mapped_slug = _slug_from_pid(raw_pid, "", dp, pid_slugs)
@@ -233,6 +267,28 @@ def _scrub_sfp_scatter_row(row: dict[str, Any], dp: Any, scrub_dyn_ws: Any, pid_
             if isinstance(row.get(k), str): row[k] = _scrub_str(row[k], dp, scrub_dyn_ws)
         _scrub_remaining_strings(row, dp, scrub_dyn_ws)
 
+def _canonical_model_keys() -> frozenset[str]:
+    try:
+        from agy_nexus import model_pricing
+    except ImportError:
+        import sys
+        src_dir = str(Path(__file__).resolve().parent.parent / "src")
+        if src_dir not in sys.path:
+            sys.path.insert(0, src_dir)
+        from agy_nexus import model_pricing
+    return frozenset(str(k) for k in model_pricing.get_model_specs_map())
+
+def _scrub_sfp_scatter_tables(st: Any, dp: Any, scrub_dyn_ws: Any) -> None:
+    if not isinstance(st, dict): return
+    if isinstance(st.get("p"), list): st["p"] = [_alias_sfp_id(v, dp) for v in st["p"]]
+    if isinstance(st.get("c"), list): st["c"] = [_alias_sfp_id(v, dp) for v in st["c"]]
+    if isinstance(st.get("r"), list):
+        st["r"] = [s if (s := str(v or "")) in _SFP_CANONICAL_ROLES else _scrub_str(s, dp, scrub_dyn_ws) for v in st["r"]]
+    if isinstance(st.get("m"), list):
+        canon_models = _canonical_model_keys()
+        st["m"] = [s if (s := str(v or "")) in canon_models else _scrub_str(s, dp, scrub_dyn_ws) for v in st["m"]]
+    _scrub_unlisted_keys(st, ("r", "m", "p", "c"), dp)
+
 def _scrub_unlisted_keys(mapping: dict[str, Any], known: Iterable[str], dp: Any) -> None:
     known_set = set(known)
     for k in list(mapping.keys()):
@@ -249,6 +305,7 @@ def depersonalize_speed_first_pass(sfp: Any, dp: Any, scrub_dyn_ws: Any) -> Any:
         if isinstance(row, dict): _scrub_sfp_project_row(row, dp, scrub_dyn_ws, pid_slugs)
     for row in out.get("by_session") or ():
         if isinstance(row, dict): _scrub_sfp_session_row(row, dp, scrub_dyn_ws, pid_slugs)
+    _scrub_sfp_scatter_tables(out.get("scatter_tables"), dp, scrub_dyn_ws)
     if isinstance(em := out.get("effort_medians"), dict):
         for row in em.get("projects") or ():
             if isinstance(row, dict): _scrub_sfp_project_row(row, dp, scrub_dyn_ws, pid_slugs, has_effort_suffix=True)

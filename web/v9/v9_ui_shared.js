@@ -250,18 +250,21 @@
     return { borderWidth: 1, borderColor: seamCol };
   }
 
-  /** Resolve stacked bar seam, gap, radius, and max-width style by active UI density (compact d3/d4 vs comfortable d2). */
+  /** Resolve stacked bar seam, gap, radius, and max-width style by active UI density (compact d3/d4 or >120 bins vs comfortable d2). */
   function resolveBarDensityStyle(seamCol, binCount, defaultMaxW = 28) {
     const density = resolveActiveDensity();
-    if (density === "d3" || density === "d4") {
-      return { borderColor: "transparent", borderWidth: 0, barCategoryGap: "0%", barGap: "0%", borderRadius: 0, barMaxWidth: null };
+    const n = Number(binCount || 0);
+    if (density === "d3" || density === "d4" || n > 120) {
+      const barCategoryGap = n > 120 ? "0%" : n > 95 ? "6%" : "12%";
+      return { borderColor: "transparent", borderWidth: 0, barCategoryGap, barGap: "0%", borderRadius: 0, barMaxWidth: null };
     }
     const maxW = Number(defaultMaxW);
     return {
       borderColor: seamCol,
       borderWidth: 1,
+      barCategoryGap: n <= 36 ? "22%" : n <= 95 ? "16%" : "12%",
       barMaxWidth: maxW > 0 ? maxW : 28,
-      borderRadius: Number(binCount || 0) > 31 ? 0 : [1, 1, 0, 0],
+      borderRadius: n > 31 ? 0 : [1, 1, 0, 0],
     };
   }
 
@@ -281,9 +284,9 @@
     } else if (kind === "projects") {
       body = `${item("cal5h", "5h share", CALIPER_5H_SVG)}${item("cal7d", "7d share", CALIPER_7D_SVG)}<span class="v9-lg-hint">Click project to inspect</span>`;
     } else if (kind === "billing_projects") {
-      body = `${item("cal5h", "5h cost share", CALIPER_5H_SVG)}${item("cal7d", "7d cost share", CALIPER_7D_SVG)}${hintSplit("Click project for client billing", "Tap project for billing")}`;
+      body = `${item("cal5h", "5h market share", CALIPER_5H_SVG)}${item("cal7d", "7d market share", CALIPER_7D_SVG)}${hintSplit("Click project for client billing", "Tap project for billing")}`;
     } else if (kind === "billing_models" || kind === "daily_cost_models") {
-      body = `${swatch("Cost share")}${item("cal5h", "5h", CALIPER_5H_SVG)}${item("cal7d", "7d", CALIPER_7D_SVG)}${hintSplit("Cost = Direct API only \u00b7 Value = IDE + API", "Direct API \u00b7 Value = IDE+API")}`;
+      body = `${swatch("Market Share")}${item("cal5h", "5h", CALIPER_5H_SVG)}${item("cal7d", "7d", CALIPER_7D_SVG)}${hintSplit("Cost = Metered API only \u00b7 Value = Market Value (IDE + API)", "Metered API \u00b7 Value = Market Value")}`;
     } else if (kind === "model_breakdown") {
       body = `${swatch(shareLbl)}${item("cal5h", "5h share", CALIPER_5H_SVG)}${item("cal7d", "7d share", CALIPER_7D_SVG)}`;
     }
