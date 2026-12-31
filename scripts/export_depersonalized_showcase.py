@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""scripts/export_depersonalized_showcase.py — Export Live Telemetry to Public v5.6.3 Showcases.
+"""scripts/export_depersonalized_showcase.py — Export Live Telemetry to Public v5.6.5 Showcases.
 Applies deterministic SHA-256 aliasing, writes `web/demo_snapshot.js`, and updates README.md ASCII blocks."""
 from __future__ import annotations
 import argparse, copy, hashlib, hmac, json, math, os, re, sys
@@ -19,7 +19,7 @@ from agy_nexus.relay_schema import build_demo_relay_snapshot
 from agy_nexus.session_tree import build_project_session_tree, render_ascii_session_tree
 from agy_nexus.stats import build_nexus_stats_bundle
 from showcase_digest_scrub import build_demo_notices, collect_short_id_map, depersonalize_api_digest, depersonalize_error_summary_probes, depersonalize_run_advisor
-from showcase_git_fixtures import build_demo_git_fixtures, depersonalize_git_summary
+from showcase_cidr_scrub import assert_no_cidr_leaks, scrub_bundle_cidr_radar; from showcase_git_fixtures import build_demo_git_fixtures, depersonalize_git_summary
 from showcase_privacy_ext import DOMAIN_TITLES as _DOMAIN_TITLES, REALISTIC_PROJECT_POOL, assert_no_export_leaks, collect_real_cids, depersonalize_daily_cost_by_pool, depersonalize_difficulty_workload, depersonalize_speed_first_pass, load_all_secret_values, normalize_handoff_branch, pick_realistic_alias, repo_slug_from_ws, scrub_extra_text_guards
 SHOWCASE_SALT = b"agy-nexus-v323-public-showcase"
 _PUBLIC_MCP_SERVERS: frozenset[str] = frozenset({"chrome-devtools", "puppeteer", "searxng", "playwright", "serena", "gitlab", "agy-praxis-mcp", "agy-nexus-mcp", "n8n", "npm", "portainer", "nginx-proxy-manager", "uptime-kuma", "mqtt", "snmp", "firewalla", "netutils", "github", "filesystem", "fetch", "sqlite", "postgres", "memory", "sequential-thinking", "context7", "gemini-api_gemini-api-docs"})
@@ -375,7 +375,7 @@ def depersonalize_stats_bundle(raw_bundle: dict[str, Any], dp: ShowcaseDepersona
     b["usage_calibrator"] = _sanitize_demo_calibrator(b.get("usage_calibrator"), b.get("billing_comparison"), b.get("kpis"))
     b["gemini_api_budget"] = _sanitize_demo_api_budget(b.get("gemini_api_budget"))
     if b.get("hourly_horizons") is not None: b["hourly_horizons"] = _sanitize_hourly_horizons(b["hourly_horizons"], dp)
-    return b
+    b = scrub_bundle_cidr_radar(b); assert_no_cidr_leaks(b.get("doorway_cidr_radar")); return b
 def _build_showcase_projects(raw_projects: list[dict[str, Any]], all_workspaces: list[dict[str, Any]], dp: ShowcaseDepersonalizer) -> list[dict[str, Any]]:
     by_name: dict[str, dict[str, Any]] = {}
     projects_out = _dedupe_project_list(raw_projects, dp, by_name=by_name, sum_metrics=False)
@@ -443,7 +443,7 @@ def _sanitize_hourly_horizons(hh: Any, dp: ShowcaseDepersonalizer | None = None)
     if isinstance(bm := hh.get("by_model"), dict): canon = frozenset(get_canonical_model_keys()); out["by_model"] = {mk: {bk: _rnd(mv[bk]) for bk in ("label", "tokens_span_avg", "steps_span_avg") if bk in mv} for mk, mv in bm.items() if mk in canon and isinstance(mv, dict)}
     if isinstance(dps := hh.get("dayparts"), list): out["dayparts"] = [{dk: _rnd(d[dk]) for dk in ("id", "label", "range", "hours", "tokens_span_avg", "steps_span_avg", "tok_per_step", "tokens_7d_avg", "steps_7d_avg", "tokens_7d_delta_pct", "steps_7d_delta_pct", "tokens_5h", "steps_5h") if dk in d} for d in dps if isinstance(d, dict)]
     return out
-_SNAP_KEYS = ("period", "kpis", "quota_and_pools", "gemini_api_budget", "model_usage_vs_target", "model_rate_card", "subagent_role_breakdown", "subagent_list", "all_workspaces", "top_workspaces", "workspace_series", "velocity_series", "model_series", "subagent_series", "project_hierarchy", "heatmap_series", "wire_telemetry", "hourly_whiskers", "hourly_horizons", "billing_comparison", "tier_billing", "home_billing", "usage_calibrator", "model_drift_status", "rework_summary", "error_summary", "run_advisor", "api_digest", "speed_first_pass", "difficulty_workload", "daily_cost_by_pool")
+_SNAP_KEYS = ("period", "kpis", "quota_and_pools", "gemini_api_budget", "model_usage_vs_target", "model_rate_card", "subagent_role_breakdown", "subagent_list", "all_workspaces", "top_workspaces", "workspace_series", "velocity_series", "model_series", "subagent_series", "project_hierarchy", "heatmap_series", "wire_telemetry", "hourly_whiskers", "hourly_horizons", "billing_comparison", "tier_billing", "home_billing", "usage_calibrator", "model_drift_status", "rework_summary", "error_summary", "run_advisor", "api_digest", "speed_first_pass", "difficulty_workload", "daily_cost_by_pool", "doorway_cidr_radar")
 def _trim_bundle_for_snapshot(b: dict[str, Any], ascii_tree_str: str, dp: ShowcaseDepersonalizer | None = None) -> dict[str, Any]:
     from build_github_showcase import sanitize_demo_quota_and_pools; out = {k: b.get(k) for k in _SNAP_KEYS}
     if out.get("tier_billing") is None and isinstance(out.get("billing_comparison"), dict): out["tier_billing"] = out["billing_comparison"]

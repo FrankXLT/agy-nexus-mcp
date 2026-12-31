@@ -120,8 +120,9 @@ def _sanitize_request(rec: dict[str, Any], now_ts: float) -> dict[str, Any]:
         "create_new_project": bool(rec.get("create_new_project", False)), "reason": str(rec.get("reason") or ""), "created_at": created_at, "expires_at": exp,
         "remaining_s": max(0, int(round(exp - now_ts))) if status == "PENDING" else 0, "resolved_at": rec.get("resolved_at"), "lease_id": str(rec.get("lease_id") or ""),
     }
-    if rec.get("standing_lease_id"): out["standing_lease_id"] = str(rec.get("standing_lease_id") or "")
-    if rec.get("upgrade_from_lease_id"): out["upgrade_from_lease_id"] = str(rec.get("upgrade_from_lease_id") or "")
+    for k in ("standing_lease_id", "upgrade_from_lease_id", "requested_scope"):
+        if rec.get(k): out[k] = str(rec.get(k) or "")
+    if isinstance(lo := rec.get("last_origin"), dict): from agy_nexus.dual_leases import _sanitize_last_origin; (s_lo := _sanitize_last_origin(lo)) and out.__setitem__("last_origin", s_lo)
     return scrub_nxl_tokens(out)
 
 def _publish_lease_request_event(*, request_id: str, match_code: str, caller_project: str, pid: str, project_name: str, conv_id: str, session_title: str, reason: str,

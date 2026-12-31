@@ -2,6 +2,7 @@
 """agy_nexus.web_auth_routes — Web Passkey Authentication, Sessions & Lease Admin HTTP Routes."""
 from __future__ import annotations
 
+import functools
 import hmac
 import json
 from pathlib import Path
@@ -9,16 +10,24 @@ import time
 from typing import Any, Callable, Mapping
 import urllib.parse
 
+import anyio
+
 import agy_nexus.config as cfg
 import agy_nexus.passkey_auth as passkey_auth
 import agy_nexus.recovery_auth as recovery_auth
 import agy_nexus.session_leases as session_leases
+from agy_nexus.doorway_cidr_ledger import record_http_event
 from agy_nexus.session_leases import LeaseStoreError
 
 _MAX_JSON_BODY_BYTES = 65536
 _AUTH_VERIFY_MAX_BYTES = 4096
 _PASSPHRASE_HEADERS: tuple[str, ...] = ("x-nexus-passphrase", "x-bridge-passphrase", "x-session-passphrase", "x-passphrase")
 _MUTATING_METHODS: frozenset[str] = frozenset({"POST", "DELETE", "PUT", "PATCH"})
+
+
+async def _rec_evt_async(*args: Any, **kwargs: Any) -> None:
+    """Offload blocking ledger disk I/O + flock + fsync to a worker thread."""
+    await anyio.to_thread.run_sync(functools.partial(record_http_event, *args, **kwargs))
 
 
 def _normalize_headers(headers: Any) -> dict[str, str]:
@@ -104,6 +113,7 @@ async def reject_unapproved_password_header(
     """Reject password header or query attempts from unapproved client IPs with 403."""
     if has_password_header_attempt(headers, extra_passphrase=extra_passphrase) and not recovery_auth.is_password_login_allowed(headers, scope=scope):
         await _send_json(send, 403, {"ok": False, "unlocked": False, "code": "RECOVERY_IP_NOT_ALLOWED", "error": "Recovery password login is disabled for this client IP."}, method=method)
+        await _rec_evt_async(headers, scope, doorway="web", verdict="denied", code="RECOVERY_IP_NOT_ALLOWED")
         return True
     return False
 
@@ -222,6 +232,7 @@ async def handle_recovery_auth_verify(headers: Any, method: str, receive: Any, t
         return True
     if not recovery_auth.is_password_login_allowed(headers, scope=scope):
         await _send_json(send, 403, {"ok": False, "unlocked": False, "code": "RECOVERY_IP_NOT_ALLOWED", "error": "Recovery password login is disabled for this client IP."}, method=meth)
+        await _rec_evt_async(headers, scope, doorway="web", verdict="denied", code="RECOVERY_IP_NOT_ALLOWED")
         return True
     hdrs = _normalize_headers(headers)
     supplied_pass = next((v for k in _PASSPHRASE_HEADERS if (v := hdrs.get(k, "").strip())), "")
@@ -230,6 +241,7 @@ async def handle_recovery_auth_verify(headers: Any, method: str, receive: Any, t
         supplied_pass = next((val for k in ("password", "passphrase") if isinstance(body.get(k), str) and (val := body[k].strip())), "")
     if not supplied_pass or session_leases.is_lease_token(supplied_pass) or not recovery_auth.verify_recovery_password(supplied_pass):
         await _send_json(send, 401, {"ok": False, "unlocked": False, "error": "Invalid recovery password."}, method=meth)
+        await _rec_evt_async(headers, scope, doorway="web", verdict="handshake", code="401_RECOVERY_AUTH")
         print(f"[agy-nexus] http=POST rpc=web_auth_verify tool=- status=401 ms={int((time.time() - t0) * 1000)}", flush=True)
         return True
     try:
@@ -242,6 +254,7 @@ async def handle_recovery_auth_verify(headers: Any, method: str, receive: Any, t
         "ok": True, "unlocked": True, "authenticated": True,
         "auth_method": "recovery_password", "session_expires_at": sess["expires_at"],
     }, extra_headers=cookie_hdrs, method=meth)
+    await _rec_evt_async(headers, scope, doorway="web", verdict="approved", code="OK")
     print(f"[agy-nexus] http=POST rpc=web_auth_verify tool=- status=200 ms={int((time.time() - t0) * 1000)}", flush=True)
     return True
 
@@ -283,12 +296,15 @@ async def _handle_public_auth_route(
             res = passkey_auth.complete_authentication(None, challenge_id=str(body.get("challenge_id") or ""), credential=body.get("credential"))
             sess = passkey_auth.issue_web_session(None, headers=headers, scope=scope, is_https=res["is_https"], credential_id=res["credential_id"])
         except passkey_auth.PasskeyAuthError as err:
+            if err.status in (401, 403):
+                await _rec_evt_async(headers, scope, doorway="web", verdict=("handshake" if err.status == 401 else "denied"), code=err.code or f"{err.status}_PASSKEY_LOGIN")
             return await _send_passkey_error(send, err, method=method)
         cookie_hdrs = [(b"set-cookie", str(sess["set_cookie"]).encode("utf-8"))]
         await _send_json(send, 200, {
             "ok": True, "authenticated": True, "auth_method": "passkey_session",
             "credential": res["credential"], "session_expires_at": sess["expires_at"],
         }, extra_headers=cookie_hdrs, method=method)
+        await _rec_evt_async(headers, scope, doorway="web", verdict="approved", code="PASSKEY_OK")
         print(f"[agy-nexus] http=POST rpc=passkey_login_verify status=200 ms={int((time.time() - t0) * 1000)}", flush=True)
         return True
     if api_path == "/web/api/auth/logout":
@@ -343,6 +359,7 @@ async def _handle_passkey_admin_route(
         return True
     if not (auth := authorize_web_request(headers, check_passphrase_fn=check_passphrase_fn, scope=scope)):
         await _send_json(send, 401, {"ok": False, "error": "Unauthorized"}, method=method)
+        await _rec_evt_async(headers, scope, doorway="web", verdict="handshake", code="401_PASSKEY_ADMIN")
         return True
     if await _reject_if_cookie_csrf(send, auth, method, headers, scope):
         return True

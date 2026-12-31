@@ -18,7 +18,7 @@ if str(SRC_DIR) not in sys.path:
 
 from agy_nexus.web_routes import PWA_ASSETS  # noqa: E402
 
-CARD_KEYS = ("heatmap", "quota", "workload", "billing", "billing_scatter", "speed", "wire", "errors", "cadence")
+CARD_KEYS = ("heatmap", "quota", "workload", "billing", "billing_scatter", "speed", "wire", "cidr_radar", "errors", "cadence")
 BANNED_STRINGS = (
     "First-Pass Speed", "7d Code Survival", "Rework Drag", "Spread", "Unified Timeline Grammar",
     "Caliper Share Carets", "Within-Hue Stepping", "Disconnect Hop Clarity", "LS/Container Restarts",
@@ -132,7 +132,7 @@ def _extract_bundle_specs() -> dict[str, tuple[str, ...]]:
 
 
 def test_plot_guide_banned_strings_and_plain_copy() -> None:
-    """All 9 Plot Guide entries, variants, and FB_CARDS/FB_VARIANTS contain zero banned strings."""
+    """All 10 Plot Guide entries, variants, and FB_CARDS/FB_VARIANTS contain zero banned strings."""
     for rel in ("web/v9/v9_plot_guide_data.js", "web/v9/v9_plot_help.js", "web/v9/v9_plot_guide_modal.js"):
         src = (REPO_ROOT / rel).read_text(encoding="utf-8")
         hits = [term for term in BANNED_STRINGS if term in src]
@@ -145,7 +145,7 @@ loadV9("v9_plot_guide_modal.js");
 loadV9("v9_plot_help.js");
 
 const data = V9.PlotGuideData;
-assert.deepStrictEqual(Array.from(data.ORDER), ["heatmap", "quota", "workload", "billing", "billing_scatter", "speed", "wire", "errors", "cadence"]);
+assert.deepStrictEqual(Array.from(data.ORDER), ["heatmap", "quota", "workload", "billing", "billing_scatter", "speed", "wire", "cidr_radar", "errors", "cadence"]);
 assert.deepStrictEqual(Array.from(V9.PlotHelp.CARD_KEYS), Array.from(data.ORDER));
 
 const corpus = [];
@@ -208,7 +208,7 @@ const svgCount = host.querySelectorAll("svg.v9-pg-trend-svg").length;
 console.log(JSON.stringify({ popHeaders, cardCount: cards.length, cardHeaders, svgCount }));
 """)
     assert res["popHeaders"] == list(STD_HEADERS)
-    assert res["cardCount"] == 9
+    assert res["cardCount"] == 10
     assert res["svgCount"] == 6
     assert all(h == list(STD_HEADERS) for h in res["cardHeaders"])
 

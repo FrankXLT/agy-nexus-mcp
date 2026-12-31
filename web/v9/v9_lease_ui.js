@@ -159,7 +159,8 @@
     badges.appendChild(el("span", "v9-pk-badge v9-lease-tier-badge", scopeTierLabel(lease.scope, isStanding, isDisc), isMonitor ? { "data-tier": tier, "data-lease-mode": "monitor" } : { "data-tier": tier }));
     if (projLabel) badges.appendChild(el("span", isDisc ? "v9-pk-badge v9-lease-scope-badge" : "v9-pk-badge", projLabel, isDisc ? { "data-lease-scope": isMonitor ? "all-projects" : "discovery" } : null));
     if (isStanding) badges.appendChild(el("span", "v9-pk-badge v9-lease-no-expiry", "No Expiry", { "data-lease-expiry": "none" }));
-    if (matchCode) badges.appendChild(el("span", "v9-pk-badge v9-lease-match-code", matchCode));
+    const lo = lease.last_origin && typeof lease.last_origin === "object" ? lease.last_origin : null, cr = root.V9?.CidrRadar, loMask = typeof cr?.isMasked === "function" ? Boolean(cr.isMasked()) : cr?.isMasked !== false, loCidr = lo ? String((loMask ? lo.masked_cidr : lo.cidr) || lo.masked_cidr || lo.cidr || "").trim() : "", loCtry = lo ? String(lo.country || lo.country_code || "").trim() : "", loTxt = loCidr ? (loCtry ? `${loCtry} · ${loCidr}` : loCidr) : "";
+    if (matchCode) badges.appendChild(el("span", "v9-pk-badge v9-lease-match-code", matchCode)); if (loTxt) badges.appendChild(el("span", "v9-pk-badge v9-lease-origin-badge", loTxt, { title: `Last origin: ${loTxt}`, "aria-label": `Last origin: ${loTxt}` }));
     const meta = appendAll(el("div", "v9-pk-meta"), [el("div", "v9-pk-title", titleTxt), buildLeaseSubEl(lease, isStanding, sessCount, lid, fmt, isDisc), badges]);
     const card = el("div", "v9-lease-item", null, { "data-lease-id": lid, "data-tier": tier, "data-lease-mode": isMonitor ? "monitor" : (isDisc ? "discovery" : "pinned") });
     const triggerUpdate = (patch) => {

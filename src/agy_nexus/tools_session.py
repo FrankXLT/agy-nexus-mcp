@@ -10,6 +10,7 @@ from agy_nexus.config import (
     READONLY_ANNOTATIONS, SESSION_STATE, _compact_json, get_umbrella_roots, mcp,
 )
 from agy_nexus.delta_slices import compute_git_tree_hash, extract_transcript_delta, sanitize_terminal_output
+from agy_nexus.doorway_cidr_ledger import record_unlock_outcome
 from agy_nexus.handoff_queue_store import _strip_ws_uri
 from agy_nexus.hygiene import (
     MODULAR_HYGIENE_STANDARDS, _compact_markdown, compact_payload_to_wire_budget, scrub_nxl_tokens, within_wire_budget,
@@ -63,12 +64,12 @@ def unlock_sessions(
     target_session: str = "", target_project: str = "",
 ) -> str:
     """Lease: discover, mount target_project or new_project:<slug> (new/empty), or step-up."""
-    return lease_discovery.handle_unlock_sessions_call(
+    return record_unlock_outcome(lease_discovery.handle_unlock_sessions_call(
         lease_token=lease_token, spoken_passphrase=spoken_passphrase, search_query=search_query, style=style,
         request_lease_session=request_lease_session, caller_project=caller_project, reason=reason,
         chat_label=chat_label, scope=scope, standing=standing,
         target_session=target_session, target_project=target_project, bg_dir=_bg_dir(),
-    )
+    ))
 
 
 @mcp.tool(annotations=READONLY_ANNOTATIONS, output_schema=None)
