@@ -345,6 +345,7 @@ const ctx = {
 ctx.window.window = ctx.window;
 vm.runInNewContext(fs.readFileSync("web/v9/v9_catalog_banner.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_ui_shared.js", "utf-8"), ctx);
+vm.runInNewContext(fs.readFileSync("web/v9/v9_opposing_caliper.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_workload_tables.js", "utf-8"), ctx);
 vm.runInNewContext(fs.readFileSync("web/v9/v9_analytics.js", "utf-8"), ctx);
 
@@ -361,7 +362,7 @@ assert.ok(hostHtml.includes("Price Book rev 3 available") && hostHtml.includes("
 assert.ok(hostHtml.includes("https://github.com/FrankXLT/agy-nexus-mcp/issues/new?title=M610"));
 
 const subHtml = byId.get("v9SubagentTableBody").innerHTML;
-assert.ok(subHtml.includes("v9-adj-pill") && subHtml.includes("v9-sub-adj-mobile") && subHtml.includes('data-adj="redirected"'));
+assert.ok(subHtml.includes('data-solo-key="partner-sentinel"') && subHtml.includes("v9-effort-pill") && subHtml.includes("v9-dom-model"));
 assert.ok(subHtml.includes("Gemini 4 Carbon") && !subHtml.includes("inherit") && !subHtml.includes("Intended:"));
 
 ctx.window.AgyV9.CatalogBanner.openDiffModal(bundle.catalog_sync);

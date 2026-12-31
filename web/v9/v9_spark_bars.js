@@ -166,8 +166,9 @@
     const spanTag = resolveSpanTag(optObj), m = (mm && mm.m) || mm || {}, CB = V9.CaliperBars || V9.SparkBars;
     const actPct = clampPct(fin(mm.actualPct ?? m.actual_pct, 0)), tgtPct = clampPct(fin(mm.targetPct ?? m.target_pct, 0));
     const accentColor = optObj && typeof optObj === "object" ? optObj.accentColor : undefined;
+    const resolvedMetric = metricKey || (optObj && typeof optObj === "object" ? optObj.metric : undefined) || "steps";
     if ((m.last_5h || m.last_7d) && CB && CB.renderCaliperShareBar && CB.resolveCaliperShares) {
-      const cal = CB.resolveCaliperShares(m, metricKey || (V9.state && V9.state.metric) || "steps", liveFlag);
+      const cal = CB.resolveCaliperShares(m, resolvedMetric, liveFlag);
       return CB.renderCaliperShareBar({ sharePct: actPct, targetPct: tgtPct, last5hPct: cal.pct5, last7dPct: cal.pct7, prev5hPct: cal.prev5, prev7dPct: cal.prev7, live5h: cal.live5, live7d: cal.live7, accentColor, color: accentColor || color, spanTag, scaleMax: optObj?.scaleMax });
     }
     const rawScale = Number(optObj?.scaleMax);

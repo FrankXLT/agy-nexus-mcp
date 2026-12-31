@@ -338,7 +338,7 @@ console.log(JSON.stringify({
   theadHtml: thead.innerHTML, tbodyHtml: tbody.innerHTML, legendHtml: mkEl("v9ModelTableLegend").innerHTML, caliperHtml,
 }));
 """
-    files = ["v9_state.js", "v9_table_sort.js", "v9_spark_bars.js", "v9_caliper_bars.js", "v9_quota_caret.js", "v9_workload_tables.js", "v9_charts.js", "v9_analytics.js"]
+    files = ["v9_state.js", "v9_ui_shared.js", "v9_table_sort.js", "v9_spark_bars.js", "v9_caliper_bars.js", "v9_opposing_caliper.js", "v9_quota_caret.js", "v9_workload_tables.js", "v9_charts.js", "v9_analytics.js"]
     out = _run_node_v9(tmp_path, "v471_colors_tables.cjs", files, body)
     c = out["colors"]
     assert c["carbon"] == "VAR_G1" and c["neon"] == "VAR_G2" and c["helium"] == "VAR_G3" and c["hydrogen"] == "VAR_S5_HYDROGEN"
@@ -349,13 +349,15 @@ console.log(JSON.stringify({
     assert out["ovLight"] == {"bw": 1, "bc": "#FAFAFA", "ebw": 1, "ebc": "#FAFAFA"}
     assert out["ovDark"] == {"bw": 1, "bc": "#0F1624", "ebw": 1, "ebc": "#0F1624"}
 
-    headers = re.findall(r'<span class="v9-th-lbl">(.*?)</span>', out["theadHtml"])
-    assert headers == ["Model", "Share", "Calls", "Errors", "Steps"]
+    clean_thead = re.sub(r'<span class="v9-th-scale">.*?</span>', "", out["theadHtml"])
+    headers = [re.sub(r"<[^>]+>", "", h).strip() for h in re.findall(r'<span class="v9-th-lbl">(.*?)</span>', clean_thead)]
+    assert headers == ["Model", "Tok / Step", "Tokens", "Steps", "Tok %", "Step %", "Calls", "Errors"]
     assert "· 0–50%" not in out["theadHtml"]
-    dep_row = re.search(r'<tr[^>]*data-deprecated-summary="1"[^>]*>(.*?)</tr>', out["tbodyHtml"], re.S)
+    dep_row = re.search(r'<tr[^>]*class="v9-opp-dep-row[^"]*"[^>]*>(.*?)</tr>', out["tbodyHtml"], re.S)
     assert dep_row is not None and "colspan" not in dep_row.group(1)
-    assert len(re.findall(r"<td\b", dep_row.group(1))) == 5
-    assert "QTD share" in out["legendHtml"]
+    assert "Deprecated (1)" in dep_row.group(1)
+    assert len(re.findall(r"<td\b", dep_row.group(1))) == 8
+    assert "Window Tok / Step" in out["legendHtml"]
     assert 'title="QTD: 40.0%' in out["caliperHtml"] and "Window:" not in out["caliperHtml"]
 
 

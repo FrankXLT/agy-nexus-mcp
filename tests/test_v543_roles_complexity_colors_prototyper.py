@@ -360,10 +360,10 @@ console.log(JSON.stringify({{ themeColors, tbody11Html, tbody12Html }}));
     )
     _assert_palette_css_parity(out["themeColors"])
     for role in role_aliases.SUBAGENT_11_ROLES:
-        assert f'data-solo-sub="{role}"' in out["tbody11Html"]
+        assert f'data-solo-key="{role}"' in out["tbody11Html"]
     assert "Other Roles" not in out["tbody11Html"]
     for role in role_aliases.CANONICAL_12_ROLES:
-        assert f'data-solo-sub="{role}"' in out["tbody12Html"]
+        assert f'data-solo-key="{role}"' in out["tbody12Html"]
     assert "Other Roles" not in out["tbody12Html"]
     assert 'data-sub-rollup="other"' not in out["tbody12Html"]
 
@@ -428,12 +428,12 @@ def test_v543_run_advisor_and_strong_spec_guardrail() -> None:
 
 def test_v543_version_metadata() -> None:
     """Verify Release 5.6.3 version metadata parity across package, pyproject.toml, and server.json."""
-    assert agy_nexus.__version__ == "5.6.3"
+    assert agy_nexus.__version__ == "5.6.4"
     pyproject_text = (ROOT_DIR / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "5.6.3"' in pyproject_text
+    assert 'version = "5.6.4"' in pyproject_text
     server_meta = json.loads((ROOT_DIR / "server.json").read_text(encoding="utf-8"))
-    assert server_meta["version"] == "5.6.3"
-    assert server_meta["packages"][0]["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:5.6.3"
+    assert server_meta["version"] == "5.6.4"
+    assert server_meta["packages"][0]["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:5.6.4"
 
 
 def test_v543_sentinel_p1_regressions(tmp_path: Path, _isolate_v543_env: dict[str, Path]) -> None:

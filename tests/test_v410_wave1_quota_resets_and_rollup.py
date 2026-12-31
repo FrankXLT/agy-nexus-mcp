@@ -338,35 +338,44 @@ const fs = require("fs");
 const vm = require("vm");
 
 function makeTbody() {
+  const hostListeners = [];
+  const dispatchClick = (target) => {
+    const ev = { target, stopPropagation: () => {} };
+    hostListeners.forEach((fn) => fn(ev));
+  };
   return {
-    _html: "", buttons: [], soloRows: [],
+    _html: "", buttons: [], soloRows: [], dataset: {},
     set innerHTML(v) {
       this._html = String(v || "");
       this.buttons = [];
       this.soloRows = [];
-      for (const m of this._html.matchAll(/class="v9-sub-rollup-btn" aria-expanded="(true|false)"/g)) {
-        const listeners = [];
-        this.buttons.push({
+      for (const m of this._html.matchAll(/class="v9-opp-dep-toggle" aria-expanded="(true|false)"/g)) {
+        const btn = {
           expanded: m[1],
-          addEventListener: (ev, fn) => { if (ev === "click") listeners.push(fn); },
-          click: () => listeners.forEach((fn) => fn()),
-        });
+          closest: (sel) => (sel === ".v9-opp-dep-toggle" ? btn : null),
+          focus: () => {},
+          click: () => dispatchClick(btn),
+        };
+        this.buttons.push(btn);
       }
-      for (const m of this._html.matchAll(/<tr class="([^"]*)" data-solo-sub="([^"]*)">/g)) {
-        const listeners = [];
+      for (const m of this._html.matchAll(/<tr class="([^"]*)" data-solo-key="([^"]*)">/g)) {
         const cls = m[1], role = m[2];
-        this.soloRows.push({
+        const row = {
           cls, role,
-          getAttribute: (k) => (k === "data-solo-sub" ? role : null),
-          addEventListener: (ev, fn) => { if (ev === "click") listeners.push(fn); },
-          click: () => listeners.forEach((fn) => fn()),
-        });
+          getAttribute: (k) => (k === "data-solo-key" ? role : null),
+          closest: (sel) => (sel === ".v9-opp-row" ? row : null),
+          click: () => dispatchClick(row),
+        };
+        this.soloRows.push(row);
       }
     },
     get innerHTML() { return this._html; },
+    addEventListener: (ev, fn) => { if (ev === "click") hostListeners.push(fn); },
+    contains: function (el) { return this.buttons.includes(el) || this.soloRows.includes(el); },
+    querySelector: function (sel) { return this.querySelectorAll(sel)[0] || null; },
     querySelectorAll: function (sel) {
-      if (sel === ".v9-sub-rollup-btn") return this.buttons;
-      if (sel === "tr[data-solo-sub]") return this.soloRows;
+      if (sel === ".v9-opp-dep-toggle") return this.buttons;
+      if (sel === "tr[data-solo-key]") return this.soloRows;
       return [];
     },
     closest: () => null,
@@ -454,7 +463,7 @@ const bundle3 = {
     mkSub("swarm-orchestrator", false, 10),
   ],
   model_series: { dates: ["2026-11-25"], keys: ["carbon"], layers: { carbon: [10] } },
-  subagent_series: { dates: ["2026-11-25"], keys: ["flash-surgeon"], layers: { "flash-surgeon": [10] } },
+  subagent_series: { dates: ["2026-11-25"], keys: ["flash-surgeon", "research"], layers: { "flash-surgeon": [10], research: [5] } },
   project_hierarchy: { dates: ["2026-11-25"], top_projects: [] },
   wire_telemetry: { recent_calls: [{ duration_ms: 12, kb: 1.5, tool: "ask" }] },
   billing_comparison: {},
@@ -465,17 +474,17 @@ const rerender = () => { rerenders += 1; ctx.window.AgyV9.Analytics.renderAnalyt
 ctx.window.AgyV9.Analytics.renderAnalytics(bundle3, rerender, {});
 assert.ok(subBody.innerHTML.includes("Other Roles (3)"));
 assert.strictEqual(subBody.buttons[0].expanded, "false");
-assert.ok(!subBody.innerHTML.includes("v9-sub-unreg-child"));
+assert.ok(!subBody.innerHTML.includes("is-deprecated-child"));
 
 subBody.buttons[0].click();
 assert.strictEqual(subBody.buttons[0].expanded, "true");
-assert.strictEqual((subBody.innerHTML.match(/v9-sub-unreg-child/g) || []).length, 3);
+assert.strictEqual((subBody.innerHTML.match(/is-deprecated-child/g) || []).length, 3);
 const childRow = subBody.soloRows.find((r) => r.role === "research");
 assert.ok(childRow, "Expected clickable child row for research");
 childRow.click();
 assert.strictEqual(ctx.window.AgyV9.state.soloSubagent, "research");
 assert.strictEqual(rerenders, 1);
-assert.ok(subBody.innerHTML.includes('class="v9-row-click va-row-compact v9-expand-subrow v9-sub-unreg-child is-solo" data-solo-sub="research"'));
+assert.ok(subBody.innerHTML.includes('class="v9-opp-row is-deprecated-child is-soloed" data-solo-key="research"'));
 
 ctx.window.AgyV9.state.showOtherSubagents = false;
 ctx.window.AgyV9.state.showUnregSubagents = false;

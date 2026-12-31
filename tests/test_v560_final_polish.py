@@ -60,11 +60,11 @@ function parseSel(sel) {
   return m ? (n) => (m[2] !== undefined ? n.getAttribute(m[1]) === m[2] : n.getAttribute(m[1]) !== null) : (n) => n.tagName === s.toUpperCase();
 }
 function mkNode(tag, id) {
-  const attrs = {}, cls = new Set(), children = [], ls = {};
+  const attrs = {}, cls = new Set(), children = [], ls = {}, style = { setProperty: (k, v) => { style[k] = String(v); } };
   if (id) attrs.id = id;
   let _html = "";
   const node = {
-    tagName: tag.toUpperCase(), style: {}, children, parentNode: null, _text: "", clientWidth: 740, clientHeight: 280, isConnected: true, tabIndex: 0,
+    tagName: tag.toUpperCase(), style, children, parentNode: null, _text: "", clientWidth: 740, clientHeight: 280, isConnected: true, tabIndex: 0,
     _rect: { left: 20, top: 20, bottom: 36, width: 16, height: 16 },
     get id() { return attrs.id || ""; }, set id(v) { attrs.id = String(v); },
     get className() { return Array.from(cls).join(" "); },
@@ -262,7 +262,7 @@ def test_bridge_auto_hide_and_scatter_caption_clearance(tmp_path: Path) -> None:
         "agy_v9_workload_diff": "split",
         "agy_v9_speed_card": json.dumps({"view": "models", "overlay": "scatter", "preset": "cache", "difficulty": "split", "showDeprecated": False}),
     }
-    probe = _vm_prelude(("v9_project_palette.js", "v9_workload_diff.js", "v9_workload_unified.js", "v9_speed_runs.js", "v9_speed_trends.js", "v9_speed_plot.js", "v9_speed_card.js"), init_store) + r"""
+    probe = _vm_prelude(("v9_project_palette.js", "v9_workload_diff.js", "v9_bidirectional_plot.js", "v9_workload_unified.js", "v9_speed_runs.js", "v9_speed_trends.js", "v9_speed_plot.js", "v9_speed_card.js"), init_store) + r"""
 const caretEl = mkNode("div", "v9ModelCaretToggle"), sessCtrlEl = mkNode("div", "v9ProjSessionCtrl");
 docBody.querySelector("#v9ModelCard").appendChild(caretEl); docBody.querySelector("#v9ProjCard").appendChild(sessCtrlEl);
 const oneTierBundle = {
@@ -279,15 +279,16 @@ const oneTierBundle = {
 };
 const WLU = ctx.V9.WorkloadUnified;
 WLU.init(oneTierBundle, () => {});
-const mBridge = stack.querySelector("#v9ModelCard").querySelector(".v9-wlu-bridge");
-assert.strictEqual(mBridge.querySelector(".v9-wlu-seg").hidden, true);
+const mCard = stack.querySelector("#v9ModelCard"), mCtrl = mCard.querySelector(".v9-bidir-controls");
+assert.strictEqual(mCard.querySelector(".v9-wlu-bridge"), null);
+assert.strictEqual(mCtrl.querySelector('[data-value="split"]'), null);
 assert.strictEqual(caretEl.hidden, false);
-assert.strictEqual(mBridge.hidden, false);
+assert.strictEqual(caretEl.parentNode, mCtrl);
 assert.strictEqual(store.agy_v9_workload_diff, "split");
 
 WLU.setTab("subagents");
 assert.strictEqual(caretEl.hidden, true);
-assert.strictEqual(stack.querySelector("#v9SubCard").querySelector(".v9-wlu-bridge").hidden, true);
+assert.strictEqual(stack.querySelector("#v9SubCard").querySelector(".v9-bidir-controls").querySelector('[data-value="split"]'), null);
 
 WLU.setTab("projects");
 assert.strictEqual(sessCtrlEl.hidden, true);
@@ -297,6 +298,7 @@ WLU.setTab("models");
 assert.strictEqual(sessCtrlEl.hidden, true);
 WLU.sync(Object.assign({}, oneTierBundle, { difficulty_workload: { models: { by_key: { hydrogen: { H: { steps: 6, series_steps: [6] }, M: { steps: 4, series_steps: [4] }, L: { steps: 0, series_steps: [0] } } } } } }));
 assert.strictEqual(caretEl.hidden, true);
+assert.ok(mCard.querySelector(".v9-bidir-controls").querySelector('[data-value="split"]'));
 
 const spData = {
   total_runs: 5, model_total_runs: 5, has_cache_data: false,
@@ -381,8 +383,9 @@ def test_carets_pruning_subagent_models_persistence_and_plot_help(tmp_path: Path
         "agy_v9_workload_tab": "subagents", "agy_v9_workload_diff": "split",
         "agy_v9_speed_card": json.dumps({"view": "subagents", "overlay": "scatter", "preset": "cache", "difficulty": "split", "showDeprecated": True, "soloKey": "stale_solo", "popoverId": "stale_pop"}),
     }
-    probe = _vm_prelude(("v9_project_palette.js", "v9_plot_help.js", "v9_workload_diff.js", "v9_workload_unified.js", "v9_speed_runs.js", "v9_speed_card.js"), init_store) + r"""
+    probe = _vm_prelude(("v9_project_palette.js", "v9_plot_help.js", "v9_workload_diff.js", "v9_opposing_caliper.js", "v9_workload_unified.js", "v9_speed_runs.js", "v9_speed_card.js"), init_store) + r"""
 ["v9HeatHeading", "v9LiveQuotaTitle", "v9SpeedTitle", "v9WireTitle", "v9CadenceTitle"].forEach((hid) => docBody.appendChild(mkNode("h2", hid)));
+docBody.querySelector("#v9SubagentTableBody").closest("table").classList.add("v9-opp-table");
 ctx.AgyV9.state.soloModel = "old_m"; ctx.AgyV9.state.soloSubagent = "old_s"; ctx.AgyV9.state.soloProject = "old_p";
 assert.strictEqual(ctx.V9.SpeedCard.getState().soloKey, "");
 assert.strictEqual(ctx.V9.SpeedCard.getState().popoverId, "");
@@ -392,20 +395,20 @@ const bundle = {
   project_scope: { project_name: "Alpha Scope" },
   subagent_series: { dates: ["2026-12-26"], keys: ["gemini-surgeon", "repo-scout"], layers: { "gemini-surgeon": [30], "repo-scout": [10] } },
   subagent_list: [
-    { role: "gemini-surgeon", runs: 3, steps: 30, dominant_model_key: "carbon", dominant_model_label: "Carbon" },
-    { role: "repo-scout", runs: 1, steps: 10, dominant_model_key: "helium", dominant_model_label: "Helium" },
+    { role: "gemini-surgeon", runs: 3, steps: 30, tokens: 30000, dominant_model_key: "carbon", dominant_model_label: "Carbon" },
+    { role: "repo-scout", runs: 1, steps: 10, tokens: 10000, dominant_model_key: "helium", dominant_model_label: "Helium" },
   ],
   difficulty_workload: {
     subagents: { by_key: {
       "gemini-surgeon": {
-        H: { steps: 15, runs: 1, series_steps: [15], dominant_model_key: "carbon", dominant_model_label: "Carbon", last_5h: { steps: 10, steps_pct: 50.0, live: true }, last_7d: { steps: 15, steps_pct: 40.0, live: true } },
-        M: { steps: 10, runs: 1, series_steps: [10], dominant_model_key: "hydrogen", dominant_model_label: "Hydrogen", last_5h: { steps: 5, steps_pct: 25.0, live: true }, last_7d: { steps: 10, steps_pct: 25.0, live: true } },
-        L: { steps: 5, runs: 1, series_steps: [5], dominant_model_key: "helium", dominant_model_label: "Helium", last_5h: { steps: 5, steps_pct: 25.0, live: true }, last_7d: { steps: 5, steps_pct: 15.0, live: true } },
+        H: { steps: 15, tokens: 15000, runs: 1, series_steps: [15], series_tokens: [15000], dominant_model_key: "carbon", dominant_model_label: "Carbon", last_5h: { steps: 10, tokens: 12000, steps_pct: 50.0, live: true }, last_7d: { steps: 15, tokens: 15000, steps_pct: 40.0, live: true } },
+        M: { steps: 10, tokens: 10000, runs: 1, series_steps: [10], series_tokens: [10000], dominant_model_key: "hydrogen", dominant_model_label: "Hydrogen", last_5h: { steps: 5, tokens: 5000, steps_pct: 25.0, live: true }, last_7d: { steps: 10, tokens: 10000, steps_pct: 25.0, live: true } },
+        L: { steps: 5, tokens: 5000, runs: 1, series_steps: [5], series_tokens: [5000], dominant_model_key: "helium", dominant_model_label: "Helium", last_5h: { steps: 5, tokens: 5000, steps_pct: 25.0, live: true }, last_7d: { steps: 5, tokens: 5000, steps_pct: 15.0, live: true } },
       },
       "repo-scout": {
-        H: { steps: 0, runs: 0, series_steps: [0], last_5h: { steps: 0, steps_pct: 0.0, live: true }, last_7d: { steps: 0, steps_pct: 0.0, live: true } },
-        M: { steps: 0, runs: 0, series_steps: [0], last_5h: { steps: 0, steps_pct: 0.0, live: true }, last_7d: { steps: 0, steps_pct: 0.0, live: true } },
-        L: { steps: 10, runs: 1, series_steps: [10], dominant_model_key: "helium", dominant_model_label: "Helium", last_5h: { steps: 0, steps_pct: 0.0, live: true }, last_7d: { steps: 10, steps_pct: 20.0, live: true } },
+        H: { steps: 0, tokens: 0, runs: 0, series_steps: [0], series_tokens: [0], last_5h: { steps: 0, tokens: 0, steps_pct: 0.0, live: true }, last_7d: { steps: 0, tokens: 0, steps_pct: 0.0, live: true } },
+        M: { steps: 0, tokens: 0, runs: 0, series_steps: [0], series_tokens: [0], last_5h: { steps: 0, tokens: 0, steps_pct: 0.0, live: true }, last_7d: { steps: 0, tokens: 0, steps_pct: 0.0, live: true } },
+        L: { steps: 10, tokens: 10000, runs: 1, series_steps: [10], series_tokens: [10000], dominant_model_key: "helium", dominant_model_label: "Helium", last_5h: { steps: 0, tokens: 0, steps_pct: 0.0, live: true }, last_7d: { steps: 10, tokens: 10000, steps_pct: 20.0, live: true } },
       },
     } },
   },
@@ -419,7 +422,7 @@ assert.strictEqual(ctx.V9.state.soloProject, "");
 const subRows = docBody.querySelector("#v9SubagentTableBody").children;
 assert.strictEqual(subRows.length, 4);
 assert.deepStrictEqual(subRows.map((r) => r.children[4].textContent), ["Carbon", "Hydrogen", "Helium", "Helium"]);
-assert.ok(subRows[0].querySelector(".v9-caliper-5h") && subRows[0].querySelector(".v9-caliper-7d") && subRows[0].querySelector(".v9-caliper-tether"));
+assert.ok(subRows[0].querySelector(".v9-tps-col-bar") && subRows[0].querySelector(".v9-spk-track") && subRows[0].querySelector(".v9-whisk-avg") && subRows[0].querySelector(".v9-caliper-5h") && subRows[0].querySelector(".v9-caliper-7d"));
 
 const attached = ctx.V9.PlotHelp.attachAll();
 assert.deepStrictEqual(Object.keys(attached).sort(), ["cadence", "heatmap", "quota", "speed", "wire", "workload"]);

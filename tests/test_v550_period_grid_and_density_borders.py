@@ -205,9 +205,10 @@ def test_v550_seven_resolution_rebinning_and_caret_dot_hide() -> None:
     """Verify 7-res binSeries, chart/billing 6h/12h daily fallback, and QuotaCaret hideDots symbol sizing."""
     out = _run_node_script(r"""
 loadV9("v9_ui_shared.js"); loadV9("v9_state.js"); loadV9("v9_period_grid.js");
-loadV9("v9_quota_caret.js"); loadV9("v9_project_view.js"); loadV9("v9_charts.js");
+loadV9("v9_quota_caret.js"); loadV9("v9_project_view.js"); loadV9("v9_bidirectional_plot.js"); loadV9("v9_charts.js");
 loadV9("v9_billing_pool_chart.js"); loadV9("v9_billing_project_chart.js");
 const V9 = window.AgyV9, PG = V9.PeriodGrid;
+const xLen = (opt) => (Array.isArray(opt?.xAxis) ? opt.xAxis[0].data.length : opt.xAxis.data.length);
 const hrDates = [], hrA = [], hrB = [], hrCostA = [], hrCostB = [];
 for (let d = 0; d < 32; d += 1) {
   const iso = new Date(Date.UTC(2026, 0, 15 + d)).toISOString().slice(0, 10);
@@ -269,10 +270,10 @@ const ovHide = V9.QuotaCaret.buildChartOverlay(dailyDates, t, { hideDots: true, 
 const ovShow = V9.QuotaCaret.buildChartOverlay(dailyDates, t, { hideDots: false, binsPayload, stepHours: 24, soloModel: "gemini_hydrogen" });
 console.log(JSON.stringify({
   all7, dailyFb6h, dailyFb12h,
-  counts: { m: optM.xAxis.data.length, s: optS.xAxis.data.length, p: optP.xAxis.data.length, ps: optPS.xAxis.data.length },
-  poolDailyLen: poolDailyFb.xAxis.data.length, projDailyLen: projDailyFb.xAxis.data.length,
-  poolSubLen: poolMsSub.xAxis.data.length, projSubLen: projHierSub.xAxis.data.length,
-  poolSubNarrowLen: poolMsSubNarrow.xAxis.data.length, projSubNarrowLen: projHierSubNarrow.xAxis.data.length,
+  counts: { m: xLen(optM), s: xLen(optS), p: xLen(optP), ps: xLen(optPS) },
+  poolDailyLen: xLen(poolDailyFb), projDailyLen: xLen(projDailyFb),
+  poolSubLen: xLen(poolMsSub), projSubLen: xLen(projHierSub),
+  poolSubNarrowLen: xLen(poolMsSubNarrow), projSubNarrowLen: xLen(projHierSubNarrow),
   ovHide: { showSymbol: ovHide.scatterSeries.showSymbol, showAllSymbol: ovHide.scatterSeries.showAllSymbol, symbolSize: ovHide.scatterSeries.symbolSize },
   ovShow: { showSymbol: ovShow.scatterSeries.showSymbol, showAllSymbol: ovShow.scatterSeries.showAllSymbol, symbolSize: ovShow.scatterSeries.symbolSize },
 }));
@@ -300,7 +301,8 @@ def test_v550_density_tied_bar_borders_live_rerender() -> None:
 loadV9("v9_ui_shared.js"); loadV9("v9_state.js"); loadV9("v9_period_grid.js");
 loadV9("v9_charts.js"); loadV9("v9_billing_pool_chart.js"); loadV9("v9_billing_project_chart.js");
 const V9 = window.AgyV9;
-const chartIds = ["v9ModelChart", "v9SubagentChart", "v9ProjectChart", "v9DailyPoolCostChart", "v9ProjectCostOverTimeChart"];
+const stackedIds = ["v9ModelChart", "v9SubagentChart", "v9ProjectChart", "v9ProjectCostOverTimeChart"];
+const chartIds = [...stackedIds, "v9DailyPoolCostChart"];
 const hosts = {}, calls = {};
 chartIds.forEach((id) => {
   const el = seed("div", id, document.body);
@@ -321,7 +323,7 @@ const dates = ["2026-12-18", "2026-12-19", "2026-12-20", "2026-12-21"];
 const vals = [10, 20, 15, 25], usd = [1.2, 2.4, 1.8, 3.0];
 const bundle = {
   period: { timeframe: "month", horizon_mode: "to_date", start_date: dates[0], end_date: dates[3], live: true },
-  model_series: { dates, keys: ["gemini_hydrogen"], layers: { gemini_hydrogen: vals }, cost_layers: { gemini_hydrogen: usd } },
+  model_series: { dates, keys: ["gemini_hydrogen"], layers: { gemini_hydrogen: vals }, token_layers: { gemini_hydrogen: vals.map((v) => v * 100) }, cost_layers: { gemini_hydrogen: usd } },
   subagent_series: { dates, keys: ["hydrogen-surgeon"], layers: { "hydrogen-surgeon": vals } },
   project_hierarchy: { dates, top_projects: [{ project_id: "p1", project_name: "Alpha", steps_series: vals, cost_series: usd }] },
   home_billing: {
@@ -336,46 +338,60 @@ const grabBorders = (opt) => opt.series.filter((s) => s.type === "bar").map((s) 
 }));
 const snapStatic = () => {
   const t = V9.Charts.readThemeTokens(), [m, s, p] = V9.Charts.buildPrimaryDailyOptions(bundle, "steps", t, 720);
-  const pool = V9.BillingPoolChart.buildDailyModelCostOption(bundle, { widthPx: 720 });
   const proj = V9.BillingProjectChart.buildProjectCostOption(bundle, { widthPx: 720 });
-  return { m: grabBorders(m), s: grabBorders(s), p: grabBorders(p), pool: grabBorders(pool), proj: grabBorders(proj), seam: t.barSeam };
+  return { m: grabBorders(m), s: grabBorders(s), p: grabBorders(p), proj: grabBorders(proj), seam: t.barSeam };
 };
 V9.applyDensity("d2");
 const d2Static = snapStatic();
 V9.Charts.renderAllCharts(bundle);
-V9.BillingPoolChart.renderDailyPoolCostChart(bundle, { hostEl: hosts.v9DailyPoolCostChart });
 V9.BillingProjectChart.render(bundle, { hostEl: hosts.v9ProjectCostOverTimeChart });
-const countsAfterInit = Object.fromEntries(chartIds.map((id) => [id, calls[id].length]));
+const countsAfterInit = Object.fromEntries(stackedIds.map((id) => [id, calls[id].length]));
 
 V9.applyDensity("d3");
 flushRaf();
-const countsAfterD3 = Object.fromEntries(chartIds.map((id) => [id, calls[id].length]));
-const d3Live = Object.fromEntries(chartIds.map((id) => [id, grabBorders(calls[id][calls[id].length - 1])]));
+const countsAfterD3 = Object.fromEntries(stackedIds.map((id) => [id, calls[id].length]));
+const d3Live = Object.fromEntries(stackedIds.map((id) => [id, grabBorders(calls[id][calls[id].length - 1])]));
 
 V9.state.density = "d4"; document.documentElement.setAttribute("data-density", "d4");
 const d4Static = snapStatic();
 
 V9.applyDensity("d2");
 flushRaf();
-const countsAfterD2 = Object.fromEntries(chartIds.map((id) => [id, calls[id].length]));
-const d2Live = Object.fromEntries(chartIds.map((id) => [id, grabBorders(calls[id][calls[id].length - 1])]));
+const countsAfterD2 = Object.fromEntries(stackedIds.map((id) => [id, calls[id].length]));
+const d2Live = Object.fromEntries(stackedIds.map((id) => [id, grabBorders(calls[id][calls[id].length - 1])]));
+
+loadV9("v9_bidirectional_plot.js");
+const poolOpt = V9.BillingPoolChart.buildDailyModelCostOption(bundle, { widthPx: 720 });
+V9.BillingPoolChart.renderDailyPoolCostChart(bundle, { hostEl: hosts.v9DailyPoolCostChart });
+const poolInit = calls.v9DailyPoolCostChart.length;
+V9.applyDensity("d3"); flushRaf();
+const poolAfterD3 = calls.v9DailyPoolCostChart.length;
+V9.state.density = "d4"; document.documentElement.setAttribute("data-density", "d4");
+V9.applyDensity("d2"); flushRaf();
+const poolAfterD2 = calls.v9DailyPoolCostChart.length;
+const poolBars = (poolOpt?.series || []).filter((s) => s.type === "bar").map((s) => ({
+  stack: s.stack, role: s._bidirRole, y: s.yAxisIndex, r: s.itemStyle?.borderRadius,
+}));
 const dimsUnchanged = chartIds.every((id) => hosts[id].clientWidth === 720 && hosts[id].clientHeight === 240);
 
-console.log(JSON.stringify({ d2Static, d4Static, countsAfterInit, countsAfterD3, countsAfterD2, d3Live, d2Live, dimsUnchanged }));
+console.log(JSON.stringify({ d2Static, d4Static, countsAfterInit, countsAfterD3, countsAfterD2, d3Live, d2Live, poolInit, poolAfterD3, poolAfterD2, poolBars, poolBidir: Boolean(poolOpt?.independentYSpan), dimsUnchanged }));
 """)
     assert out["dimsUnchanged"] is True
     seam = out["d2Static"]["seam"].lower()
-    for key in ("m", "s", "p", "pool", "proj"):
+    for key in ("m", "s", "p", "proj"):
         for x in out["d2Static"][key]:
             assert x["w"] == 1 and x["c"].lower() == seam and x["rad"] == [1, 1, 0, 0]
             assert isinstance(x["maxW"], (int, float)) and x["maxW"] > 0 and x["catGap"] == "22%" and x["catGapUndef"] is False and x["gap"] is None
         assert out["d4Static"][key] == [{"w": 0, "c": "transparent", "rad": 0, "maxW": None, "catGap": "12%", "gap": "0%", "catGapUndef": False}]
-    for cid in ("v9ModelChart", "v9SubagentChart", "v9ProjectChart", "v9DailyPoolCostChart", "v9ProjectCostOverTimeChart"):
+    for cid in ("v9ModelChart", "v9SubagentChart", "v9ProjectChart", "v9ProjectCostOverTimeChart"):
         assert out["countsAfterD3"][cid] > out["countsAfterInit"][cid] and out["countsAfterD2"][cid] > out["countsAfterD3"][cid]
         assert out["d3Live"][cid] == [{"w": 0, "c": "transparent", "rad": 0, "maxW": None, "catGap": "12%", "gap": "0%", "catGapUndef": False}]
         for x in out["d2Live"][cid]:
             assert x["w"] == 1 and x["c"].lower() == seam and x["rad"] == [1, 1, 0, 0]
             assert isinstance(x["maxW"], (int, float)) and x["maxW"] > 0 and x["catGap"] == "22%" and x["catGapUndef"] is False and x["gap"] is None
+    assert out["poolBidir"] is True
+    assert out["poolAfterD3"] > out["poolInit"] and out["poolAfterD2"] > out["poolAfterD3"]
+    assert out["poolBars"] == [{"stack": "tokens_pos", "role": "tokens", "y": 0, "r": 0}, {"stack": "steps_neg", "role": "steps", "y": 1, "r": 0}]
 
 
 def test_v550_clamp_popover_to_viewport() -> None:
@@ -446,7 +462,7 @@ def test_v550_roadmap_6x_docs_and_hygiene_budgets() -> None:
     roadmap = (REPO_ROOT / "docs" / "ROADMAP.md").read_text(encoding="utf-8")
     shipped_idx, planned_idx = roadmap.index("## [Shipped]"), roadmap.index("## [Planned]")
     shipped_sec, planned_sec = roadmap[shipped_idx:planned_idx], roadmap[planned_idx:]
-    assert "### NEXUS-5.6.3" in shipped_sec and "### NEXUS-5.6.1" in shipped_sec and "### NEXUS-5.6.0" in shipped_sec and "### NEXUS-5.6.3" not in planned_sec and "### NEXUS-5.6.1" not in planned_sec and "### NEXUS-5.6.0" not in planned_sec
+    assert "### NEXUS-5.6.4" in shipped_sec and "### NEXUS-5.6.1" in shipped_sec and "### NEXUS-5.6.0" in shipped_sec and "### NEXUS-5.6.4" not in planned_sec and "### NEXUS-5.6.1" not in planned_sec and "### NEXUS-5.6.0" not in planned_sec
     assert "### NEXUS-5.5.3" in shipped_sec and "### NEXUS-5.5.3" not in planned_sec
     assert "### NEXUS-5.5.2" in shipped_sec
     for heading in ("### NEXUS-6.0.0", "### NEXUS-6.1.0", "### NEXUS-6.2.0"):

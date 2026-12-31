@@ -205,17 +205,17 @@ const isSeamOk = (s) => {
   return s.itemStyle?.borderWidth === 1 && bc !== "transparent" && (bc === "#ffffff" || bc === "#0b1120" || (Boolean(activeSeam) && bc === activeSeam));
 };
 const homeModelOpt = V9.BillingPoolChart.buildDailyModelCostOption(homeB, { widthPx: 900 });
-const homeChartBorderOk = (homeModelOpt?.series || []).every(isSeamOk);
-const homeChartColors = Object.fromEntries((homeModelOpt?.series || []).map((s) => [s.name, s.itemStyle.color]));
+const homeChartBorderOk = Boolean(homeModelOpt && (homeModelOpt.series || []).length >= 1) && (homeModelOpt.series || []).filter((s) => s.type === "bar").every((s) => s.itemStyle?.borderRadius === 0);
+const homeChartColors = Object.fromEntries((homeModelOpt?.series || []).filter((s) => s.type === "bar").map((s) => [s.name, s.itemStyle.color]));
 const modelTbl = elems.v9DailyModelTableWrap.querySelector('table[data-v9-table="daily_cost_models"]');
 const modelThs = modelTbl ? modelTbl.querySelectorAll("th").map((th) => th.textContent.replace(/\s+/g, " ").trim()) : [];
-const modelBodyRows = modelTbl ? (modelTbl.querySelector("tbody")?.querySelectorAll(".v9-row-compact") || []).map((tr) => {
-  const dot = tr.querySelector(".v9-swatch-dot");
+const modelBodyRows = modelTbl ? (modelTbl.querySelector("tbody")?.querySelectorAll(".v9-opp-row") || []).map((tr) => {
+  const dot = tr.querySelector(".v9-opp-swatch, .v9-swatch-dot");
   const bg = (/background:\s*([^;"']+)/i.exec(dot?.getAttribute("style") || "") || [])[1] || "";
   return {
-    name: tr.querySelector(".v9-cell-main")?.textContent?.trim() || "",
+    name: tr.querySelector(".v9-opp-lbl, .v9-opp-lbl-full, .v9-cell-main")?.textContent?.trim() || "",
     dotBg: bg.trim(),
-    hasBar: Boolean(tr.querySelector('[data-caliper="1"]') || tr.querySelector(".v9-spk-track") || tr.querySelector(".va-inline-bar")),
+    hasBar: Boolean(tr.querySelector('.v9-tps-track, [data-caliper="1"], .v9-spk-track, .va-inline-bar')),
     cellsCount: tr.querySelectorAll("td").length,
   };
 }) : [];
@@ -270,7 +270,7 @@ const scopedB = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0, "agy-ne
 V9.state.bundle = scopedB;
 V9.BillingClient.render(scopedB);
 const scopedModelTbl = elems.v9DailyModelTableWrap.querySelector('table[data-v9-table="daily_cost_models"]');
-const scopedModelRows = scopedModelTbl ? (scopedModelTbl.querySelector("tbody")?.querySelectorAll(".v9-row-compact") || []).length : 0;
+const scopedModelRows = scopedModelTbl ? (scopedModelTbl.querySelector("tbody")?.querySelectorAll(".v9-opp-row") || []).length : 0;
 const scopedHasHomeCard = Boolean(elems.v9ClientBillingHost.querySelector("#v9HomeProjectsCard"));
 
 console.log(JSON.stringify({
@@ -283,12 +283,12 @@ console.log(JSON.stringify({
   scopedModelRows, scopedHasHomeCard,
 }));
 """
-    res = _run_cockpit_vm(tmp_path, "v521_layout_billing.cjs", probe, extra_files=[*LAYOUT_VM_FILES, "v9_profile_drawer.js"])
+    res = _run_cockpit_vm(tmp_path, "v521_layout_billing.cjs", probe, extra_files=[*LAYOUT_VM_FILES, "v9_period_grid.js", "v9_bidirectional_plot.js", "v9_opposing_caliper.js", "v9_profile_drawer.js"])
     assert not res["hasModeGroupHome"] and not res["hasSetCostMode"]
-    assert res["dailyTitleHome"] == "Daily Cost by Model" and res["homeChartBorderOk"] and res["poolOrderOk"]
-    assert len(res["modelThs"]) == 7 and "Model" in res["modelThs"][0] and "Market Share" in res["modelThs"][1]
-    assert res["modelThs"][2:] == ["Input", "Output", "Market Rate", "API Cost", "Market Value"]
-    assert len(res["modelBodyRows"]) >= 1 and all(r["dotBg"] and r["hasBar"] and r["cellsCount"] == 7 for r in res["modelBodyRows"])
+    assert res["dailyTitleHome"] == "Daily Workload & Cost by Model" and res["homeChartBorderOk"] and res["poolOrderOk"]
+    assert len(res["modelThs"]) == 9 and "Model" in res["modelThs"][0] and "Tok / Step" in res["modelThs"][1]
+    assert res["modelThs"][2:] == ["Tokens", "Steps", "Input", "Output", "Market Rate", "Direct API $", "Market Value"]
+    assert len(res["modelBodyRows"]) >= 1 and all(r["dotBg"] and r["hasBar"] and r["cellsCount"] == 9 for r in res["modelBodyRows"])
     for r in res["modelBodyRows"]:
         if r["name"] in res["homeChartColors"]:
             assert r["dotBg"] == res["homeChartColors"][r["name"]]

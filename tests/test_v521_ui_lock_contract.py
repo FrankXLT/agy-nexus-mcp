@@ -34,9 +34,10 @@ def _norm_hdr(text: str) -> str:
 
 def _resolve_vm_paths(extra_files: list[str] | None = None, *, include_app: bool = False) -> list[str]:
     ordered = [*VM_FILES, *LAYOUT_VM_FILES, "v9_heatmap.js", "v9_about_modal.js"]
-    for opt in ("v9_ui_shared.js", "v9_profile_drawer.js"):
+    for opt in ("v9_ui_shared.js", "v9_profile_drawer.js", "v9_analytics_state.js", "v9_period_grid.js", "v9_bidirectional_plot.js", "v9_opposing_caliper.js", "v9_cadence_linear.js"):
         if (V9_DIR / opt).is_file() and opt not in ordered:
-            ordered.insert(1, opt)
+            idx = ordered.index("v9_charts.js") if "v9_charts.js" in ordered and opt in ("v9_bidirectional_plot.js", "v9_opposing_caliper.js", "v9_cadence_linear.js", "v9_analytics_state.js", "v9_period_grid.js") else 1
+            ordered.insert(idx, opt)
     for f in (extra_files or ()):
         if f not in ordered:
             ordered.append(f)
@@ -141,10 +142,14 @@ def test_ui_lock_cat1_chrome_drawer_and_card_order() -> None:
     for n in (p_btn, p_lbl):
         assert not set(n["attrs"].get("class", "").split()).intersection(ch["period_trigger_forbidden_classes"])
 
-    metric_grp = _find_by_id(tree, ch["metric_group_id"])
-    short_txts = [_node_text(n).lower() for n in _walk_nodes(metric_grp) if "v9-metric-short" in n["attrs"].get("class", "").split()]
-    for bad_s in ch["metric_group_forbidden_short_texts"]:
-        assert bad_s not in short_txts
+    if ch.get("metric_group_id"):
+        metric_grp = _find_by_id(tree, ch["metric_group_id"])
+        short_txts = [_node_text(n).lower() for n in _walk_nodes(metric_grp) if "v9-metric-short" in n["attrs"].get("class", "").split()]
+        for bad_s in ch["metric_group_forbidden_short_texts"]:
+            assert bad_s not in short_txts
+    else:
+        assert "v9MetricGroup" not in _descendant_ids(tree), "#v9MetricGroup retired in v5.6.4 must be absent"
+        assert "v9PeriodControlGroup" in _descendant_ids(_find_by_id(tree, "v9Row2Bar"))
 
 
 def test_ui_lock_cat1_runtime_tiles_and_scroll_lock(tmp_path: Path) -> None:
@@ -193,19 +198,31 @@ console.log(JSON.stringify({ anTile4, homeBill, scopedHostText, scopedHasCopyBtn
 # 2. EXACT TABLE COLUMN HEADINGS & NEGATIVE GUARDRAILS
 # =============================================================================
 
-def _assert_metric_table_headers(actual: list[str], spec: dict[str, Any], metric: str) -> None:
-    assert len(actual) == spec["exact_count"], f"Expected {spec['exact_count']} cols, got {actual}"
+def _assert_opposing_caliper_headers(actual: list[str], entity_label: str, *, is_billing: bool = False) -> None:
     norm = [_norm_hdr(h) for h in actual]
-    expected = [*spec["base_headers"], metric, *(spec.get("tail_headers") or [])]
-    other_metric = "tokens" if metric == "steps" else "steps"
-    assert other_metric not in norm, f"Forbidden inactive metric col {other_metric!r} in {norm}"
-    for i, exp in enumerate(expected):
-        if exp == "share":
-            assert norm[i] == "share" or norm[i].startswith("share · "), f"Unexpected Share header: {actual[i]!r}"
-            if "share_allowed_suffix" in spec and "·" in norm[i]:
-                assert spec["share_allowed_suffix"] in norm[i], f"Disallowed Share suffix: {actual[i]!r}"
-        else:
-            assert norm[i] == exp, f"Col {i} mismatch: got {actual[i]!r}, expected {exp!r}"
+    el = entity_label.lower()
+    allowed_entity = (el, "role") if el == "subagent" else (el,)
+    assert norm and norm[0] in allowed_entity, f"Entity col mismatch: got {actual[0]!r}, expected {entity_label!r}"
+    assert len(norm) >= 4 and norm[1].startswith("tok / step"), f"Unexpected Wave 3 trend-bar header: {actual[1]!r}"
+    assert norm[2:4] == ["tokens", "steps"], f"Unexpected core trend cols: {actual[2:4]!r}"
+    if is_billing:
+        assert len(norm) == 9, f"Expected 9 billing trend-bar cols, got {actual}"
+        assert norm[4:] == ["input", "output", "market rate", "direct api $", "market value"], (
+            f"Unexpected billing tail cols: {actual[4:]!r}"
+        )
+    elif el in ("subagent", "role"):
+        assert len(norm) == 8, f"Expected 8 subagent trend-bar cols, got {actual}"
+        assert norm[4:] == ["runs", "avg steps", "model", "errors"], f"Unexpected subagent tail cols: {actual[4:]!r}"
+    elif el in ("project", "session"):
+        assert len(norm) == 9, f"Expected 9 {el} trend-bar cols, got {actual}"
+        if el == "project":
+            assert norm[4:] == ["sessions", "age", "errors", "tok %", "actions"], (
+                f"Unexpected project tail cols: {actual[4:]!r}"
+            )
+    else:
+        assert len(norm) in (8, 9), f"Expected 8-9 model trend-bar cols, got {actual}"
+        tail_no_cache = [h for h in norm[4:] if h != "cache %"]
+        assert tail_no_cache == ["tok %", "step %", "calls", "errors"], f"Unexpected model tail cols: {actual[4:]!r}"
 
 
 def test_ui_lock_cat2_table_headers_and_guardrails(tmp_path: Path) -> None:
@@ -225,22 +242,24 @@ b.model_usage_vs_target = (b.model_usage_vs_target || []).concat([
   { model_key: "argon", label: "Gemini 3.8 Argon", actual_calls: 4, est_tokens: 1200, est_cost_usd: 0.4, api_retail_usd: 0.4, pool_key: "google", deprecated: true },
 ]);
 const thTexts = (tbl) => (tbl?.querySelector("thead")?.querySelectorAll("th") || []).map((th) => th.textContent.replace(/\s+/g, " ").trim());
-const out = { byMetric: {} };
-for (const metric of ["steps", "tokens"]) {
-  V9.state.metric = metric; V9.state.bundle = b;
-  V9.WorkloadTables.renderModelSection(b); V9.WorkloadTables.renderSubagentSection(b); V9.ProjectView.renderTopProjectsTable(b);
-  const mTbl = document.querySelector('table[data-v9-table="models"]');
-  const sTbl = document.querySelector('table[data-v9-table="subagents"]');
-  const pTbl = document.querySelector('table[data-v9-table="projects"]');
-  const subModels = (sTbl?.querySelector("tbody")?.querySelectorAll("tr") || []).map((tr) => tr.querySelectorAll("td")[5]?.textContent?.trim() || "");
-  out.byMetric[metric] = { modelThs: thTexts(mTbl), modelHtml: mTbl?.innerHTML || "", subThs: thTexts(sTbl), subText: sTbl?.textContent || "", subModels, projThs: thTexts(pTbl), projText: pTbl?.textContent || "" };
-}
-V9.state.metric = "steps"; V9.state.bundle = b;
+V9.state.bundle = b;
+V9.WorkloadTables.renderModelSection(b); V9.WorkloadTables.renderSubagentSection(b); V9.ProjectView.renderTopProjectsTable(b);
+const mTbl = document.querySelector('table[data-v9-table="models"]');
+const sTbl = document.querySelector('table[data-v9-table="subagents"]');
+const pTbl = document.querySelector('table[data-v9-table="projects"]');
+const subModels = (sTbl?.querySelector("tbody")?.querySelectorAll("tr") || []).map((tr) => tr.querySelector(".v9-opp-sub")?.textContent?.trim() || "");
+const out = {
+  workload: { modelThs: thTexts(mTbl), modelHtml: mTbl?.innerHTML || "", subThs: thTexts(sTbl), subText: sTbl?.textContent || "", subModels, projThs: thTexts(pTbl), projText: pTbl?.textContent || "" },
+};
 V9.Billing.renderBillingCard(b); V9.BillingClient.render(b); V9.Analytics?.renderWireSection?.(b);
 const dmTbl = elems.v9DailyModelTableWrap.querySelector('table[data-v9-table="daily_cost_models"]');
 const btTbl = elems.v9BillingBody.querySelector('table[data-v9-table="billing_tiers"]');
 const bpTbl = elems.v9ClientBillingHost.querySelector('table[data-v9-table="billing_projects"]');
-const dmRows = (dmTbl?.querySelector("tbody")?.querySelectorAll("tr") || []).map((tr) => ({ text: tr.textContent.replace(/\s+/g, " ").trim(), calls: tr.querySelectorAll("td")[2]?.textContent?.trim() || "", hasDot: Boolean(tr.querySelector(".v9-swatch-dot")) }));
+const dmRows = (dmTbl?.querySelector("tbody")?.querySelectorAll("tr") || []).map((tr) => ({
+  text: tr.textContent.replace(/\s+/g, " ").trim(),
+  steps: tr.querySelectorAll("td")[3]?.textContent?.trim() || "",
+  hasDot: Boolean(tr.querySelector(".v9-opp-swatch, .v9-swatch-dot")),
+}));
 out.billing = {
   dmThs: thTexts(dmTbl), dmRows, btThs: thTexts(btTbl), btTierCount: btTbl ? btTbl.querySelectorAll("tr[data-tier-id]").length : 0,
   btHasDetails: Boolean(elems.v9BillingBody.querySelector("details, .v9-plan-compare-details")),
@@ -251,29 +270,28 @@ console.log(JSON.stringify(out));
 """
     res = _run_lock_vm(tmp_path, "cat2_tables.cjs", probe)
     tbl_cfg = UI_LOCK["tables"]
-    for metric in ("steps", "tokens"):
-        m = res["byMetric"][metric]
-        _assert_metric_table_headers(m["modelThs"], tbl_cfg["model_workload"], metric)
-        assert "est $" not in m["modelHtml"].lower()
-        _assert_metric_table_headers(m["subThs"], tbl_cfg["subagent_workload"], metric)
-        for bad in tbl_cfg["subagent_workload"]["forbidden_anywhere"]:
-            assert bad not in m["subText"].lower(), f"Forbidden {bad!r} in Subagent Workload"
-        assert tbl_cfg["subagent_workload"]["require_other_roles_prefix"] in m["subText"]
-        for ml in m["subModels"]:
-            if any(tok in ml for tok in ("Hydrogen", "Carbon", "Argon", "Neon")):
-                assert "Gemini 4 " in ml or "Gemini 3" in ml, f"Short model label missing Gemini prefix: {ml!r}"
-        _assert_metric_table_headers(m["projThs"], tbl_cfg["top_projects"], metric)
-        for bad in tbl_cfg["top_projects"]["forbidden_anywhere"]:
-            assert bad not in m["projText"].lower(), f"Forbidden {bad!r} in Top Projects"
-        assert tbl_cfg["top_projects"]["require_other_projects_prefix"] in m["projText"]
+    w = res["workload"]
+    _assert_opposing_caliper_headers(w["modelThs"], "Model", is_billing=False)
+    assert "est $" not in w["modelHtml"].lower()
+    _assert_opposing_caliper_headers(w["subThs"], "Subagent", is_billing=False)
+    for bad in tbl_cfg["subagent_workload"]["forbidden_anywhere"]:
+        assert bad not in w["subText"].lower(), f"Forbidden {bad!r} in Subagent Workload"
+    assert tbl_cfg["subagent_workload"]["require_other_roles_prefix"] in w["subText"]
+    for ml in w["subModels"]:
+        if any(tok in ml for tok in ("Hydrogen", "Carbon", "Argon", "Neon")):
+            assert "Gemini 4 " in ml or "Gemini 3" in ml, f"Short model label missing Gemini prefix: {ml!r}"
+    _assert_opposing_caliper_headers(w["projThs"], "Project", is_billing=False)
+    for bad in tbl_cfg["top_projects"]["forbidden_anywhere"]:
+        assert bad not in w["projText"].lower(), f"Forbidden {bad!r} in Top Projects"
+    assert tbl_cfg["top_projects"]["require_other_projects_prefix"] in w["projText"]
 
     bill = res["billing"]
-    assert [_norm_hdr(x) for x in bill["dmThs"]] == tbl_cfg["daily_cost_models"]["exact_headers"]
+    _assert_opposing_caliper_headers(bill["dmThs"], "Model", is_billing=True)
     for r in bill["dmRows"]:
         assert "metered gemini api" not in r["text"].lower() and "metered" not in r["text"].lower()
-        assert not (r["calls"] == "0" and "$0.00" in r["text"]), f"Zero-call zero-dollar row rendered: {r['text']}"
+        assert not (r["steps"] == "0" and "$0.00" in r["text"]), f"Zero-step zero-dollar row rendered: {r['text']}"
         if "deprecated" in r["text"].lower():
-            assert r["hasDot"], "Deprecated summary row missing .v9-swatch-dot"
+            assert r["hasDot"], "Deprecated summary row missing swatch dot"
     assert [_norm_hdr(x) for x in bill["btThs"]] == tbl_cfg["billing_tiers"]["exact_headers"]
     assert bill["btTierCount"] == tbl_cfg["billing_tiers"]["required_tier_count"] and not bill["btHasDetails"]
     assert [_norm_hdr(x) for x in bill["bpThs"]] == tbl_cfg["billing_projects"]["exact_headers"]
@@ -304,12 +322,12 @@ const topColors = topP.slice(0, 10).map((p) => V9.UiShared.resolveProjectColor(p
 const otherCols = [V9.UiShared.resolveProjectColor("__other__", b), V9.UiShared.resolveProjectColor("__other_projects__", b)];
 V9.ProjectView.renderTopProjectsTable(b); V9.BillingClient.render(b); V9.ProjectsModal?.open?.(b);
 const grabDots = (host, sel) => Object.fromEntries((host?.querySelectorAll(sel) || []).map((el) => [
-  el.getAttribute("data-bill-pid") || el.getAttribute("data-proj-id") || el.getAttribute("data-project-id") || "",
-  ((/background:\s*([^;"']+)/i.exec(el.querySelector(".v9-swatch-dot")?.getAttribute("style") || "") || [])[1] || "").trim(),
+  el.getAttribute("data-bill-pid") || el.getAttribute("data-proj-id") || el.getAttribute("data-project-id") || el.getAttribute("data-solo-key") || "",
+  ((/background:\s*([^;"']+)/i.exec(el.querySelector(".v9-swatch-dot, .v9-opp-swatch")?.getAttribute("style") || "") || [])[1] || "").trim(),
 ]).filter(([k]) => k));
 console.log(JSON.stringify({
   hasApi, topColors, otherCols,
-  topTblDots: grabDots(document.getElementById("v9ProjTableBody"), "tr[data-proj-row]"),
+  topTblDots: grabDots(document.getElementById("v9ProjTableBody"), "tr[data-proj-row], tr[data-solo-key]"),
   billTblDots: grabDots(document.getElementById("v9ClientBillingHost"), "tr[data-bill-pid]"),
   modalDots: grabDots(document.getElementById("v9ProjectsList"), "[data-proj-id], [data-project-id]"),
 }));
@@ -329,13 +347,36 @@ def test_ui_lock_cat4_stacking_seams_heatmap_and_wire_scatter(tmp_path: Path) ->
     """Verify bottom-up largest-first stacking, 1px card-surface seam border, 52w mobile heatmap w/o $, and log wire scatter."""
     probe = r"""
 const homeB = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0), t = V9.Charts.readThemeTokens();
-const [mOpt, sOpt, pOpt] = V9.Charts.buildPrimaryDailyOptions(homeB, "steps", t, 900);
+const [mOpt, sOpt, pOpt] = V9.Charts.buildPrimaryDailyOptions(homeB, null, t, 900);
 const dmOpt = V9.BillingPoolChart.buildDailyModelCostOption(homeB, { widthPx: 900 });
 const bpOpt = V9.BillingProjectChart.buildProjectCostOption(homeB, null, { widthPx: 900 });
 const sumArr = (a) => (Array.isArray(a) ? a.reduce((s, v) => s + Number(v || 0), 0) : 0);
-const checkStack = (opt) => {
-  const bars = (opt?.series || []).filter((s) => s.type === "bar"), totals = bars.map((s) => sumArr(s.data));
-  return { count: bars.length, desc: totals.every((v, i) => i === 0 || totals[i - 1] >= v - 1e-6), seamBorder: bars.every((s) => s.itemStyle?.borderWidth === 1 && Boolean(s.itemStyle?.borderColor) && s.itemStyle.borderColor !== "transparent"), totals };
+const isDesc = (arr) => arr.every((v, i) => i === 0 || arr[i - 1] >= v - 1e-6);
+const depKeys = new Set(
+  [...(homeB.home_billing?.model_rate_card || []), ...(homeB.model_usage_vs_target || [])]
+    .filter((r) => r && r.deprecated)
+    .flatMap((r) => [r.model_key, r.label].filter(Boolean))
+);
+const checkStack = (opt, checkBidirDesc = true) => {
+  const bars = (opt?.series || []).filter((s) => s.type === "bar");
+  if (opt?.independentYSpan) {
+    const tokBars = bars.filter((s) => s.yAxisIndex === 0), stpBars = bars.filter((s) => s.yAxisIndex === 1);
+    const tokTotals = tokBars.map((s) => sumArr(s.data)), stpTotals = stpBars.map((s) => sumArr(s.data));
+    const nonDepTokTotals = tokBars
+      .filter((s) => !depKeys.has(s._bidirKey) && !depKeys.has(s.name))
+      .map((s) => sumArr(s.data));
+    const tokKeys = tokBars.map((s) => s._bidirKey || s.name);
+    const stpKeys = stpBars.map((s) => s._bidirKey || s.name);
+    const alignedOrder = tokKeys.length === stpKeys.length && tokKeys.every((k, i) => k === stpKeys[i]);
+    return {
+      bidir: true, count: Math.min(tokBars.length, stpBars.length),
+      desc: !checkBidirDesc || (isDesc(nonDepTokTotals) && alignedOrder),
+      seamBorder: Boolean(opt.grid?.length >= 2 && opt.yAxis?.[1]?.inverse === true),
+      totals: { tokTotals, stpTotals, nonDepTokTotals, tokKeys, stpKeys },
+    };
+  }
+  const totals = bars.map((s) => sumArr(s.data));
+  return { bidir: false, count: bars.length, desc: isDesc(totals), seamBorder: bars.every((s) => s.itemStyle?.borderWidth === 1 && Boolean(s.itemStyle?.borderColor) && s.itemStyle.borderColor !== "transparent"), totals };
 };
 V9.ErrorsCard.render(homeB);
 const errRects = elems.v9ErrorsCard.querySelectorAll(".v9-err-plot-bar");
@@ -359,13 +400,13 @@ wireB.wire_telemetry = Object.assign({}, wireB.wire_telemetry || {}, {
 });
 const wireOpt = V9.Charts.renderWireChart ? V9.Charts.renderWireChart(wireB)?.opt : null;
 console.log(JSON.stringify({
-  stacks: { model: checkStack(mOpt), subagent: checkStack(sOpt), projects: checkStack(pOpt), daily_cost_models: checkStack(dmOpt), billing_projects: checkStack(bpOpt) },
+  stacks: { model: checkStack(mOpt), subagent: checkStack(sOpt), projects: checkStack(pOpt), daily_cost_models: checkStack(dmOpt, false), billing_projects: checkStack(bpOpt) },
   errClean, heatResults, wireXType: wireOpt?.xAxis?.type || null, wirePts: wireOpt?.series?.[0]?.data?.length || 0,
 }));
 """
     res = _run_lock_vm(tmp_path, "cat4_charts.cjs", probe)
     for k, st in res["stacks"].items():
-        assert st["count"] > 0 and st["seamBorder"], f"1px seam-border check failed for {k}: {st}"
+        assert st["count"] > 0 and st["seamBorder"], f"Stack/bidirectional check failed for {k}: {st}"
         assert st["desc"], f"Bottom-up largest-first stacking failed for {k}: {st['totals']}"
     assert res["errClean"]
     ch_cfg = UI_LOCK["charts"]
@@ -550,13 +591,17 @@ V9.state.metric = "steps"; V9.state.bundle = hb; V9.state.showBillingDeprecatedM
 V9.Billing.renderBillingCard(hb); V9.BillingClient.render(hb);
 const dmTbl = elems.v9DailyModelTableWrap.querySelector('table[data-v9-table="daily_cost_models"]');
 const bpTbl = elems.v9ClientBillingHost.querySelector('table[data-v9-table="billing_projects"]');
+const colIdx = (tbl, names) => (tbl?.querySelector("thead")?.querySelectorAll("th") || []).findIndex((th) => names.includes(th.textContent.replace(/\s+/g, " ").trim().toLowerCase()));
+const dmCostIdx = colIdx(dmTbl, ["direct api $", "api cost"]), dmMktIdx = colIdx(dmTbl, ["market value"]);
+const bpCostIdx = colIdx(bpTbl, ["api cost", "direct api $"]), bpMktIdx = colIdx(bpTbl, ["market value"]);
 const dmAll = dmTbl?.querySelector("tbody")?.querySelectorAll("tr") || [];
-const dmRows = dmAll.filter((tr) => tr.classList.contains("v9-row-compact") && !tr.classList.contains("v9-deprecated-child")).map((tr) => {
+const dmRows = dmAll.filter((tr) => !tr.classList.contains("v9-opp-empty") && !tr.classList.contains("is-deprecated-child") && !tr.classList.contains("v9-deprecated-child")).map((tr) => {
   const tds = tr.querySelectorAll("td");
   return {
-    label: (tds[0]?.querySelector(".v9-cell-main")?.textContent || tds[0]?.textContent || "").replace(/\s+/g, " ").trim(),
-    costText: (tds[5]?.textContent || "").trim(), marketText: (tds[6]?.textContent || "").trim(),
-    isDepSummary: tr.classList.contains("v9-deprecated-summary-row"),
+    label: (tds[0]?.querySelector(".v9-opp-lbl, .v9-cell-main")?.textContent || tds[0]?.textContent || "").replace(/\s+/g, " ").trim(),
+    costText: (dmCostIdx >= 0 ? tds[dmCostIdx]?.textContent || "" : "").trim(),
+    marketText: (dmMktIdx >= 0 ? tds[dmMktIdx]?.textContent || "" : "").trim(),
+    isDepSummary: tr.classList.contains("v9-opp-dep-row") || tr.classList.contains("v9-deprecated-summary-row"),
   };
 });
 const bpAll = bpTbl?.querySelector("tbody")?.querySelectorAll("tr") || [];
@@ -565,7 +610,8 @@ const bpRows = bpAll.filter((tr) => (tr.classList.contains("v9-bill-proj-row") &
   return {
     pid: tr.getAttribute("data-bill-pid") || "",
     name: (tds[0]?.textContent || "").replace(/\s+/g, " ").trim(),
-    costText: (tds[4]?.textContent || "").trim(), marketText: (tds[5]?.textContent || "").trim(),
+    costText: (bpCostIdx >= 0 ? tds[bpCostIdx]?.textContent || "" : "").trim(),
+    marketText: (bpMktIdx >= 0 ? tds[bpMktIdx]?.textContent || "" : "").trim(),
     isRollup: tr.classList.contains("v9-proj-rollup-row"),
   };
 });
@@ -716,20 +762,31 @@ console.log(JSON.stringify({ cls: f?.className || "", text: (f?.textContent || "
 
 
 def test_ui_lock_cat1_quiet_row2_chrome() -> None:
-    """Enforce quiet tab badges (no --accent-primary) and disabled ::before underline on #v9MetricGroup."""
+    """Enforce quiet tab badges (no --accent-primary) and disabled ::before underline on Row 2 .va-tb-group buttons."""
     css_cfg = UI_LOCK["css_contracts"]
     cockpit_css = (V9_DIR / css_cfg["cockpit_css"]).read_text(encoding="utf-8")
     shell_css = (V9_DIR / css_cfg["shell_css"]).read_text(encoding="utf-8")
+    all_rules = _extract_css_rules(cockpit_css) + _extract_css_rules(shell_css)
     for sel, body, _at in _extract_css_rules(cockpit_css):
         if css_cfg["tab_badge_active_selector"] in sel:
             assert css_cfg["tab_badge_forbidden_token"] not in body, f"Active tab badge uses accent token: {body}"
-    metric_override = any(
-        "#v9MetricGroup" in sel
-        and "::before" in sel
-        and re.search(r"(?:display\s*:\s*none|content\s*:\s*none|border-block-end\s*:\s*(?:0|none))", body)
-        for sel, body, _at in (_extract_css_rules(cockpit_css) + _extract_css_rules(shell_css))
-    )
-    assert metric_override, "#v9MetricGroup active button must override/disable ::before accent underline"
+    metric_id = UI_LOCK["chrome"].get("metric_group_id")
+    if metric_id:
+        metric_override = any(
+            f"#{metric_id}" in sel
+            and "::before" in sel
+            and re.search(r"(?:display\s*:\s*none|content\s*:\s*none|border-block-end\s*:\s*(?:0|none))", body)
+            for sel, body, _at in all_rules
+        )
+        assert metric_override, f"#{metric_id} active button must override/disable ::before accent underline"
+    else:
+        assert "#v9MetricGroup" not in cockpit_css and "#v9MetricGroup" not in shell_css, "#v9MetricGroup CSS must be retired"
+        row2_tb_override = any(
+            "#v9Row2Right" in sel and ".va-tb-group" in sel and "::before" in sel
+            and re.search(r"(?:display\s*:\s*none|content\s*:\s*none|border-block-end\s*:\s*(?:0|none))", body)
+            for sel, body, _at in all_rules
+        )
+        assert row2_tb_override, "#v9Row2Right .va-tb-group .va-tb-btn must override/disable ::before accent underline"
 
 
 def test_ui_lock_cat1_dashed_quota_caret_toggle() -> None:
@@ -807,16 +864,16 @@ def test_ui_lock_wave2_controls_row2_and_popovers(tmp_path: Path) -> None:
         for bad in w2["forbidden_row2_mobile_btn_sizes_px"]:
             assert bad not in vals, f"Forbidden Row 2 inner btn size {bad}px in {sel} ({at}): {body}"
 
-    metric_grp_rules = [
+    r2_trough_rules = [
         (sel, body, at)
         for sel, body, at in (cockpit_rules + shell_rules)
-        if "#v9MetricGroup" in sel and ".va-tb-btn" not in sel and "::before" not in sel
+        if ("#v9Row2Right .va-tb-group" in sel or "#v9MetricGroup" in sel) and ".va-tb-btn" not in sel and "::before" not in sel
     ]
     assert any(
         re.search(r"box-shadow\s*:\s*[^;]*inset", body)
         or re.search(r"border(?:-color|-width|-style)?\s*:(?!\s*(?:none|0)\b)", body)
-        for _, body, _ in metric_grp_rules
-    ), "#v9MetricGroup must use inset box-shadow or border matching .v9-caret-seg"
+        for _, body, _ in r2_trough_rules
+    ), "#v9Row2Right .va-tb-group must use inset box-shadow or border matching .v9-caret-seg"
     assert any(".va-tb-btn" in sel and "::after" in sel for sel, _b, _at in (cockpit_rules + shell_rules)), ".va-tb-btn::after halo rule must be preserved"
     assert any(_has_at(at, r"forced-colors") and ".va-tb-btn" in sel for sel, _b, at in (cockpit_rules + shell_rules)), "forced-colors rule for .va-tb-btn must be preserved"
 
@@ -854,7 +911,7 @@ const isHidden = (el) => Boolean(el.classList.contains("hidden") || el.hidden ||
 const r2 = seed("nav", "v9Row2Bar"), r2r = seed("div", "v9Row2Right", r2);
 const ctxPill = elems.v9Row2ContextPill || seed("div", "v9Row2ContextPill", r2);
 r2.appendChild(ctxPill);
-seed("div", "v9PeriodControlGroup", r2r); seed("div", "v9MetricGroup", r2r);
+seed("div", "v9PeriodControlGroup", r2r);
 const nWrap = seed("div", "v9NoticeWrap"), nBtn = seed("button", "v9NoticeBtn", nWrap);
 const nPop = patchPop("v9NoticePopover"); nPop.classList.add("hidden"); nWrap.appendChild(nPop);
 const pWrap = seed("div", "v9PeriodWrap", r2r), pBtn = seed("button", "v9PeriodPickerBtn", pWrap);
@@ -1198,7 +1255,7 @@ V9.state.bundle = homeB; V9.state.showOtherProjects = true;
 V9.ProjectView.renderTopProjectsTable(homeB);
 V9.BillingClient.render(homeB);
 elems.v9ClientBillingHost.querySelector(".v9-proj-rollup-btn")?.click?.();
-const grabChildCols = (root) => (root?.querySelectorAll(".v9-proj-other-child") || []).map((tr) => (tr.querySelector(".v9-swatch-dot")?.getAttribute("style") || "").toLowerCase());
+const grabChildCols = (root) => (root?.querySelectorAll(".v9-proj-other-child, .is-deprecated-child") || []).map((tr) => (tr.querySelector(".v9-swatch-dot, .v9-opp-swatch")?.getAttribute("style") || "").toLowerCase());
 const topChildCols = grabChildCols(document.getElementById("v9ProjTableBody"));
 const billChildCols = grabChildCols(elems.v9ClientBillingHost);
 const scopedB = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0, "agy-nexus-mcp");

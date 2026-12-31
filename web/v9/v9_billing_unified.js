@@ -61,7 +61,7 @@
   }
 
   function hasModelActivity(item) {
-    const keys = ["actual_calls", "calls", "market_value_usd", "direct_api_usd", "ide_retail_usd", "api_retail_usd", "est_cost_usd", "cost_usd_micros", "tokens", "est_tokens"];
+    const keys = ["actual_calls", "calls", "steps", "market_value_usd", "direct_api_usd", "ide_retail_usd", "api_retail_usd", "est_cost_usd", "cost_usd_micros", "tokens", "est_tokens"];
     if (keys.some((k) => item[k] != null)) return keys.some((k) => Number(item[k] || 0) > 0);
     if (Array.isArray(item.data)) return item.data.some((v) => Number(v || 0) > 0);
     return true;
@@ -70,10 +70,15 @@
   function collectModelCount(bundle) {
     if (!bundle || typeof bundle !== "object") return 0;
     const rcArr = rateCardRows(bundle.model_rate_card);
+    const homeRc = rateCardRows(bundle.home_billing?.model_rate_card);
+    const projRc = rateCardRows(bundle.project_billing?.model_rate_card);
     const scopedUvt = Array.isArray(bundle.project_scope?.model_usage_vs_target) ? bundle.project_scope.model_usage_vs_target : [];
     const uvt = Array.isArray(bundle.model_usage_vs_target) ? bundle.model_usage_vs_target : [];
     const ser = Array.isArray(bundle.daily_cost_by_model?.series) ? bundle.daily_cost_by_model.series : [];
-    const src = (bundle.project_scope ? [scopedUvt, ser, uvt, rcArr] : [rcArr, uvt, ser]).find((a) => a.length > 0) || [];
+    const homeSer = Array.isArray(bundle.home_billing?.daily_cost_by_model?.series) ? bundle.home_billing.daily_cost_by_model.series : [];
+    const projSer = Array.isArray(bundle.project_billing?.daily_cost_by_model?.series) ? bundle.project_billing.daily_cost_by_model.series : [];
+    const candidates = bundle.project_scope ? [scopedUvt, projSer, ser, uvt, projRc, rcArr] : [rcArr, homeRc, uvt, ser, homeSer];
+    const src = candidates.find((a) => a.length > 0) || [];
     const seen = new Set();
     src.forEach((item) => {
       if (!item || typeof item !== "object" || item.is_rollup || !hasModelActivity(item)) return;
@@ -174,6 +179,28 @@
     return bar;
   }
 
+  const MODEL_CTRL_SELECTOR = [
+    "#v9DailyPoolControls",
+    "#v9DailyPoolBidirControls",
+    "#v9DailyCostControls",
+    "#v9BillingPoolControls",
+    '[data-bu-panel="models"]',
+    '[data-bu-controls="models"]',
+    '[data-bidir-controls="models"]',
+    ".v9-daily-pool-controls",
+  ].join(", ");
+
+  function isSharedControlEl(el) {
+    if (!el || typeof el.getAttribute !== "function") return false;
+    return el.getAttribute("data-bu-shared") === "1" || el.id === "v9BillingSharedControls" || el.id === "v9BillingUnifiedControls";
+  }
+
+  function hasDirectBidirControls(el) {
+    if (!el) return false;
+    if (el.classList?.contains?.("v9-bidir-controls") || el.classList?.contains?.("v9-bidir-controls-host")) return true;
+    return Array.from(el.children || []).some((ch) => ch.classList?.contains?.("v9-bidir-controls"));
+  }
+
   function reconcileProjectsCard(poolCard, host, scoped) {
     const inHost = host ? Array.from(host.querySelectorAll("#v9HomeProjectsCard")) : [];
     const inPool = Array.from(poolCard.querySelectorAll("#v9HomeProjectsCard"));
@@ -187,7 +214,9 @@
       const fresh = inHost[inHost.length - 1];
       inPool.forEach((el) => el.remove());
       inHost.slice(0, -1).forEach((el) => el.remove());
-      poolCard.appendChild(fresh);
+      const sharedAnchor = Array.from(poolCard.children || []).find((ch) => isSharedControlEl(ch));
+      if (sharedAnchor) poolCard.insertBefore(fresh, sharedAnchor);
+      else poolCard.appendChild(fresh);
       activeCard = fresh;
     } else if (inPool.length > 0) {
       activeCard = inPool[inPool.length - 1];
@@ -198,6 +227,56 @@
       host.classList.toggle("is-bu-hosted", Boolean(activeCard && !hasVisibleSibling));
     }
     return activeCard;
+  }
+
+  function syncPanelVisibility(poolCard, effTab, projectsCardArg) {
+    if (!poolCard) return;
+    const bar = document.getElementById("v9BillingUnifiedBar");
+    const modelChart = document.getElementById("v9DailyPoolCostChart");
+    const modelWrap = document.getElementById("v9DailyModelTableWrap");
+    const projectsCard = projectsCardArg || poolCard.querySelector?.("#v9HomeProjectsCard") || null;
+
+    if (bar && modelChart && bar.querySelectorAll) {
+      bar.querySelectorAll(".v9-bidir-controls").forEach((ctrl) => {
+        if (modelChart.parentNode === poolCard) poolCard.insertBefore(ctrl, modelChart.nextSibling);
+      });
+    }
+
+    setHiddenState(modelChart, effTab !== "models");
+    setHiddenState(modelWrap, effTab !== "models");
+    if (modelWrap) {
+      modelWrap.setAttribute("role", "tabpanel");
+      modelWrap.setAttribute("aria-labelledby", "v9BuTabModels");
+      modelWrap.classList?.toggle?.("has-opp-table", Boolean(modelWrap.querySelector?.(".v9-opp-table")));
+      modelWrap.querySelectorAll?.(".v9-bidir-controls")?.forEach?.((ctrl) => setHiddenState(ctrl, false));
+    }
+
+    const seenCtrls = new Set();
+    const markModelCtrl = (el) => {
+      if (!el || seenCtrls.has(el) || isSharedControlEl(el)) return;
+      if (bar && (el === bar || bar.contains?.(el))) return;
+      if (projectsCard && (el === projectsCard || projectsCard.contains?.(el))) return;
+      if (modelWrap && modelWrap.contains?.(el)) return;
+      seenCtrls.add(el);
+      setHiddenState(el, effTab !== "models");
+    };
+    poolCard.querySelectorAll?.(MODEL_CTRL_SELECTOR)?.forEach?.(markModelCtrl);
+    Array.from(poolCard.children || []).forEach((ch) => {
+      if (ch === bar || ch === modelChart || ch === modelWrap || ch === projectsCard) return;
+      if (isSharedControlEl(ch)) { setHiddenState(ch, false); return; }
+      if (ch.getAttribute?.("data-bu-panel") === "projects" || ch.getAttribute?.("data-bu-controls") === "projects") {
+        setHiddenState(ch, effTab !== "projects");
+        return;
+      }
+      if (hasDirectBidirControls(ch)) markModelCtrl(ch);
+    });
+
+    if (projectsCard) {
+      projectsCard.setAttribute("role", "tabpanel");
+      projectsCard.setAttribute("aria-labelledby", "v9BuTabProjects");
+      setHiddenState(projectsCard, effTab !== "projects");
+      projectsCard.querySelectorAll?.(".v9-bidir-controls")?.forEach?.((ctrl) => setHiddenState(ctrl, false));
+    }
   }
 
   function sync(bundle, actions) {
@@ -216,16 +295,7 @@
     if (tablist) { tablist.hidden = scoped; if (scoped) tablist.setAttribute("hidden", ""); else tablist.removeAttribute("hidden"); }
 
     const projectsCard = reconcileProjectsCard(poolCard, host, scoped);
-    const modelChart = document.getElementById("v9DailyPoolCostChart");
-    const modelWrap = document.getElementById("v9DailyModelTableWrap");
-    setHiddenState(modelChart, effTab !== "models");
-    setHiddenState(modelWrap, effTab !== "models");
-    if (modelWrap) { modelWrap.setAttribute("role", "tabpanel"); modelWrap.setAttribute("aria-labelledby", "v9BuTabModels"); }
-    if (projectsCard) {
-      projectsCard.setAttribute("role", "tabpanel");
-      projectsCard.setAttribute("aria-labelledby", "v9BuTabProjects");
-      setHiddenState(projectsCard, effTab !== "projects");
-    }
+    syncPanelVisibility(poolCard, effTab, projectsCard);
     TABS.forEach((t) => {
       const btn = bar.querySelector(`[data-bu-tab="${t.key}"]`);
       if (!btn) return;
@@ -266,6 +336,8 @@
     const b = lastBundle || V9.state?.bundle;
     const effTab = sync(b, lastActions);
     try { if (effTab === "projects") V9.BillingProjectChart?.render?.(b); else V9.BillingPoolChart?.renderDailyPoolCostChart?.(b); } catch (_e) {}
+    const poolCard = typeof document !== "undefined" ? document.getElementById("v9BillingDailyPoolCard") : null;
+    if (poolCard) syncPanelVisibility(poolCard, effTab, poolCard.querySelector?.("#v9HomeProjectsCard") || null);
     resizeActiveChart(effTab);
     return effTab;
   }
@@ -281,7 +353,7 @@
     document.getElementById("v9ClientBillingHost")?.classList?.remove?.("is-bu-hosted");
   }
 
-  const exports = { init, sync, syncMeta, reset, getTab, setTab, resizeActiveChart, TAB_KEY };
+  const exports = { init, sync, syncMeta, syncPanelVisibility, reset, getTab, setTab, resizeActiveChart, TAB_KEY };
   V9.BillingUnified = exports;
   if (root.V9 && root.V9 !== V9) root.V9.BillingUnified = exports;
 })(typeof window !== "undefined" ? window : globalThis);

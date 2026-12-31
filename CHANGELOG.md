@@ -4,6 +4,13 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.6.4] — 2026-12-30
+
+### Added & Changed
+- **Waves 1–2: Unified Bidirectional Tokens & Steps Overwatch (`hourly_horizons.py`, `v9_bidirectional_plot.js`, `v9_cadence_linear.js`, `v9_bidirectional.css`)**: Retired `#v9MetricGroup` (`Steps | Tokens` toggle); added dual zero-gap linked ECharts grids (`+Tokens` above `0` at `0.90`, `+Steps` `inverse: true` below `0` at `0.65`, positive ticks, `QuotaCaret` / Billing `Market Value` & `Direct API $` on `yAxis[2]`, symmetric token-descending zero-spine mirror order with deprecated outermost, single left-aligned control bar re-homing `#v9ModelCaretToggle` / `#v9ProjSessionCtrl` / `Show All`, default `"tokens"` desc sort); added linear-only `00h–23h` `#v9CadenceCard` bidirectional `Span Avg` vs dashed `7d` horizon & optional `P25–P75` (`n >= 4`), `hourly_horizons` wire drop (`tools_ops.py`), allowlist/`math.isfinite` showcase scrub (`export_depersonalized_showcase.py`), and `build_web_bundles.py`/`web_routes.py`/`selftest_runner.py` registration (`6.0.0` reserved for Provenance Stats Engine).
+- **Wave 3: Tok / Step Trend Bar, Restored Progressive Columns & 4-Row Daypart Booktabs Table (`web/v9/v9_plot_guide_data.js`)**: Replaced the Wave 1/2 opposing share caliper inside workload/billing/hourly tables with the single-direction **Tok / Step Trend Bar** (left-to-right auto-scaled bar showing selected window average Tokens per Step, overlaid with `7d` vertical guide tick `│` and `5h` top drift caret `▾` tinted amber when `>= +12%` heavier and teal when `<= -10%` leaner, omitted cleanly when trailing sub-window is idle; Amber/Teal capsule bar styling superseded by Wave 4); restored progressive columns (`390px` 4-col, `860px` 6-col, `1440px` full detail across Models, Subagents, Projects/Sessions, and Billing Metrics; `860px`/`1440px` breakpoints superseded by Wave 4; `Cache %` omitted unless real cache-hit telemetry is present); upgraded `#v9CadenceCard` to eliminate hollow violet circles on `y = 0` and replace the 4-Daypart ribbon with the **4-Row Daypart Booktabs Table** (`Overnight 00–05h`, `Morning 06–11h`, `Afternoon 12–17h`, `Evening 18–23h`, live `Now` tag, `Avg Tok/hr`, `Avg Steps/hr`, `7d Avg Δ` / `Quiet` pill, violet `Last 5h`, `Peak Hr`, `Top Model`, row-click 6h focus + `All 24 Hours` reset button); updated Plot Guide copy in `web/v9/v9_plot_guide_data.js`.
+- **Wave 4: Canonical Quiet UI v9 Caliper Parity for `Tok / Step` Tables**: Upgraded `Tok / Step` table trend bars to canonical Quiet UI v9 caliper parity with a slim `6px` caliper rail (`4px` fill), `50%` mid-tick, `]` endcap, vertical `│` **Overall Avg** guide pin, and neutral opposing `▼ 5h` (top) & `△ 7d` (bottom) carets plus optional muted prev drift tethers; bounded the caliper column to `148–176px` on foldable/desktop (`92–112px` mobile) and switched progressive breakpoints to `>= 740px` (unfolded foldable) and `>= 1024px` (desktop) to eliminate foldable dead gaps; fixed Light/Dark `.v9-dp-table tbody td.v9-dp-last5h` CSS specificity (`zero forced overrides`); added concise icon-key footer legends (including the Daypart table) and updated Plot Guide copy (`v6.0.0` reserved for Provenance Stats Engine).
+
 ## [5.6.3] — 2026-12-30
 
 ### Added
@@ -354,7 +361,6 @@ Thanks to `@PersimmonYY` for Issue `#30` & PR `#31`.
 ## [4.4.0] — 2026-11-29
 
 ### Added & Improved (4.4.0)
-
 - **Gemini API Budget & Single-Shot API Code Review (`gemini_budget.py`, `budget_web_api.py`, `cloud_review.py`, `tools_praxis.py`)**: Added `gemini_api_budget.json` (`5h` `$5` / `7d` `$20` / `28d` `$70`, `$0.25` hold, `>= $1` headroom gate, `GET`/`POST /web/api/budget`) and LAN-only `praxis_cloud_review` (`11` Praxis tools / `26` total) sending bounded `<= 120K`-token diff hunks to `Gemini 4 Hydrogen` (or `Carbon 4` on security boundaries).
 - **Run Advisor & `5h`/`7d` Rolling Telemetry (`run_advisor.py`, `launcher_capability.py`, `stats_recent.py`, `handoff.py`, `retirement.py`)**: Attached deterministic `recommended_setup`, 4-line `launch_card` outputs, and `<= 36`-char reply chips across check-ins/handoffs (gating `Start Background API Run` on `>= $1` headroom and launcher `/health`), plus `last_5h`/`last_7d` rollups across models, subagents, and projects.
 - **Pass B Studio UI (`v9_live_quota.{js,css}`, `v9_budget_limits.js`, `v9_caliper_bars.js`, `v9_quota_cards.js`, `v9_spark_bars.js`)**: Consolidated Row 1 into a foldable-safe three-up **Pool Split** strip (`▾ 5h` / `△ 7d`), added the unified `2x3` **Live Quota & Burndown** card with **Run Advisor** and inline **Limits** popovers, and rendered **Caliper share bars** (`▾` `5h` / `△` `7d`) across tables.
@@ -381,7 +387,6 @@ Rolls up pull requests 4 through 6 and Steps 1 through 5B on `develop`.
 - **Docs, README & Proxy Guidance (`README.md`, `docs/*.md`)**:
   - Restored the full `25`-tool tables, `13`-role roster, repository map, and comparison table in the README, and removed internal jargon.
   - The Nginx Proxy Manager snippet no longer repeats `proxy_http_version` and `proxy_set_header Connection` (NPM adds them when Websockets Support is `ON`; repeating them marked the host Offline), allows `/web/icon.svg` for gallery tab icons, and recommends a separate `agy-mcp` Overwatch app host plus staged IDE kickoff (headless resume off) as the safe default.
-
 - **Efficiency & Quota Impact & `4.3.0` Release Sync**: Documented user-observed workstation visual-matrix savings (`~$8.95 -> ~$0.35` API value; `~6.0%` AI Pro `1x`, `~1.2%` Ultra `5x`, `~0.3%` Ultra `20x` weekly quota saved per matrix run), removed duplicate NPM proxy headers (`NPM Offline Host`), and bumped package, `server.json`, GHCR `:4.3.0`, and PWA cache metadata.
 
 ## [4.2.0] — 2026-11-26

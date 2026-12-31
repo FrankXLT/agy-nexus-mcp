@@ -392,11 +392,11 @@ const bundle = {
 for (const metric of ["steps", "tokens", "cost"]) {
   V9.state.metric = metric;
   V9.Analytics.renderAnalytics(bundle, {}, () => {});
-  assert.ok(byId.get("v9ModelTableLegend").innerHTML.includes("v9-table-footer-legend") && byId.get("v9ModelTableLegend").innerHTML.includes("MTD Share %") && byId.get("v9ModelTableLegend").innerHTML.includes("Tap row to solo"));
-  assert.ok(byId.get("v9SubagentTableLegend").innerHTML.includes("v9-table-footer-legend") && byId.get("v9SubagentTableLegend").innerHTML.includes("5h share") && byId.get("v9SubagentTableLegend").innerHTML.includes("Avg / run per dispatch"));
-  assert.ok(byId.get("v9SubagentTableBody").innerHTML.includes("avg") && byId.get("v9SubagentTableBody").innerHTML.includes("max"));
-  assert.ok(byId.get("v9ProjTableWrap").innerHTML.includes("v9-table-footer-legend") && byId.get("v9ProjTableWrap").innerHTML.includes("5h share") && byId.get("v9ProjTableWrap").innerHTML.includes("Click project to inspect"));
-  V9.ProjectView.renderProjectSessionsCard(Object.assign({}, bundle, { project_scope: { project_id: "p1" }, project_sessions_series: { dates: ["2026-11-23T10"], step_hours: 1, sessions: [sessRow] } }), {});
+  assert.ok(byId.get("v9ModelTableLegend").innerHTML.includes("v9-table-footer-legend") && byId.get("v9ModelTableLegend").innerHTML.includes("Window Tok / Step") && byId.get("v9ModelTableLegend").innerHTML.includes("Overall Avg") && byId.get("v9ModelTableLegend").innerHTML.includes("5h caret") && byId.get("v9ModelTableLegend").innerHTML.includes("7d caret") && byId.get("v9ModelTableLegend").innerHTML.includes("Tap row to solo"));
+  assert.ok(byId.get("v9SubagentTableLegend").innerHTML.includes("v9-table-footer-legend") && byId.get("v9SubagentTableLegend").innerHTML.includes("Window Tok / Step") && byId.get("v9SubagentTableLegend").innerHTML.includes("Overall Avg") && byId.get("v9SubagentTableLegend").innerHTML.includes("5h caret") && byId.get("v9SubagentTableLegend").innerHTML.includes("7d caret") && byId.get("v9SubagentTableLegend").innerHTML.includes("Tap row to solo") && byId.get("v9SubagentTableLegend").innerHTML.includes("Avg / run"));
+  assert.ok(byId.get("v9SubagentTableBody").innerHTML.includes("v9-opp-row") && byId.get("v9SubagentTableBody").innerHTML.includes("gemini-specialist") && byId.get("v9SubagentTableBody").innerHTML.includes("90"));
+  assert.ok(byId.get("v9ProjTableWrap").innerHTML.includes("v9-table-footer-legend") && byId.get("v9ProjTableWrap").innerHTML.includes("Window Tok / Step") && byId.get("v9ProjTableWrap").innerHTML.includes("Overall Avg") && byId.get("v9ProjTableWrap").innerHTML.includes("5h caret") && byId.get("v9ProjTableWrap").innerHTML.includes("7d caret") && byId.get("v9ProjTableWrap").innerHTML.includes("Tap row to solo"));
+  V9.ProjectView.renderProjectSessionsCard(Object.assign({}, bundle, { project_scope: { project_id: "p1" }, project_sessions_series: { dates: ["2026-11-23T10"], step_hours: 1, sessions: [sessRow] } }), {}, metric);
   const sHtml = byId.get("v9ProjTableWrap").innerHTML;
   if (metric === "steps") assert.ok(sHtml.includes("320 clean seam") && sHtml.includes("700 rollover limit"));
   else assert.ok(sHtml.includes("Session total") && sHtml.includes("Project avg") && sHtml.includes("Last 24h"));

@@ -259,7 +259,7 @@ ensureTable("v9SubagentTable", "v9SubagentTableBody");
     n.querySelector = (sel) => {
       if (sel.startsWith('table[data-v9-table="')) {
         const tid = sel.match(/table\[data-v9-table="([^"]+)"\]/)[1];
-        const m = n._html.match(/<table class="v9-table booktabs" data-v9-table="([^"]+)">/);
+        const m = n._html.match(/<table class="v9-table[^"]*" data-v9-table="([^"]+)">/);
         if (!m || m[1] !== tid) return null;
         if (!n._tbl) { n._tbl = makeNode("TABLE", ""); n._tbl.tHead = makeNode("THEAD", ""); n._tblRef = n._tbl.tHead; }
         n._tbl.tHead.innerHTML = (n._html.match(/<thead>([\s\S]*?)<\/thead>/) || ["", ""])[1];
@@ -299,10 +299,13 @@ const ctx = {
 };
 vm.createContext(ctx);
 for (const f of [
+  "web/v9/v9_ui_shared.js",
   "web/v9/v9_state.js",
   "web/v9/v9_table_sort.js",
   "web/v9/v9_spark_bars.js",
   "web/v9/v9_caliper_bars.js",
+  "web/v9/v9_opposing_caliper.js",
+  "web/v9/v9_bidirectional_plot.js",
   "web/v9/v9_project_view.js",
   "web/v9/v9_workload_tables.js",
   "web/v9/v9_analytics.js",
@@ -327,6 +330,8 @@ const bundle = {
       {
         project_id: "proj-alpha", project_name: "Alpha Core", share_pct: 60.0, active_days: 4, sessions_count: 2,
         window_steps: 900, window_tokens: 60000000, window_cost_usd: 80.0,
+        last_5h: { live: true, steps: 100, tokens: 8000000, steps_pct: 55.0, tokens_pct: 62.0 },
+        last_7d: { live: true, steps: 400, tokens: 26000000, steps_pct: 58.0, tokens_pct: 64.0 },
         min_daily_steps: 50, avg_daily_steps: 225, max_daily_steps: 500, last_24h_steps: 120,
         min_daily_tokens: 2000000, avg_daily_tokens: 15000000, max_daily_tokens: 35000000, last_24h_tokens: 5000000,
         min_daily_cost_usd: 4.0, avg_daily_cost_usd: 20.0, max_daily_cost_usd: 45.0, last_24h_cost_usd: 9.5,
@@ -340,6 +345,8 @@ const bundle = {
       {
         project_id: "proj-beta", project_name: "Beta Idle", share_pct: 40.0, active_days: 3, sessions_count: 1,
         window_steps: 600, window_tokens: 30000000, window_cost_usd: 40.0,
+        last_5h: { live: true, steps_pct: 0.0, tokens_pct: 0.0 },
+        last_7d: { live: true, steps_pct: 35.0, tokens_pct: 31.0 },
         min_daily_steps: 80, avg_daily_steps: 200, max_daily_steps: 320, last_24h_steps: 0,
         min_daily_tokens: 4000000, avg_daily_tokens: 10000000, max_daily_tokens: 16000000, last_24h_tokens: 0,
         min_daily_cost_usd: 6.0, avg_daily_cost_usd: 13.3, max_daily_cost_usd: 22.0, last_24h_cost_usd: 0.0,
@@ -359,39 +366,49 @@ const bundle = {
   code_health: { installed_version: "4.0.4", status: "up_to_date", files: [] },
 };
 
-// 1. Whole-fleet render across all 3 metrics (Pass B caliper share bars + direct whisker checks)
+// 1. Whole-fleet render across all 3 metrics (Wave 1 opposing-caliper tables + direct whisker/caret checks)
 for (const metric of ["steps", "tokens", "cost"]) {
   V9.state.metric = metric;
   V9.state.projectId = "";
   V9.Analytics.renderAnalytics(bundle, {}, () => {});
 
   const projHtml = byId.get("v9ProjTableWrap").innerHTML;
-  assert.ok(projHtml.includes('data-caliper="1"') && projHtml.includes("v9-caret-fill"), `missing project caliper bar in ${metric}`);
-  assert.ok(projHtml.includes('role="img" aria-label='), `missing accessible track role in ${metric}`);
+  assert.ok(
+    projHtml.includes("v9-spk-track")
+      && projHtml.includes('data-caliper="1"')
+      && projHtml.includes("v9-tps-col-bar")
+      && projHtml.includes("Tok / Step"),
+    `missing project Tok / Step Trend Bar in ${metric}`,
+  );
+  assert.ok(
+    projHtml.includes("v9-opp-col-tokens") && projHtml.includes("v9-opp-col-steps"),
+    `missing project opposing tokens/steps cells in ${metric}`,
+  );
+  assert.ok(
+    projHtml.includes("v9-caliper-7d") && projHtml.includes("v9-caliper-5h") && projHtml.includes("v9-whisk-avg")
+      && projHtml.includes("7d ") && projHtml.includes("5h "),
+    `missing 7d/5h markers in project Trend Bar in ${metric}`,
+  );
   const betaPm = V9.SparkBars.computeProjectMetrics(bundle.project_hierarchy.top_projects[1], metric, bundle.series.dates, 1);
   const betaWhisk = V9.SparkBars.renderProjectWhisker(betaPm, 500, metric, "#166534");
   assert.ok(betaWhisk.includes("v9-whisk-bar") && betaWhisk.includes("v9-whisk-avg") && betaWhisk.includes("v9-whisk-dot is-idle"), `whisker fallback broken in ${metric}`);
 
   const modelHtml = byId.get("v9ModelTableBody").innerHTML;
-  assert.ok(modelHtml.includes("v9-caret-fill") && modelHtml.includes('data-caliper="1"'), `missing model caliper bar in ${metric}`);
-  const carbonRow = modelHtml.split("<tr ").find((r) => r.includes('data-solo-model="carbon"')) || "";
-  const sonnetRow = modelHtml.split("<tr ").find((r) => r.includes('data-solo-model="sonnet"')) || "";
-  if (metric === "tokens") {
-    assert.ok(carbonRow.includes("33.3%") && sonnetRow.includes("66.7%") && !modelHtml.includes("83.3%"), "Model share did not switch to tokens_pct");
-  } else {
-    assert.ok(carbonRow.includes("66.7%") && sonnetRow.includes("33.3%") && !modelHtml.includes("83.3%"), `Analytics must use operational steps shares when metric=${metric}`);
-  }
+  assert.ok(modelHtml.includes("v9-spk-track") && modelHtml.includes('data-caliper="1"') && modelHtml.includes("v9-whisk-avg") && modelHtml.includes("v9-tps-col-bar") && modelHtml.includes("v9-opp-col-tokens") && modelHtml.includes("v9-opp-col-steps"), `missing model Tok / Step Trend Bar in ${metric}`);
+  const carbonRow = modelHtml.split("<tr ").find((r) => r.includes('data-solo-key="carbon"')) || "";
+  const sonnetRow = modelHtml.split("<tr ").find((r) => r.includes('data-solo-key="sonnet"')) || "";
+  assert.ok(carbonRow.includes("66.7%") && carbonRow.includes("33.3%") && sonnetRow.includes("33.3%") && sonnetRow.includes("66.7%") && !modelHtml.includes("83.3%"), `Model Trend Bar table must show steps/tokens shares without cost leak in ${metric}`);
 
   const subHtml = byId.get("v9SubagentTableBody").innerHTML;
-  assert.ok(subHtml.includes('data-caliper="1"') && subHtml.includes("v9-caret-fill"), `missing subagent caliper bar in ${metric}`);
+  assert.ok(subHtml.includes("v9-spk-track") && subHtml.includes('data-caliper="1"') && subHtml.includes("v9-whisk-avg") && subHtml.includes("v9-tps-col-bar") && subHtml.includes("v9-opp-col-tokens") && subHtml.includes("v9-opp-col-steps"), `missing subagent Tok / Step Trend Bar in ${metric}`);
   assert.ok(!subHtml.includes("&gt;120") && !subHtml.includes(">cap"), `forbidden legacy cap text in subagent table in ${metric}`);
   const subSm = V9.SparkBars.computeSubagentMetrics(bundle.subagent_list[0], metric, null, 10000000);
   const subWhisk = V9.SparkBars.renderSubagentWhisker(subSm, 140, metric, "#0b5cad");
   assert.ok(subWhisk.includes("over cap") && subWhisk.includes("over step cap"), `missing over-cap step-cap alert in ${metric}`);
   assert.ok(V9.CaliperBars.renderOverCapNote(1).includes("over cap") && V9.CaliperBars.renderOverCapNote(1).includes("over the step cap"));
   assert.ok(!byId.get("v9ModelPlotSub").textContent.includes("▾") && !byId.get("v9SubPlotSub").textContent.includes("●"));
-  assert.ok(byId.get("v9ModelTableLegend").innerHTML.includes("5h share") && byId.get("v9ModelTableLegend").innerHTML.includes("7d share"));
-  assert.ok(byId.get("v9SubagentTableLegend").innerHTML.includes("5h share") && byId.get("v9SubagentTableLegend").innerHTML.includes("Avg / run per dispatch"));
+  assert.ok(byId.get("v9ModelTableLegend").innerHTML.includes("Window Tok / Step") && byId.get("v9ModelTableLegend").innerHTML.includes("Overall Avg") && byId.get("v9ModelTableLegend").innerHTML.includes("5h caret") && byId.get("v9ModelTableLegend").innerHTML.includes("7d caret"));
+  assert.ok(byId.get("v9SubagentTableLegend").innerHTML.includes("Window Tok / Step") && byId.get("v9SubagentTableLegend").innerHTML.includes("Overall Avg") && byId.get("v9SubagentTableLegend").innerHTML.includes("5h caret") && byId.get("v9SubagentTableLegend").innerHTML.includes("7d caret") && byId.get("v9SubagentTableLegend").innerHTML.includes("Avg / run"));
 }
 
 // 2. Subagent heavy burn warn (2.5x without >120)
@@ -406,23 +423,26 @@ const closedPm = V9.SparkBars.computeProjectMetrics({ window_steps: 400, min_dai
 assert.equal(closedPm.hasLast24h, false);
 assert.ok(!V9.SparkBars.renderProjectWhisker(closedPm, 400, "steps", "#0b5cad").includes("v9-whisk-dot"));
 
-// 4. Project Sessions mode: Steps 320|/700 caret & RETIRED vs warn vs fault, plus Tokens/Cost Avg| + 24h caret
+// 4. Project Sessions mode: Wave 3 Tok / Step Trend Bar table + direct SparkBars 320|/700 caret & RETIRED vs warn vs fault
 V9.state.metric = "steps";
 const alphaProj = bundle.project_hierarchy.top_projects[0];
 const sessBundle = Object.assign({}, bundle, { project_scope: { project_id: "proj-alpha" }, selected_project: alphaProj, project_sessions_series: { dates: ["2026-11-23T08"], step_hours: 1, sessions: alphaProj.sessions } });
 V9.ProjectView.renderProjectSessionsCard(sessBundle, {});
-const sessStepsHtml = byId.get("v9ProjTableWrap").innerHTML;
-assert.ok(sessStepsHtml.includes("Context / Seam") && sessStepsHtml.includes("700 rollover limit"));
-assert.ok(sessStepsHtml.includes('data-state="warn"') && sessStepsHtml.includes("500+"));
-assert.ok(sessStepsHtml.includes('data-state="fault"') && sessStepsHtml.includes("700+"));
-assert.ok(sessStepsHtml.includes('data-state="retired"') && sessStepsHtml.includes(">RET<"));
-assert.ok(sessStepsHtml.includes("34.8%") || sessStepsHtml.includes("34.7%") || sessStepsHtml.includes("320"), "expected 320 seam tick");
-assert.ok(sessStepsHtml.includes("76.1%") || sessStepsHtml.includes("700"), "expected 700 rollover caret");
+const sessOppHtml = byId.get("v9ProjTableWrap").innerHTML;
+assert.ok(sessOppHtml.includes("v9-spk-track") && sessOppHtml.includes('data-caliper="1"') && sessOppHtml.includes("v9-whisk-avg") && sessOppHtml.includes("v9-tps-col-bar") && sessOppHtml.includes("Tok / Step"));
+assert.ok(sessOppHtml.includes("v9-opp-col-tokens") && sessOppHtml.includes("v9-opp-col-steps"));
+const sessRowsSteps = V9.SparkBars.computeSessionRows(alphaProj.sessions, "steps", sessBundle.project_sessions_series);
+const sessCaretSteps = sessRowsSteps.items.map((sm) => V9.SparkBars.renderSessionCaretBar(sm, sessRowsSteps.scaleMax, sessRowsSteps.avgActive, "steps", "#0b5cad")).join("");
+assert.ok(V9.SparkBars.renderTableLegend("sessions", "steps", { bundle: sessBundle }).includes("700 rollover limit"));
+assert.ok(sessCaretSteps.includes('data-state="warn"') && sessCaretSteps.includes("500+"));
+assert.ok(sessCaretSteps.includes('data-state="fault"') && sessCaretSteps.includes("700+"));
+assert.ok(sessCaretSteps.includes('data-state="retired"') && sessCaretSteps.includes(">RET<"));
+assert.ok(sessCaretSteps.includes("34.8%") || sessCaretSteps.includes("34.7%") || sessCaretSteps.includes("320"), "expected 320 seam tick");
+assert.ok(sessCaretSteps.includes("76.1%") || sessCaretSteps.includes("700"), "expected 700 rollover caret");
 
 V9.state.metric = "tokens";
 V9.ProjectView.renderProjectSessionsCard(sessBundle, {});
-const sessTokHtml = byId.get("v9ProjTableWrap").innerHTML;
-assert.ok(sessTokHtml.includes("Burn / Avg") && sessTokHtml.includes("Project avg"));
+assert.ok(V9.SparkBars.renderTableLegend("sessions", "tokens", { bundle: sessBundle }).includes("Project avg"));
 assert.ok(!byId.get("v9ProjPlotSub").textContent.includes("▾"));
 
 // 5. V9.TableSort Peak/Share sorting works cleanly
@@ -458,7 +478,7 @@ assert.ok(!V9.SparkBars.renderSubagentWhisker(undefCostSub, 1, "cost", "bad(colo
 assert.ok(V9.SparkBars.renderProjectWhisker(closedPm.hasLast24h ? closedPm : { min: 10, avg: 20, max: 30, last24h: 10, hasLast24h: true, sharePct: 50 }, 30, "steps", "#0b5cad").includes("--v9-dot-bg"));
 
 V9.state.metric = "tokens";
-V9.TableSort.setSort("projects", "share", "desc");
+V9.TableSort.setSort("projects", "tokens", "desc");
 const tokTieBundle = JSON.parse(JSON.stringify(bundle));
 tokTieBundle.project_hierarchy.top_projects[0].window_tokens = 60000000;
 tokTieBundle.project_hierarchy.top_projects[0].avg_daily_tokens = 30000000;
@@ -466,7 +486,7 @@ tokTieBundle.project_hierarchy.top_projects[1].window_tokens = 60000010;
 tokTieBundle.project_hierarchy.top_projects[1].avg_daily_tokens = 1000000;
 V9.ProjectView.renderTopProjectsTable(tokTieBundle, {});
 const tokSortedHtml = byId.get("v9ProjTableWrap").innerHTML;
-assert.ok(tokSortedHtml.indexOf("Beta Idle") < tokSortedHtml.indexOf("Alpha Core"), "Tokens share primary sort corrupted by avg tie-breaker");
+assert.ok(tokSortedHtml.indexOf("Beta Idle") < tokSortedHtml.indexOf("Alpha Core"), "Tokens primary sort corrupted by avg tie-breaker");
 """
     res = subprocess.run(["node", "-e", probe], cwd=str(REPO_ROOT), capture_output=True, text=True, check=False)
     assert res.returncode == 0, f"Node v4.0.4 probe failed:\n{res.stderr}\n{res.stdout}"
@@ -504,12 +524,12 @@ def test_v404_budgets_forced_colors_pwa_parity_and_workflows() -> None:
 
     assert "v9/v9_spark_bars.js" in web_routes.PWA_ASSETS
     sw_txt = (WEB_DIR / "sw.js").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "agy-nexus-v5.6.3"' in sw_txt
-    assert re.search(r'"/web/v9/dist/v9_studio_js\.[0-9a-f]{8}\.min\.js\?v=5\.6\.3"', sw_txt)
+    assert 'CACHE_NAME = "agy-nexus-v5.6.4"' in sw_txt
+    assert re.search(r'"/web/v9/dist/v9_studio_js\.[0-9a-f]{8}\.min\.js\?v=5\.6\.4"', sw_txt)
     assert re.search(r'"v9/dist/v9_studio_js\.[0-9a-f]{8}\.min\.js"', sw_txt)
     html_txt = (V9_DIR / "index.html").read_text(encoding="utf-8")
     assert html_txt == (WEB_DIR / "index.html").read_text(encoding="utf-8")
-    assert re.search(r'/web/v9/dist/v9_studio_js\.[0-9a-f]{8}\.min\.js\?v=5\.6\.3', html_txt)
+    assert re.search(r'/web/v9/dist/v9_studio_js\.[0-9a-f]{8}\.min\.js\?v=5\.6\.4', html_txt)
 
     wf_txt = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
     assert "Workflow 6:" in wf_txt and "v4.0.8" in wf_txt

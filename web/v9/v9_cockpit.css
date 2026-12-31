@@ -89,7 +89,7 @@
     justify-content: flex-end; gap: 0.35rem; flex: 0 1 auto; min-inline-size: 0; max-inline-size: 100%; padding-block: 0;
   }
   #v9Row2Right .v9-analytics-bar-grp { display: inline-flex; flex-wrap: wrap; align-items: center; min-inline-size: 0; max-inline-size: 100%; gap: 0.28rem; }
-  #v9Row2Right .va-tb-group, #v9Row2Right #v9MetricGroup {
+  #v9Row2Right .va-tb-group {
     box-sizing: border-box; block-size: 28px; min-block-size: 28px; max-block-size: 28px;
     padding: 2px; gap: 2px; border: 0; align-items: center; border-radius: var(--radius-sm);
     box-shadow: inset 0 0 0 1px var(--border-strong, var(--border-subtle)); background: var(--bg-subtle, var(--bg-elevated));
@@ -102,10 +102,8 @@
   #v9Row2Right .va-tb-group .va-tb-btn::after { content: ""; position: absolute; inset: -6px -1px; }
   #v9Row2Right #v9PeriodControlGroup .v9-step-btn, #v9Row2Right .v9-period-stepper .v9-step-btn { min-inline-size: 24px; padding-inline: 0.28rem; border-inline-start: 0; border-inline-end: 0; }
   #v9Row2Right .v9-period-trigger, #v9PeriodPickerBtn { font-family: var(--font-sans); font-variant-numeric: tabular-nums; padding-inline: 0.5rem; gap: 0.32rem; max-inline-size: none; flex: 0 0 auto; }
-  .v9-period-cal-ico, #v9MetricGroup .v9-metric-ico { inline-size: 13px; block-size: 13px; flex-shrink: 0; }
-  #v9Row2Right #v9MetricGroup .va-tb-btn { gap: 0.28rem; }
-  #v9Row2Right .va-tb-group .va-tb-btn::before, #v9MetricGroup .va-tb-btn::before,
-  #v9Row2Right #v9MetricGroup .va-tb-btn:is([aria-selected="true"], [aria-pressed="true"], [data-active="true"], .is-active)::before { content: none; display: none; }
+  .v9-period-cal-ico { inline-size: 13px; block-size: 13px; flex-shrink: 0; }
+  #v9Row2Right .va-tb-group .va-tb-btn::before { content: none; display: none; }
   #v9Row2Right .v9-nav-btn, #v9Row2Right .v9-ghost-btn { min-block-size: 28px; block-size: 28px; max-block-size: 28px; padding: 0 0.56rem; font-size: var(--ts-xs); }
   #v9Row2Right #v9PeriodControlGroup #v9PeriodPickerBtn, #v9Row2Right .v9-nav-btn, #v9Row2Right .v9-ghost-btn {
     border: 1px solid var(--border-subtle); background: var(--bg-surface); color: var(--text-primary); font-weight: 500; box-shadow: none;
@@ -132,7 +130,6 @@
   [data-theme="dark-paper"] #v9Row2Right #v9PeriodControlGroup #v9PeriodPickerBtn[aria-expanded="true"] {
     background: color-mix(in oklab, var(--accent-primary) 22%, var(--bg-surface)); border-color: var(--accent-primary); color: var(--accent-primary);
   }
-  #v9MetricGroup .v9-metric-full { display: inline; }
   #v9Row2Right .v9-period-trigger-txt, #v9PeriodTriggerLabel { font-family: var(--font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; max-inline-size: none; overflow: visible; text-overflow: clip; }
 
   .v9-context-quiet-pill {
@@ -300,7 +297,7 @@
     button.v9-cockpit-tab[role="tab"][aria-selected="true"]::after { border-block-end: 2px solid Highlight; }
     .v9-bnav-tab[aria-selected="true"]::before, .v9-bnav-tab[aria-current="page"]::before, .v9-bnav-tab.is-active::before { border-block-start-color: Highlight; }
     .v9-proj-picker, .v9-scope-clear, .v9-repo-ext-link, .v9-pool-jump-pill, .v9-kbd, #v9PeriodPickerBtn, #v9ScopedPacerBar.v9-scoped-pacer-bar, #v9ScopedPacerToggleBtn { border-color: CanvasText; }
-    #v9Row2Right .va-tb-group, #v9Row2Right #v9MetricGroup { border: 1px solid CanvasText; padding: 1px; }
+    #v9Row2Right .va-tb-group { border: 1px solid CanvasText; padding: 1px; }
     #v9Row2Right .va-tb-group .va-tb-btn:is([aria-selected="true"], [aria-pressed="true"], [data-active="true"], .is-active), #v9Row2Right #v9PeriodControlGroup #v9PeriodPickerBtn[aria-expanded="true"] { border: 1px solid CanvasText; outline: 1px solid Highlight; outline-offset: -2px; }
     .v9-proj-picker[aria-pressed="true"], .v9-proj-picker[data-scoped="true"], .v9-proj-picker.is-scoped, .v9-proj-row[aria-current="true"], .v9-proj-row[aria-selected="true"], .v9-proj-row.is-highlighted, .v9-proj-row.is-active { border-color: Highlight; }
   }
@@ -323,7 +320,6 @@
     #v9CockpitTabs, #v9CockpitTabs.v9-cockpit-tabs { min-inline-size: 0; overflow-x: auto; scrollbar-width: none; flex: 0 1 auto; }
     #v9Row2Right.v9-row2-right, #v9Row2Right .v9-analytics-bar-grp { flex-wrap: nowrap; }
     #v9Row2Right.v9-row2-right, #v9Row2Right:has(#v9Row2ContextPill:not(.hidden)) { flex: 0 0 auto; max-inline-size: 100%; }
-    #v9Row2Right #v9MetricGroup { order: 1; }
     #v9Row2Right #v9PeriodControlGroup { order: 2; }
     #v9Row2Right #v9Row2ContextPill { order: 3; }
     #v9Row2Right #v9OpenUploadBtn { order: 4; }
@@ -356,8 +352,6 @@
   @media (min-width: 680px) and (max-width: 980px) {
     button.v9-cockpit-tab[role="tab"] { padding-inline: 0.34rem; gap: 0.16rem; }
     button.v9-cockpit-tab[role="tab"] .v9-ico { display: none; }
-    #v9Row2Right #v9MetricGroup .v9-metric-full { display: none; }
-    #v9Row2Right #v9MetricGroup .va-tb-btn { gap: 0; }
     #v9Row2Right .v9-period-trigger, #v9Row2Right #v9PeriodPickerBtn { padding-inline: 0.34rem; gap: 0.22rem; }
     #v9Row2Right #v9OpenUploadBtn { padding-inline: 0.36rem; min-inline-size: 28px; gap: 0; }
     #v9Row2Right #v9OpenUploadBtn > span { display: none; }
@@ -398,10 +392,8 @@
     html[data-effective-nav="n4"] #v9CockpitTabs, #v9Row2Bar .v9-cockpit-tabs, .v9-cockpit-tabs { display: none; }
     #v9Row2Bar.v9-row2-bar:not(.hidden):not([hidden]) { position: sticky; inset-block-start: 46px; block-size: auto; min-block-size: 42px; max-block-size: none; padding: 4px 8px; gap: 6px; justify-content: space-between; }
     #v9Row2Right.v9-row2-right { margin-inline-start: 0; inline-size: 100%; min-inline-size: 0; min-block-size: 28px; padding-block: 0; flex-wrap: wrap; row-gap: 4px; column-gap: 5px; justify-content: space-between; align-items: center; }
-    #v9Row2Right .va-tb-group, #v9Row2Right #v9MetricGroup { block-size: 28px; min-block-size: 28px; max-block-size: 28px; }
+    #v9Row2Right .va-tb-group { block-size: 28px; min-block-size: 28px; max-block-size: 28px; }
     #v9Row2Right .va-tb-group .va-tb-btn, #v9Row2Right .v9-step-btn { block-size: 24px; min-block-size: 24px; max-block-size: 24px; min-inline-size: 24px; padding-inline: 5px; font-size: var(--ts-xs); }
-    #v9Row2Right #v9MetricGroup .va-tb-btn { min-inline-size: 24px; gap: 0; }
-    #v9Row2Right #v9MetricGroup .v9-metric-full { display: none; }
     #v9Row2Right .v9-analytics-bar-grp, #v9Row2Right .v9-period-wrap, #v9Row2Right .v9-period-stepper,
     #v9Row2Right .va-tb-group .v9-period-trigger { min-inline-size: 0; max-inline-size: 100%; flex: 0 1 auto; }
     #v9Row2Right .v9-period-stepper { gap: 2px; }
@@ -480,7 +472,7 @@
     #v9Topbar #v9ProfileBtn:not(.v9-profile-btn--signed) .v9-profile-avatar:not(.hidden) { inline-size: 16px; block-size: 16px; min-inline-size: 16px; min-block-size: 16px; display: block; flex-shrink: 0; }
   }
   @media (max-width: 699px), (pointer: coarse) {
-    #v9Row2Right .va-tb-group, #v9Row2Right #v9MetricGroup, #v9Row2Right .v9-nav-btn, #v9Row2Right .v9-ghost-btn, #v9Row2Right .v9-repo-ext-link { block-size: 28px; min-block-size: 28px; max-block-size: 28px; }
+    #v9Row2Right .va-tb-group, #v9Row2Right .v9-nav-btn, #v9Row2Right .v9-ghost-btn, #v9Row2Right .v9-repo-ext-link { block-size: 28px; min-block-size: 28px; max-block-size: 28px; }
     #v9Row2Right .va-tb-group .va-tb-btn, #v9Row2Right .v9-step-btn { block-size: 24px; min-block-size: 24px; max-block-size: 24px; min-inline-size: 24px; border: 1px solid transparent; }
     #v9Row2Right #v9PeriodControlGroup .v9-step-btn { border-inline-start: 0; border-inline-end: 0; }
     #v9Row2Right #v9PeriodControlGroup #v9PeriodPickerBtn:not([aria-expanded="true"]) { border-color: var(--border-subtle); background: var(--bg-surface); color: var(--text-primary); box-shadow: none; }
@@ -488,7 +480,7 @@
     [data-theme="dark"] #v9Row2Right .va-tb-group .va-tb-btn:is([aria-pressed="true"], [aria-selected="true"], [data-active="true"], .is-active), [data-theme="dark-paper"] #v9Row2Right .va-tb-group .va-tb-btn:is([aria-pressed="true"], [aria-selected="true"], [data-active="true"], .is-active), [data-theme="dark"] #v9Row2Right #v9PeriodControlGroup #v9PeriodPickerBtn[aria-expanded="true"], [data-theme="dark-paper"] #v9Row2Right #v9PeriodControlGroup #v9PeriodPickerBtn[aria-expanded="true"] { border-color: color-mix(in oklab, var(--accent-primary) 52%, var(--border-strong)); }
   }
   @media (forced-colors: active) {
-    #v9Row2Right .va-tb-group, #v9Row2Right #v9MetricGroup { border: 1px solid CanvasText; padding: 1px; }
+    #v9Row2Right .va-tb-group { border: 1px solid CanvasText; padding: 1px; }
     #v9Row2Right .va-tb-group .va-tb-btn:is([aria-selected="true"], [aria-pressed="true"], [data-active="true"], .is-active), #v9Row2Right #v9PeriodControlGroup #v9PeriodPickerBtn[aria-expanded="true"] { border: 1px solid CanvasText; }
   }
 }

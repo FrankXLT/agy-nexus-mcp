@@ -493,7 +493,7 @@ const thead = Object.assign(makeNode("thead", "thead"), {{ rows: [{{ cells: [mak
 const table = Object.assign(makeNode("table", "table"), {{ tHead: thead }});
 elems.v9ModelTableBody.closest = (s) => (s === "table" ? table : null);
 const ctx = makeBaseCtx({{ document: {{ documentElement: makeNode("html"), getElementById: (id) => elems[id] || null, querySelector: () => null, querySelectorAll: () => [], addEventListener: noop }} }});
-for (const f of {json.dumps([str(WEB_DIR / "demo_snapshot.js"), *(str(V9_DIR / p) for p in ("v9_state.js", "v9_demo_quota.js", "v9_demo_recent.js", "v9_demo_adapter.js", "v9_table_sort.js", "v9_caliper_bars.js", "v9_spark_bars.js", "v9_workload_tables.js"))])}) vm.runInContext(fs.readFileSync(f, "utf8"), ctx);
+for (const f of {json.dumps([str(WEB_DIR / "demo_snapshot.js"), *(str(V9_DIR / p) for p in ("v9_state.js", "v9_demo_quota.js", "v9_demo_recent.js", "v9_demo_adapter.js", "v9_table_sort.js", "v9_caliper_bars.js", "v9_spark_bars.js", "v9_opposing_caliper.js", "v9_workload_tables.js"))])}) vm.runInContext(fs.readFileSync(f, "utf8"), ctx);
 ctx.AgyV9.state.demoMode = true;
 const liveB = ctx.AgyV9.DemoAdapter.getDemoStatsBundle("quarter", "to_date", 0, "");
 liveB.period = Object.assign({{ timeframe: "quarter", horizon_mode: "to_date", offset: 0, label: "This Quarter (QTD)" }}, liveB.period || {{}});
@@ -514,17 +514,17 @@ const synthB = {{
 }};
 ctx.AgyV9.state.showDeprecatedModels = false;
 ctx.AgyV9.state.bundle = synthB; ctx.AgyV9.WorkloadTables.renderModelSection(synthB);
-const collapsedScale = Number(thead.dataset.v9ScaleMax), collapsedHead = thead.innerHTML, collapsedHtml = elems.v9ModelTableBody.innerHTML;
+const collapsedHead = thead.innerHTML, collapsedHtml = elems.v9ModelTableBody.innerHTML;
 ctx.AgyV9.state.showDeprecatedModels = true; ctx.AgyV9.WorkloadTables.renderModelSection(synthB);
 const expandedHtml = elems.v9ModelTableBody.innerHTML;
-console.log(JSON.stringify({{ liveHead, liveHtml, collapsedScale, collapsedHead, collapsedHtml, expandedScale: Number(thead.dataset.v9ScaleMax), expandedHead: thead.innerHTML, expandedHtml }}));
+console.log(JSON.stringify({{ liveHead, liveHtml, collapsedHead, collapsedHtml, expandedHead: thead.innerHTML, expandedHtml }}));
 """
     qtd_out = _run_node_cjs(tmp_path, "v48b1_qtd_scale.cjs", qtd_script)
-    assert ">Share<" in qtd_out["liveHead"] and 'data-solo-model="hydrogen"' in qtd_out["liveHtml"]
-    assert qtd_out["collapsedScale"] == 100 and ">Share<" in qtd_out["collapsedHead"] and "0–50%" not in qtd_out["collapsedHead"]
-    assert 'data-solo-model="hydrogen"' in qtd_out["collapsedHtml"] and "inline-size:7.6%" in qtd_out["collapsedHtml"]
-    assert "Deprecated Models (3)" in qtd_out["collapsedHtml"] and "inline-size:100.0%" in qtd_out["collapsedHtml"] and ">90.7%<" in qtd_out["collapsedHtml"]
-    assert qtd_out["expandedScale"] == 100 and "0–50%" not in qtd_out["expandedHead"] and "inline-size:3.8%" in qtd_out["expandedHtml"]
+    assert "Tok / Step" in qtd_out["liveHead"] and 'data-solo-key="hydrogen"' in qtd_out["liveHtml"] and "v9-spk-track" in qtd_out["liveHtml"]
+    assert "Tok / Step" in qtd_out["collapsedHead"] and "0–50%" not in qtd_out["collapsedHead"]
+    assert 'data-solo-key="hydrogen"' in qtd_out["collapsedHtml"] and "v9-spk-track" in qtd_out["collapsedHtml"] and ">3.8%<" in qtd_out["collapsedHtml"]
+    assert "Deprecated (3)" in qtd_out["collapsedHtml"] and ">90.7%<" in qtd_out["collapsedHtml"] and 'data-solo-key="argon"' not in qtd_out["collapsedHtml"]
+    assert "Tok / Step" in qtd_out["expandedHead"] and "0–50%" not in qtd_out["expandedHead"] and 'data-solo-key="argon"' in qtd_out["expandedHtml"] and ">60.0%<" in qtd_out["expandedHtml"]
 
     pk_script = _VM_NODE_HELPER + f"""
 const byId = {{}};

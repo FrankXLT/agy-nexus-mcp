@@ -328,8 +328,8 @@ def test_v470_node_vm_caret_ytd_trim_singleline_tables_and_drawer(tmp_path: Path
     assert out["cadenceDaily"] == "(Daily)" and out["cadenceWeekly"] == "(Weekly)"
     assert out["deferredAttrBefore"] == "1" and out["deferredAttrAfter"] is None
     assert out["wireClientBefore"] == "" and "Configured IDE MCP Servers" in out["wireClientAfter"] and "agy-nexus-mcp" in out["wireClientExpanded"]
-    assert "Deprecated Models (1)" in out["modHtml"]
-    assert "&gt;cap" not in out["subHtml"] and ">inh<" not in out["subHtml"] and 'data-col="steps_per_run"' in out["subHtml"] and "Hydrogen 4" in out["subHtml"]
+    assert "v9-opp-dep-toggle" in out["modHtml"] and "Deprecated (1)" in out["modHtml"]
+    assert "&gt;cap" not in out["subHtml"] and ">inh<" not in out["subHtml"] and 'data-col="tok_per_step"' in out["subHtml"] and "gemini-surgeon" in out["subHtml"]
     assert "v9-col-actions-sticky" in out["projHtml"] and "#fa-chart-line" in out["projHtml"] and "#fa-folder-open" in out["projHtml"]
     assert out["projHtml"].index("v9-table-scroll") < out["projHtml"].index("v9-table-legend-host")
     assert "v9-plan-compare-details" not in out["billHtml"] and 'data-v9-table="billing_tiers"' in out["billHtml"] and "v9-billing-toggle-btn" not in out["billHtml"] and "AI Pro" in out["billHtml"]

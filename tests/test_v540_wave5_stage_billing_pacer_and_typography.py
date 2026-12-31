@@ -275,10 +275,9 @@ console.log(JSON.stringify(fb));
 
 
 def test_wave5_1px_stacked_seams_and_errors_svg_stroke_none() -> None:
-    """Verify stacked bar builders emit 1px surface seams in d2 and 0px transparent seams in d3 while Errors SVG keeps stroke=none."""
+    """Verify stacked bar builders emit 1px/0px seams, dailyModel emits bidirectional tokens_pos+steps_neg bars, and Errors SVG keeps stroke=none."""
     out = _run_node_script(r"""
-loadV9("v9_ui_shared.js"); loadV9("v9_state.js"); loadV9("v9_charts.js");
-loadV9("v9_billing_pool_chart.js"); loadV9("v9_billing_project_chart.js"); loadV9("v9_errors_card.js");
+loadV9("v9_ui_shared.js"); loadV9("v9_state.js"); loadV9("v9_charts.js"); loadV9("v9_billing_project_chart.js"); loadV9("v9_errors_card.js");
 const V9 = window.AgyV9, docEl = document.documentElement;
 docEl.setAttribute("data-theme", "white"); docEl.setAttribute("data-palette", "maritime");
 cssVars["--bg-surface"] = "#FFFFFF"; cssVars["--v9-bar-seam"] = "#FFFFFF";
@@ -290,23 +289,25 @@ const bundle = {
   daily_cost_by_project: { dates: d5, series: [{ project_id: "p1", label: "Alpha", data: [2, 2, 1, 1, 1] }, { project_id: "p2", label: "Beta", data: [1, 1, 1, 1, 1] }] },
   error_summary: { total_errors: 4, total_calls: 100, success_rate_pct: 96, by_category: [{ key: "rate_limit", count: 4, pct_of_calls: 4 }], daily_stacked: [{ date: "2026-12-01", rate_limit: 2, auth_budget_offline: 1, total: 3 }, { date: "2026-12-02", rate_limit: 1, total: 1 }] },
 };
-const errCard = seed("article", "v9ErrorsCard", document.body);
+const errCard = seed("article", "v9ErrorsCard", document.body), res = {};
 const borders = (opt) => (opt?.series || []).filter((s) => s.type === "bar").map((s) => ({ w: s.itemStyle?.borderWidth, c: s.itemStyle?.borderColor }));
-const res = {};
+const bidirBars = (opt) => (opt?.series || []).filter((s) => s.type === "bar").map((s) => ({ stack: s.stack, role: s._bidirRole, y: s.yAxisIndex, r: s.itemStyle?.borderRadius }));
 for (const dens of ["d2", "d3"]) {
   docEl.setAttribute("data-density", dens); V9.state.density = dens;
   const [optM, optS, optP] = V9.Charts.buildPrimaryDailyOptions(bundle, "steps", V9.Charts.readThemeTokens(), 900);
-  const optPool = V9.BillingPoolChart.buildDailyModelCostOption(bundle, { widthPx: 900 });
   const optBProj = V9.BillingProjectChart.buildProjectCostOption(bundle, { widthPx: 900 });
   V9.ErrorsCard.render(bundle);
   const rects = errCard.querySelectorAll("rect.v9-err-plot-bar");
-  res[dens] = { model: borders(optM), subagent: borders(optS), projects: borders(optP), dailyModel: borders(optPool), dailyProj: borders(optBProj), errCount: rects.length, errStrokeNone: rects.every((r) => r.getAttribute("stroke") === "none" && r.getAttribute("stroke-width") === "0") };
+  res[dens] = { model: borders(optM), subagent: borders(optS), projects: borders(optP), dailyProj: borders(optBProj), errCount: rects.length, errStrokeNone: rects.every((r) => r.getAttribute("stroke") === "none" && r.getAttribute("stroke-width") === "0") };
 }
+loadV9("v9_bidirectional_plot.js"); loadV9("v9_billing_pool_chart.js");
+for (const dens of ["d2", "d3"]) { docEl.setAttribute("data-density", dens); V9.state.density = dens; res[dens].dailyModel = bidirBars(V9.BillingPoolChart.buildDailyModelCostOption(bundle, { widthPx: 900 })); }
 console.log(JSON.stringify(res));
 """)
     for dens, exp in (("d2", {"w": 1, "c": "#FFFFFF"}), ("d3", {"w": 0, "c": "transparent"})):
-        for key in ("model", "subagent", "projects", "dailyModel", "dailyProj"):
+        for key in ("model", "subagent", "projects", "dailyProj"):
             assert len(out[dens][key]) == 2 and all(item == exp for item in out[dens][key]), f"{dens}.{key}: {out[dens][key]}"
+        assert out[dens]["dailyModel"] == [{"stack": "tokens_pos", "role": "tokens", "y": 0, "r": 0}] * 2 + [{"stack": "steps_neg", "role": "steps", "y": 1, "r": 0}] * 2, f"{dens}.dailyModel: {out[dens]['dailyModel']}"
         assert out[dens]["errCount"] >= 2 and out[dens]["errStrokeNone"]
 
 
@@ -393,7 +394,7 @@ def test_wave5_pass5b_billing_cockpit_and_scope_name_cache() -> None:
     r2_680 = _extract_css_block(_extract_css_block(cockpit_css, "@media (min-width: 680px) {"), "#v9Row2Bar.v9-row2-bar {")
     assert "flex-wrap: nowrap;" in r2_680 and "block-size: 46px;" in r2_680
     c_980 = _extract_css_block(cockpit_css, "@media (min-width: 680px) and (max-width: 980px)")
-    assert all("display: none;" in _extract_css_block(c_980, s) for s in ("#v9Row2Right #v9OpenUploadBtn > span {", "#v9Row2Right #v9MetricGroup .v9-metric-full {"))
+    assert "display: none;" in _extract_css_block(c_980, "#v9Row2Right #v9OpenUploadBtn > span {")
     assert re.search(r'<button[^>]*id="v9OpenUploadBtn"[^>]*aria-label="Upload"', html)
     app_js = (V9_DIR / "v9_app.js").read_text(encoding="utf-8")
     assert "clearProjNameCache" in app_js.split("function lockAndReset", 1)[1].split("function ", 1)[0]

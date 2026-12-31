@@ -140,7 +140,7 @@ const row2 = seed("nav", "v9Row2Bar"), tabs = seed("div", "v9CockpitTabs", row2)
   seed("button", `v9Tab${cap}`, tabs, { role: "tab", "data-cockpit-tab": k });
   seed("button", `v9Bnav${cap}`, mob, { role: "tab", "data-cockpit-tab": k });
 });
-["v9BadgeHandoffs", "v9BadgeRelays", "v9BadgeDocs", "v9BadgeGit", "v9PeriodControlGroup", "v9MetricGroup", "v9Row2ContextPill", "v9OpenUploadBtn"].forEach((id) => seed("div", id, row2));
+["v9BadgeHandoffs", "v9BadgeRelays", "v9BadgeDocs", "v9BadgeGit", "v9PeriodControlGroup", "v9Row2ContextPill", "v9OpenUploadBtn"].forEach((id) => seed("div", id, row2));
 seed("a", "v9Row2RepoLink", row2);
 ["v9BnavBadgeHandoffs", "v9BnavBadgeRelays", "v9BnavBadgeDocs", "v9BnavBadgeGit"].forEach((id) => seed("span", id, mob));
 const dlg = seed("dialog", "v9ProjectsDialog");

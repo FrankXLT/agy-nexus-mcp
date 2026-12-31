@@ -2,7 +2,7 @@
 
 Overwatch Studio (`/web`, or `/web?demo=1` for an offline preview) turns raw IDE transcripts, quota probes, and session artifacts into one calm **Unified Scope Cockpit** across phone, foldable, tablet, and desktop screens.
 
-This tour walks through Overwatch Studio `v5.6.3` from top to bottom—what each view displays, how to read trends in seconds, and what action to take when a signal shifts.
+This tour walks through Overwatch Studio `v5.6.4` from top to bottom—what each view displays, how to read trends in seconds, and what action to take when a signal shifts.
 
 ![Overwatch Studio Desktop Analytics](assets/dashboard-desktop.png)
 
@@ -61,7 +61,7 @@ Overwatch Studio keeps operational telemetry (**`Analytics`**) cleanly separated
 
 </details>
 
-- **`5h` and `7d` Caliper Share Bars (`▾` and `△`):** Share bars across **`Workload Over Time`**, **`Daily Cost`**, **`Run Cost Map`**, and **`Efficiency Map`** pair a filled downward **`▾` (`5h`)** caret above the bar with a hollow upward **`△` (`7d`)** caret below it across `0–50%`, `0–75%`, or `0–100%` scales.
+- **`Tok / Step Trend Bar` & Caliper Share Bars (`▾` / `│` / `△`):** **`Workload Over Time`** and **`Daily Cost`** tables render a single-direction **`Tok / Step Trend Bar`** (`7d` vertical guide tick `│` plus `5h` top drift caret `▾`, tinted amber when `>= +12%` heavier or teal when `<= -10%` leaner, omitted when idle), while **`Run Cost Map`** and **`Efficiency Map`** pair a filled **`▾` (`5h`)** caret above the bar with a hollow **`△` (`7d`)** caret below it across `0–50%`, `0–75%`, or `0–100%` scales.
 
 > **What to Try When It Shifts:** If a pacer tail turns red (`< 20%`), pause non-urgent IDE waves or shift bounded tasks to **Background API Run**. If **`Net Savings`** dips or **`API Cost`** rises on **`Billing Metrics`**, inspect **`Subscription Break-Even & Tier Comparison`** and **`Client & Project Cost Breakdown`** to see which repository drove the spend.
 
@@ -158,7 +158,7 @@ All **9** Studio chart cards feature a `420px` **`i`** popover and link into **S
 
 ![Share-Bar Momentum Triangles](assets/trend-share-triangles.svg)
 
-- **What You Are Looking At:** Row-level **`Market Share`** / share bars inside **`Workload Over Time`**, **`Daily Cost`**, **`Run Cost Map`**, and **`Efficiency Map`**.
+- **What You Are Looking At:** Row-level **`Market Share`** / share bars inside **`Run Cost Map`** and **`Efficiency Map`** (whereas **`Workload Over Time`** and **`Daily Cost`** tables use the single-direction **`Tok / Step Trend Bar`** with a `7d` `│` guide tick and amber/teal `5h` `▾` drift caret).
 - **How to Read Trends in 3 Seconds:** Filled **`▾` (`5h`)** above the bar tracks recent short-window share while hollow **`△` (`7d`)** below tracks the weekly baseline; **`Efficiency Map`** adds a **`94%`** First-Pass Clean guide tick.
 - **What to Try When It Shifts:** When **`▾ 5h`** races ahead of **`△ 7d`**, inspect that lane for retry loops or sudden bursts; when **`▾ 5h`** drops left of **`△ 7d`** and **`94%`** on First-Pass Clean, tighten handoffs before launching more waves.
 

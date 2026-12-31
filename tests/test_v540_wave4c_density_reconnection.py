@@ -245,7 +245,7 @@ loadV9("v9_state.js");
 const V9 = ctx.AgyV9;
 V9.Burndown = { readThemeTokens: () => ({}), buildPacerChartOption: () => ({ series: [{ id: "google_5h", data: [10, 20] }] }), renderBurndown() {}, dispose() {} };
 V9.Billing = { buildCadenceWhiskerOption: () => ({ opt: null, subNote: "", footNote: "" }) };
-["v9_live_quota.js", "v9_charts.js", "v9_billing_pool_chart.js", "v9_billing_project_chart.js", "v9_billing_client.js"].forEach(loadV9);
+["v9_bidirectional_plot.js", "v9_live_quota.js", "v9_charts.js", "v9_billing_pool_chart.js", "v9_billing_project_chart.js", "v9_billing_client.js"].forEach(loadV9);
 
 const bundle = {
   period: { timeframe: "month", horizon_mode: "to_date" }, quota_and_pools: {},

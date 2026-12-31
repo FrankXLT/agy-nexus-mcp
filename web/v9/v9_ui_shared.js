@@ -269,20 +269,36 @@
   }
 
   /** Render quiet bottom-blended card footer legend markup (.v9-table-footer-legend). */
-  function renderTableFooterLegend(kind, _metric, opts) {
+  function renderTableFooterLegend(kind, metric, opts) {
     const o = opts && typeof opts === "object" ? opts : {};
+    const mStr = typeof metric === "string" ? metric.trim().toLowerCase() : "";
+    const isLegacy = Boolean(
+      o.legacy === true || o.singleMetric === true || o.single_metric === true || o.opposing === false
+      || o.mode === "legacy" || o.mode === "single" || o.mode === "single_metric"
+      || mStr === "legacy" || mStr === "single" || mStr === "single_metric"
+    );
     const swatchCol = safeCol(o.color, "var(--accent-primary, #2563EB)");
     const shareLbl = o.shareLabel ? String(o.shareLabel) : (o.spanTag ? `${String(o.spanTag).trim()} Share %` : "Period Share %");
-    const item = (cls, lbl, inner = "") => `<span class="v9-lg-item"><span class="v9-lg-sw is-${cls}">${inner}</span>${esc(lbl)}</span>`;
-    const swatch = (lbl) => `<span class="v9-lg-item"><span class="v9-lg-sw is-fill v9-lg-swatch" style="background:${esc(swatchCol)}"></span>${esc(lbl)}</span>`;
+    const item = (cls, lbl, inner = "") => `<span class="v9-lg-item"><span class="v9-lg-sw is-${cls}" aria-hidden="true">${inner}</span>${esc(lbl)}</span>`;
+    const swatch = (lbl, op = 1) => `<span class="v9-lg-item"><span class="v9-lg-sw is-fill v9-lg-swatch" style="background:${esc(swatchCol)}${op < 1 ? `;opacity:${op}` : ""}" aria-hidden="true"></span>${esc(lbl)}</span>`;
     const hintSplit = (full, short) => `<span class="v9-lg-hint"><span class="v9-lg-full">${esc(full)}</span><span class="v9-lg-short">${esc(short)}</span></span>`;
+    const oppKinds = kind === "models" || kind === "subagents" || kind === "projects" || kind === "sessions" || kind === "billing_models" || kind === "daily_cost_models" || kind === "model_breakdown";
     let body = "";
-    if (kind === "models") {
+    if (!isLegacy && (oppKinds || o.opposing === true)) {
+      const oppBase = `${item("tps-fill", "Window Tok / Step")}${item("cal-avg", "Overall Avg")}${item("cal5h", "5h caret", CALIPER_5H_SVG)}${item("cal7d", "7d caret", CALIPER_7D_SVG)}`;
+      if (kind === "billing_models" || kind === "daily_cost_models") body = `${oppBase}${hintSplit("Cost = Metered API \u00b7 Value = Market \u00b7 Tap to solo", "API \u00b7 Market \u00b7 Tap to solo")}`;
+      else if (kind === "subagents") body = `${oppBase}<span class="v9-lg-hint">Tap row to solo \u00b7 Avg / run</span>`;
+      else if (kind === "sessions") body = `${oppBase}<span class="v9-lg-hint">Tap row to inspect</span>`;
+      else if (kind === "model_breakdown") body = oppBase;
+      else body = `${oppBase}<span class="v9-lg-hint">Tap row to solo</span>`;
+    } else if (kind === "models") {
       body = `${swatch(shareLbl)}${item("avg", "Active Avg / Guide")}${item("cal5h", "5h share", CALIPER_5H_SVG)}${item("cal7d", "7d share", CALIPER_7D_SVG)}<span class="v9-lg-hint">Tap row to solo</span>`;
     } else if (kind === "subagents") {
       body = `${item("cal5h", "5h share", CALIPER_5H_SVG)}${item("cal7d", "7d share", CALIPER_7D_SVG)}<span class="v9-lg-hint">Avg / run per dispatch</span>`;
     } else if (kind === "projects") {
       body = `${item("cal5h", "5h share", CALIPER_5H_SVG)}${item("cal7d", "7d share", CALIPER_7D_SVG)}<span class="v9-lg-hint">Click project to inspect</span>`;
+    } else if (kind === "sessions") {
+      body = mStr === "steps" ? `${swatch("Session steps")}${item("avg", "320 clean seam")}${item("cal5h", "700 rollover limit", CALIPER_5H_SVG)}` : `${swatch("Session total")}${item("avg", "Project avg")}${item("cal5h", "Last 24h", CALIPER_5H_SVG)}`;
     } else if (kind === "billing_projects") {
       body = `${item("cal5h", "5h market share", CALIPER_5H_SVG)}${item("cal7d", "7d market share", CALIPER_7D_SVG)}${hintSplit("Click project for client billing", "Tap project for billing")}`;
     } else if (kind === "billing_models" || kind === "daily_cost_models") {

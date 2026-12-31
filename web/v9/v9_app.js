@@ -21,7 +21,7 @@
     return ["analytics", "billing", "handoffs", "relays", "docs", "git"].includes(v) ? v : "analytics";
   }
   function applyViewState(view) {
-    st.cockpitView = view; if (view === "analytics" && st.metric === "cost") st.metric = "steps";
+    st.cockpitView = view;
     if (view === "docs" || view === "relays") { st.surfaceView = "workspace"; st.wsSubView = view === "relays" ? "notes" : "docs"; }
     else { st.surfaceView = view === "billing" ? "billing" : "analytics"; st.wsSubView = "docs"; }
     return view;
@@ -121,7 +121,6 @@
   function initActiveView(targetView) {
     if (!isUnlocked()) return;
     const view = targetView || st.cockpitView || "analytics";
-    if (view === "analytics" && st.metric === "cost") st.metric = "steps";
     if (view === "billing" || view === "analytics") {
       if (!st.bundle || loadedBundlePid !== String(st.soloProject || "")) loadStats();
       else { if (view === "billing") renderBillingSurface(st.bundle); else syncControlButtons(); scheduleViewCharts(view, st.bundle); }
@@ -165,7 +164,7 @@
   const clearProjectScope = () => { if (st.soloProject || st.cockpitView !== "analytics") openProjectScope("", "analytics"); };
   function switchView(target, opts) {
     const prevView = activeRenderedView || normalizeView(st.cockpitView || (st.surfaceView === "workspace" ? (st.wsSubView === "notes" ? "relays" : "docs") : st.surfaceView), Boolean(st.soloProject));
-    const prevMetric = st.metric, next = applyViewState(normalizeView(target, Boolean(st.soloProject))); activeRenderedView = next;
+    const next = applyViewState(normalizeView(target, Boolean(st.soloProject))); activeRenderedView = next;
     const keepScroll = (prevView === "analytics" || prevView === "billing") && (next === "analytics" || next === "billing");
     V9._periodPopover?.closePeriodPopover?.(false); closeNoticePopover(false); V9.PoolPopover?.closePopover?.(false); V9.PlotHelp?.close?.(false); V9.ProjectsModal?.close?.(); V9.ProfileDrawer?.close?.(false);
     const diffDlg = document.getElementById("v9CatalogDiffDialog"); if (next !== "billing" && diffDlg?.open) diffDlg.close();
@@ -175,7 +174,7 @@
     if (next !== "relays") V9.RelayDrawer?.close?.({ restoreFocus: false }); if (next !== "handoffs") V9.HandoffDrawer?.close?.({ restoreFocus: false });
     if (!opts?.skipUrlSync) V9.syncUrlState?.();
     updateVisibility(); if (!keepScroll) resetScrollTop();
-    if (next === "analytics" && (prevMetric === "cost" || visualDirty) && st.bundle && loadedBundlePid === String(st.soloProject || "")) { visualDirty = false; renderBundle(st.bundle); } else initActiveView(next);
+    if (next === "analytics" && visualDirty && st.bundle && loadedBundlePid === String(st.soloProject || "")) { visualDirty = false; renderBundle(st.bundle); } else initActiveView(next);
     return next;
   }
   const switchSurface = (target, opts) => switchView(target, opts);
@@ -205,7 +204,6 @@
       btn.disabled = !avail; btn.setAttribute("aria-disabled", String(!avail)); if (!avail) btn.title = "Unlock live workstation for this window"; else btn.removeAttribute("title");
       btn.setAttribute("aria-checked", String(active)); btn.classList.toggle("is-active", active);
     });
-    document.querySelectorAll("[data-v9-metric]").forEach((b) => b.setAttribute("aria-pressed", String(b.getAttribute("data-v9-metric") === st.metric)));
     document.getElementById("v9PeriodTodayBtn")?.classList.toggle("hidden", st.offset === 0);
     const prevBtn = document.getElementById("v9PrevPeriodBtn"), nextBtn = document.getElementById("v9NextPeriodBtn"), bounds = st.demoMode && V9.DemoAdapter?.getDemoBounds ? V9.DemoAdapter.getDemoBounds(st.timeframe, st.mode, st.offset) : null;
     if (prevBtn) prevBtn.disabled = bounds ? !bounds.canPrev : false; if (nextBtn) nextBtn.disabled = bounds ? !bounds.canNext : st.offset >= 0;
@@ -214,7 +212,6 @@
     if (!b) return; visualDirty = false;
     b = V9.Burndown?.syncLiveQuotaOnBundle?.(b, st) || V9.PacerMath?.syncLiveQuotaOnBundle?.(b, st) || b;
     st.bundle = b; syncEffResolution(b);
-    if ((st.cockpitView || "analytics") === "analytics" && st.metric === "cost") st.metric = "steps";
     const totalSess = b.project_hierarchy && b.project_hierarchy.total_sessions_count, wsBadge = document.getElementById("v9WsCount");
     if (wsBadge && totalSess != null && !st.wsTree) wsBadge.textContent = String(totalSess);
     V9.Analytics?.renderAnalytics?.(b, () => renderBundle(st.bundle), appActions); V9.ProfileDrawer?.renderHealthDrawer?.(b); V9.AboutModal?.renderHealth?.(b);
@@ -428,7 +425,6 @@
     document.getElementById("v9PeriodTodayBtn")?.addEventListener("click", () => { st.offset = 0; loadStats(); });
     document.getElementById("v9PrevPeriodBtn")?.addEventListener("click", () => { st.offset -= 1; loadStats(); });
     document.getElementById("v9NextPeriodBtn")?.addEventListener("click", () => { if (st.offset < 0) { st.offset += 1; loadStats(); } });
-    document.querySelectorAll("[data-v9-metric]").forEach((b) => b.addEventListener("click", () => { st.metric = b.getAttribute("data-v9-metric") || "steps"; if (st.bundle) renderBundle(st.bundle); }));
     document.getElementById("v9HeatWeeksBtn")?.addEventListener("click", () => { st.heatPinned = true; st.heatWeeks = st.heatWeeks <= 26 ? 53 : 26; if (st.bundle) V9.Heatmap?.renderHeatmap?.(st.bundle); });
     const handleViewportLayoutChange = (settled) => {
       const sc = (fn) => { try { fn?.(); } catch (_e) {} }, vw = Number(window.innerWidth || 0), nowMob = vw <= 639, mobChanged = nowMob !== lastMobileHeat;
@@ -479,7 +475,7 @@
   const onVisualChange = () => { if ((st.cockpitView || "analytics") !== "analytics") visualDirty = true; requestAnimationFrame(() => { const v = st.cockpitView || "analytics";
     if (st.bundle && v === "analytics") renderBundle(st.bundle); else if (st.bundle && v === "billing") { renderBillingSurface(st.bundle); V9.Charts?.renderWireChart?.(st.bundle); V9.BillingClient?.resizeCharts?.(); }
     else if (v === "docs") { V9.Workspace?.hydrateActiveDoc?.(); V9.WorkspaceNotes?.syncTheme?.(); } else if (v === "relays") V9.WorkspaceNotes?.syncTheme?.(); else if (v === "git") V9.GitView?.onThemeChange?.(); }); };
-  const onDisplayPrefsChange = () => { if (st.bundle) renderBundle(st.bundle); else if (st.bootDoc) V9.QuotaCards?.renderBootSummary?.(st.bootDoc, st.metric || "steps"); };
+  const onDisplayPrefsChange = () => { if (st.bundle) renderBundle(st.bundle); else if (st.bootDoc) V9.QuotaCards?.renderBootSummary?.(st.bootDoc); };
   const safeCall = (fn) => { try { fn?.(); } catch (_e) {} }; let densityRaf = 0; const onDensityChange = () => { if (densityRaf) return; let ran = false; try { densityRaf = requestAnimationFrame(() => { ran = true; densityRaf = 0; const v = st.cockpitView, sv = st.surfaceView;
     if ((!v || v === "analytics") && (!sv || sv === "analytics")) { if (st.bundle) { safeCall(() => V9.Heatmap?.renderHeatmap?.(st.bundle)); safeCall(() => V9.Charts?.syncChartsOnLayout?.(st.bundle)); } safeCall(() => V9.Charts?.scheduleRealign?.()); safeCall(() => V9.LiveQuota?.resizePacerCharts?.()); }
     else if (v === "billing" || sv === "billing") { if (st.bundle) safeCall(() => V9.Charts?.renderWireChart?.(st.bundle)); safeCall(() => V9.BillingClient?.resizeCharts?.()); } }); } catch (_e) { densityRaf = 0; } if (ran) densityRaf = 0; };

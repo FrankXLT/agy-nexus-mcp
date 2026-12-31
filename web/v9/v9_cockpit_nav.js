@@ -359,11 +359,9 @@
   }
   const formatContextPillLabel = (scoped, activeProj, pid) => (!scoped ? "All Projects \u00b7 30d Active" : `${resolveScopeDisplayName(pid, activeProj, getSt()) || "Project"} \u00b7 30d Active`);
   function syncRow2RightSlot(view, scoped, activeProj, pid, repo) {
-    const showPeriod = view === "analytics" || view === "billing", showMetric = view === "analytics", showCtx = !scoped && view === "docs";
+    const showPeriod = view === "analytics" || view === "billing", showCtx = !scoped && view === "docs";
     getEl("v9Row2Right")?.setAttribute?.("data-view", view);
     getEl("v9PeriodControlGroup")?.classList?.toggle?.("hidden", !showPeriod);
-    const metricGrp = getEl("v9MetricGroup");
-    if (metricGrp) { metricGrp.classList?.toggle?.("hidden", !showMetric); metricGrp.setAttribute?.("aria-hidden", String(!showMetric)); }
     ["v9PeriodPickerBtn", "v9PeriodTriggerLabel"].forEach((id) => keepQuietSansEl(getEl(id)));
     const ctxEl = getEl("v9Row2ContextPill");
     if (ctxEl) { ctxEl.classList?.toggle?.("hidden", !showCtx); if (showCtx) { const label = formatContextPillLabel(scoped, activeProj, pid); ctxEl.textContent = label; ctxEl.setAttribute?.("title", label); } }

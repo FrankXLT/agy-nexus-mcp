@@ -217,7 +217,7 @@ ctx.V9 = ctx.AgyV9;
 
 def test_unified_workload_switcher_bridge_and_difficulty_split_vm(tmp_path: Path) -> None:
     """Verify Unified Workload switcher, DOM invariants, rAF resize, Combined/Split chart & 1-to-1 table expansion."""
-    wlu_files = ("v9_project_palette.js", "v9_workload_diff.js", "v9_workload_unified.js")
+    wlu_files = ("v9_project_palette.js", "v9_workload_diff.js", "v9_bidirectional_plot.js", "v9_workload_unified.js")
     load_js = "\n".join(f'vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / f))}, "utf-8"), ctx);' for f in wlu_files)
     probe_js = r"""
 const baseBundle = {
@@ -242,9 +242,10 @@ assert.strictEqual(ctx.document.getElementById("v9ModelCard").hidden, false);
 assert.strictEqual(ctx.document.getElementById("v9SubCard").hidden, true);
 assert.strictEqual(ctx.document.getElementById("v9ProjCard").hidden, true);
 
-const mCard = ctx.document.getElementById("v9ModelCard"), mHost = ctx.document.getElementById("v9ModelChart"), mBridge = mCard.querySelector(".v9-wlu-bridge");
-assert.ok(mBridge && mHost.nextElementSibling === mBridge && mCard.children.indexOf(mHost) < mCard.children.indexOf(mBridge) && mCard.children.indexOf(mBridge) < mCard.children.indexOf(mCard.children[mCard.children.length - 1]));
-assert.strictEqual(mBridge.querySelector('[data-wlu-diff="split"]').textContent, "L-M-H");
+const mCard = ctx.document.getElementById("v9ModelCard"), mHost = ctx.document.getElementById("v9ModelChart"), mCtrlHost = mCard.querySelector(".v9-bidir-controls-host"), mCtrl = mCard.querySelector(".v9-bidir-controls");
+assert.strictEqual(mCard.querySelector(".v9-wlu-bridge"), null);
+assert.ok(mCtrlHost && mCtrl && mHost.nextElementSibling === mCtrlHost && mCard.children.indexOf(mHost) < mCard.children.indexOf(mCtrlHost) && mCard.children.indexOf(mCtrlHost) < mCard.children.indexOf(mCard.children[mCard.children.length - 1]));
+assert.strictEqual(mCtrl.querySelector('[data-value="split"]').textContent, "L-M-H");
 
 const baseOpt = { xAxis: { data: ["2026-12-20", "2026-12-21"] }, series: [{ name: "Gemini 4 Hydrogen", type: "bar", data: [10, 20], itemStyle: { color: "#2563EB" } }, { name: "Gemini 4 Carbon", type: "bar", data: [6, 9], itemStyle: { color: "#0D9488" } }] };
 assert.strictEqual(WLU.applyDifficultyToChart("models", baseOpt, baseBundle, "steps", {}, 800), baseOpt);
@@ -260,7 +261,7 @@ assert.deepStrictEqual(tabBtns.map((b) => b.textContent), ["Models", "Subagents"
 WLU.sync(baseBundle);
 tabBtns[0].click();
 
-mBridge.querySelector('[data-wlu-diff="split"]').click();
+mCtrlHost.querySelector('[data-value="split"]').click();
 const splitOpt = WLU.applyDifficultyToChart("models", baseOpt, baseBundle, "steps", {}, 800);
 assert.strictEqual(splitOpt.series.length, 6);
 assert.ok(splitOpt.series[2].name.endsWith("Low") && splitOpt.series[2].itemStyle.decal && !splitOpt.series[0].itemStyle.decal && !splitOpt.series[1].itemStyle.decal);

@@ -439,7 +439,7 @@ def test_v560_polish_hygiene_and_budgets() -> None:
     assert "innerHTML" not in bu_js and not _EXT_URL_RE.search(bu_js)
 
     assert "reg?.update?.()" in (V9_DIR / "v9_state.js").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "agy-nexus-v5.6.3"' in (ROOT_DIR / "web" / "sw.js").read_text(encoding="utf-8")
+    assert 'CACHE_NAME = "agy-nexus-v5.6.4"' in (ROOT_DIR / "web" / "sw.js").read_text(encoding="utf-8")
 
     for reg_rel in ("scripts/build_web_bundles.py", "src/agy_nexus/web_routes.py"):
         txt = (ROOT_DIR / reg_rel).read_text(encoding="utf-8")

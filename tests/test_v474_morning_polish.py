@@ -123,16 +123,20 @@ console.log(JSON.stringify({ h50, h75, h100, mHead: mDom.th.innerHTML, sHead: sD
 """
     out = _run_node(
         tmp_path, "v474_hdr.cjs",
-        ["v9_state.js", "v9_table_sort.js", "v9_spark_bars.js", "v9_caliper_bars.js", "v9_workload_tables.js", "v9_project_view.js"],
+        ["v9_state.js", "v9_table_sort.js", "v9_spark_bars.js", "v9_caliper_bars.js", "v9_opposing_caliper.js", "v9_workload_tables.js", "v9_project_view.js"],
         body,
     )
     assert out["h50"] == '<span class="v9-th-lbl">MTD Share</span> <span class="v9-th-scale">· 0–50%</span>'
     assert out["h75"] == '<span class="v9-th-lbl">QTD Share</span> <span class="v9-th-scale">· 0–75%</span>'
     assert out["h100"] == '<span class="v9-th-lbl">Share · 5h/7d</span>'
 
-    assert '<span class="v9-th-lbl">Share</span>' in out["mHead"]
-    assert '<span class="v9-th-lbl">Share</span> <span class="v9-th-scale">· 0–75%</span>' in out["sHead"]
-    assert '<span class="v9-th-lbl">Share</span> <span class="v9-th-scale">· 0–50%</span>' in out["pHtml"]
+    for tbl_html in (out["mHead"], out["sHead"], out["pHtml"]):
+        assert 'class="v9-tps-col-bar v9-col-tps"' in tbl_html
+        assert "Tok / Step" in tbl_html and 'class="v9-th-scale"' in tbl_html
+        assert "v9-col-prog-740" in tbl_html
+    assert "v9-col-prog-1024" not in out["mHead"] and "v9-col-prog-1024" not in out["sHead"]
+    assert "v9-col-prog-1024" in out["pHtml"]
+    assert "v9-spk-track" in out["pHtml"]
     assert "v9ProjModelBreakdownHost" not in out["sessHtml"] and "Project Sessions" in out["sessTitle"]
 
     rail_css = (V9_DIR / "v9_tables_and_rail.css").read_text(encoding="utf-8")
