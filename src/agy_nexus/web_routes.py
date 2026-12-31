@@ -8,7 +8,7 @@ from typing import Any
 
 import anyio
 
-from agy_nexus import __version__, fleet_index, lease_requests, lease_web_routes, passkey_auth, session_leases, stats_swr, web_boot
+from agy_nexus import __version__, cloudflare_cidr_sync, doorway_cidr_ledger, fleet_index, lease_requests, lease_web_routes, passkey_auth, session_leases, stats_swr, web_boot
 from agy_nexus.api_digest import handle_digest_api_request
 from agy_nexus.bucket_api import handle_bucket_api_request
 from agy_nexus.budget_web_api import handle_budget_api_request
@@ -37,12 +37,12 @@ PWA_ASSETS: dict[str, bytes] = {
     **{k: _CSS for k in (
         "gallery_page.css", "v9/v9_layers.css", "v9/v9_palettes.css", "v9/v9_shell.css", "v9/v9_cockpit.css", "v9/v9_profile_drawer.css", "v9/v9_profile_drawer_ext.css", "v9/v9_rail.css", "v9/v9_analytics.css", "v9/v9_wire_card.css", "v9/v9_workload_unified.css", "v9/v9_period_grid.css",
         "v9/v9_quota_cards.css", "v9/v9_billing_client.css", "v9/v9_billing_unified.css", "v9/v9_efficiency_card.css", "v9/v9_live_quota.css", "v9/v9_workspace.css", "v9/v9_tables_and_rail.css", "v9/v9_tables_singleline.css", "v9/v9_errors_drawer.css",
-        "v9/v9_catalog_banner.css", "v9/v9_settings.css", "v9/v9_passkeys.css", "v9/v9_workspace_notes.css", "v9/v9_notifications.css", "v9/v9_overlay_shell.css", "v9/v9_git.css", "v9/v9_git_rail.css", "v9/v9_workbench_chrome.css", "v9/v9_corners.css", "v9/v9_speed_card.css", "v9/v9_billing_scatter.css", "v9/v9_plot_help.css", "v9/v9_bidirectional.css", "v9/v9_widescreen_plots.css", "v9/vendor/quiet-ui-tokens.css", "v9/vendor/quiet-evidence-bundle.css",
+        "v9/v9_catalog_banner.css", "v9/v9_settings.css", "v9/v9_passkeys.css", "v9/v9_workspace_notes.css", "v9/v9_notifications.css", "v9/v9_overlay_shell.css", "v9/v9_git.css", "v9/v9_git_rail.css", "v9/v9_workbench_chrome.css", "v9/v9_corners.css", "v9/v9_speed_card.css", "v9/v9_billing_scatter.css", "v9/v9_plot_help.css", "v9/v9_bidirectional.css", "v9/v9_widescreen_plots.css", "v9/v9_cidr_radar.css", "v9/vendor/quiet-ui-tokens.css", "v9/vendor/quiet-evidence-bundle.css",
     )},
     **{k: _JS for k in (
         "demo_snapshot.js", "gallery_select.js", "gallery_page.js", "sheet_builder.js", "sw.js", "v9/v9_auth_boot.js", "v9/v9_ui_shared.js", "v9/v9_state.js", "v9/v9_table_sort.js", "v9/v9_spark_bars.js",
         "v9/v9_caliper_bars.js", "v9/v9_demo_docs.js", "v9/v9_demo_loader.js", "v9/v9_demo_git.js", "v9/v9_demo_quota.js", "v9/v9_demo_speed.js", "v9/v9_demo_recent.js", "v9/v9_demo_adapter.js", "v9/v9_catalog_banner.js", "v9/v9_billing_math.js",
-        "v9/v9_bidirectional_plot.js", "v9/v9_opposing_caliper.js", "v9/v9_cadence_linear.js", "v9/v9_billing.js", "v9/v9_billing_pool_chart.js", "v9/v9_billing_project_chart.js", "v9/v9_billing_client.js", "v9/v9_billing_unified.js", "v9/v9_pacer_math.js", "v9/v9_burndown.js", "v9/v9_quota_caret.js", "v9/v9_wire_time.js", "v9/v9_wire_card.js", "v9/v9_charts.js", "v9/v9_heatmap.js",
+        "v9/v9_bidirectional_plot.js", "v9/v9_opposing_caliper.js", "v9/v9_cadence_linear.js", "v9/v9_billing.js", "v9/v9_billing_pool_chart.js", "v9/v9_billing_project_chart.js", "v9/v9_billing_client.js", "v9/v9_billing_unified.js", "v9/v9_pacer_math.js", "v9/v9_burndown.js", "v9/v9_quota_caret.js", "v9/v9_wire_time.js", "v9/v9_wire_card.js", "v9/v9_charts.js", "v9/v9_heatmap.js", "v9/v9_cidr_radar.js",
         "v9/v9_quota_cards.js", "v9/v9_launch_modal.js", "v9/v9_budget_limits.js", "v9/v9_overlay_helpers.js", "v9/v9_profile_drawer.js", "v9/v9_settings.js", "v9/v9_lease_ui.js", "v9/v9_passkeys.js", "v9/v9_about_modal.js", "v9/v9_errors_drawer.js",
         "v9/v9_errors_card.js", "v9/v9_live_quota.js", "v9/v9_efficiency_card.js", "v9/v9_workload_tables.js", "v9/v9_analytics_state.js", "v9/v9_period_grid.js", "v9/v9_analytics.js", "v9/v9_workload_unified.js", "v9/v9_project_view.js", "v9/v9_hierarchy.js",
         "v9/v9_markdown.js", "v9/v9_workspaces_state.js", "v9/v9_projects_modal.js", "v9/v9_pool_popover.js", "v9/v9_cockpit_nav.js", "v9/v9_upload.js", "v9/v9_workspace.js", "v9/v9_gallery.js", "v9/v9_lightbox_pins.js", "v9/v9_lightbox.js", "v9/v9_handoff_drawer.js", "v9/v9_handoffs_view.js",
@@ -58,6 +58,7 @@ _AUTH_BODY_MAX_BYTES = 4096
 _WEB_HTML_POST_SUFFIXES = ("/web", "/web/index.html", "/web/v9", "/web/v9/index.html", "/web/approve", "/web/approve.html")
 _SAFE_WEB_POST_RE = re.compile(r"(?:/[A-Za-z0-9_-]{1,128})?/web(?:/v9(?:/index\.html)?|/index\.html|/approve(?:\.html)?)?")
 _ASSET_TAG_LOCK = threading.Lock()
+_rec_evt = lambda *a, **kw: anyio.to_thread.run_sync(functools.partial(doorway_cidr_ledger.record_http_event, *a, **kw))
 _WEB_ASSET_TAG_CACHE: dict[str, str] = {}
 _STATS_CACHE_TTL: float = 20.0
 _STATS_CACHE_MAX_ENTRIES: int = 16
@@ -289,8 +290,9 @@ async def _handle_catalog_api(headers: list[tuple[bytes, bytes]], req_path: str,
     await _send_json_resp(send, 405, {"ok": False, "error": "Unsupported catalog sync action or method."}, req_headers=headers, method=method)
     return True
 
-async def _serve_static_or_media(web_dir: Path, req_path: str, method: str, send: Any, req_headers: list[tuple[bytes, bytes]] | None = None, raw_qs: str = "") -> bool:
+async def _serve_static_or_media(web_dir: Path, req_path: str, method: str, send: Any, req_headers: list[tuple[bytes, bytes]] | None = None, raw_qs: str = "", headers: list[tuple[bytes, bytes]] | None = None, scope: dict[str, Any] | None = None) -> bool:
     """Serve signed /web/media/ files, ETag/gzip-aware PWA static assets, or JSON 404 for unknown non-API paths."""
+    eff_headers = headers if headers is not None else req_headers
     if "/web/media/" in req_path:
         target_file, mime_bytes, status_code, msg_text = verify_and_resolve_media(req_path)
         if status_code == 200 and target_file is not None:
@@ -300,9 +302,12 @@ async def _serve_static_or_media(web_dir: Path, req_path: str, method: str, send
                 media_bytes = await anyio.to_thread.run_sync(target_file.read_bytes)
                 hdrs = [(b"content-type", mime_bytes), (b"content-length", str(len(media_bytes)).encode("ascii")), (b"cache-control", b"private, max-age=604800"), (b"x-content-type-options", b"nosniff"), (b"content-security-policy", b"default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox")]
                 await _send_raw(send, 200, hdrs, media_bytes, method)
+                await _rec_evt(eff_headers, scope, doorway="media", verdict="approved", code="200_MEDIA")
                 return True
         err_b = json.dumps({"ok": False, "error": msg_text}).encode("utf-8")
         await _send_raw(send, status_code, [(b"content-type", b"application/json"), (b"content-length", str(len(err_b)).encode("ascii"))], err_b, method)
+        if status_code in (400, 403, 404):
+            await _rec_evt(eff_headers, scope, doorway="media", verdict="denied", code=f"{status_code}_MEDIA")
         return True
 
     asset_name = req_path.rsplit("/web/", 1)[-1]
@@ -310,7 +315,7 @@ async def _serve_static_or_media(web_dir: Path, req_path: str, method: str, send
     if asset_mime is not None and (asset_path := web_dir / asset_name).is_file():
         asset_tag = _get_web_asset_tag(web_dir)
         asset_bytes = _render_tagged_sw(asset_path, asset_tag) if asset_name == "sw.js" else asset_path.read_bytes()
-        st_code, resp_hdrs, resp_body = build_static_asset_response(asset_name, asset_bytes, raw_qs.encode("latin-1", errors="ignore"), req_headers or [], asset_tag, asset_mime)
+        st_code, resp_hdrs, resp_body = build_static_asset_response(asset_name, asset_bytes, raw_qs.encode("latin-1", errors="ignore"), eff_headers or [], asset_tag, asset_mime)
         await _send_raw(send, st_code, resp_hdrs, resp_body, method)
         return True
     if "/api/" not in req_path:
@@ -343,6 +348,7 @@ async def _handle_web_stats(headers: list[tuple[bytes, bytes]], raw_qs: str, t0:
     """Authenticate and return /web/api/stats JSON bundle via SWR cache, live quota overlay & coalescing."""
     if not _authorized_web_request(headers, scope=scope):
         await _send_json_resp(send, 401, {"ok": False, "error": _AUTH_REQUIRED_MSG}, req_headers=headers, method=method)
+        await _rec_evt(headers, scope, doorway="web", verdict="handshake", code="401_STATS")
         print("[agy-nexus] http=GET rpc=web_stats_unauthorized tool=- status=401 bytes=0 ms=1", flush=True)
         return True
     if await _reject_mutating_cookie_csrf(send, headers, method, scope): return True
@@ -373,6 +379,7 @@ async def _handle_web_stats(headers: list[tuple[bytes, bytes]], raw_qs: str, t0:
         ok_b = await stats_swr.get_or_serve_stage_bytes(cache_key, build_fn=eff_build_fn, build_kwargs=build_kw, stage=stage_val, slice_name=slice_val, cohort=cohort_val, requested_res=res, stats_ttl=_STATS_CACHE_TTL, bypass_cache=bypass_cache, is_unpatched_build_fn=(cur_build_fn is _ORIG_BUILD_STATS_BUNDLE))
     else:
         ok_b = await stats_swr.get_or_serve_stats_bytes(cache_key, build_fn=eff_build_fn, build_kwargs=build_kw, stats_ttl=_STATS_CACHE_TTL, bypass_cache=bypass_cache, is_unpatched_build_fn=is_unpatched)
+    ok_b = await anyio.to_thread.run_sync(functools.partial(doorway_cidr_ledger.overlay_cidr_radar_on_stats_bytes, ok_b, cf_configured=doorway_cidr_ledger.is_cf_sync_configured()))
     await _send_json_bytes(send, 200, ok_b, req_headers=headers, method=method)
     safe_period = re.sub(r"[^a-z0-9_-]", "", (timeframe_val or period_val).lower())[:24] or "current_month"
     print(f"[agy-nexus] http={method} rpc={'web_stats_' + stage_val if is_staged else 'web_stats'} tool={safe_period} status=200 bytes={len(ok_b)} ms={int((time.time() - t0) * 1000)}", flush=True)
@@ -451,6 +458,7 @@ async def handle_web_request(scope: dict[str, Any], receive: Any, send: Any, web
     if await handle_web_auth_or_lease_request(clean_path, scope, headers, method, receive, t0, send, check_passphrase_fn=verify_recovery_password): return True
     if clean_path.endswith(("/web/api/auth/verify", "/web/api/unlock")): return await _handle_auth_verify(headers, method, receive, t0, send, scope=scope)
     if "/web/api/catalog/" in clean_path: return await _handle_catalog_api(headers, clean_path, method, raw_qs, send, scope=scope)
+    if "/web/api/security/cidr/" in clean_path and await cloudflare_cidr_sync.handle_cidr_security_request(scope, receive, send, clean_path, method, headers, _authorized_web_request, _reject_mutating_cookie_csrf, _read_bounded_body): return True
     if "/web/api/github/" in clean_path:
         if await handle_github_web_request("/web/api/github/" + clean_path.split("/web/api/github/", 1)[1], scope, headers, method, receive, send, raw_qs=raw_qs): return True
     if "/web/api/git/" in clean_path and await handle_git_web_request("/web/api/git/" + clean_path.split("/web/api/git/", 1)[1], scope, headers, method, receive, send, raw_qs=raw_qs): return True
@@ -463,7 +471,7 @@ async def handle_web_request(scope: dict[str, Any], receive: Any, send: Any, web
     if await _handle_boot_and_quota_apis(headers, receive, send, clean_path, method, raw_qs, t0, scope=scope): return True
     if method in ("GET", "POST", "HEAD") and clean_path.endswith("/web/api/stats"): return await _handle_web_stats(headers, raw_qs, t0, send, method=method, scope=scope)
     if method in ("GET", "HEAD") and "/web/" in req_path and "/web/api/" not in clean_path:
-        if await _serve_static_or_media(web_dir, req_path, method, send, req_headers=headers, raw_qs=raw_qs): return True
+        if await _serve_static_or_media(web_dir, req_path, method, send, req_headers=headers, raw_qs=raw_qs, headers=headers, scope=scope): return True
     if ("/api/workspace/" in req_path or "/api/sessions/" in req_path) and not clean_path.endswith("/upload"):
         await handle_bucket_api_request(scope, receive, send, req_path, method, headers, raw_qs=raw_qs)
         return True

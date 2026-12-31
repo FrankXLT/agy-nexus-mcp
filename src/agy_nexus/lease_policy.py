@@ -53,6 +53,8 @@ def scrub_nxl_tokens(value: Any) -> Any:
 
 def lease_error_payload(code: str, message: str, **extra: Any) -> str:
     """Return compact JSON error payload for lease denial, scrubbing any embedded `nxl_` tokens."""
+    from . import doorway_cidr_ledger as _dcl
+    _dcl.set_request_outcome("handshake" if code in ("LEASE_REQUIRED", "PENDING_APPROVAL", "PENDING_TIMEOUT") else "denied", code)
     payload: dict[str, Any] = {
         "ok": False,
         "locked": True,
@@ -187,17 +189,12 @@ def require_mcp_lease(
                 "target_project=...) before accessing workspace files, diffs, media, relays, background runs, or handoffs."
             )
             return False, lease_error_payload("LEASE_NOT_MOUNTED", msg), None
-        return True, None, lease
-
-    cp = str(caller_project or "").strip()
-    if cp and isinstance(lease, dict):
-        bound_pid = str(lease.get("project_id") or "")
-        bound_pname = str(lease.get("project_name") or "")
+    elif (cp := str(caller_project or "").strip()) and isinstance(lease, dict):
+        bound_pid, bound_pname = str(lease.get("project_id") or ""), str(lease.get("project_name") or "")
         if not canonical_project_matches(cp, bound_pid, bound_pname):
-            return False, lease_error_payload(
-                "LEASE_SCOPE_MISMATCH",
-                f"caller_project {cp!r} does not match lease project {bound_pname or bound_pid!r}.",
-            ), None
+            return False, lease_error_payload("LEASE_SCOPE_MISMATCH", f"caller_project {cp!r} does not match lease project {bound_pname or bound_pid!r}."), None
+    from . import doorway_cidr_ledger as _dcl
+    _dcl.set_request_outcome("approved", "OK", lease_id=str(lease.get("lease_id") or "") if isinstance(lease, dict) else "")
     return True, None, lease
 
 

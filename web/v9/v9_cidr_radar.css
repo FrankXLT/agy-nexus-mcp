@@ -1,0 +1,295 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* AGY-Nexus /web/v9 -- Doorway CIDR Radar & Recency Map (4-theme Quiet UI) */
+
+@layer views {
+  #v9CidrRadarCard {
+    min-inline-size: 0; max-inline-size: 100%; container-type: inline-size; container-name: cidr-radar;
+    display: flex; flex-direction: column; gap: calc(var(--density-grid-gap, 0.75rem) * 0.72);
+    padding: calc(var(--density-card-pad, 0.9rem) * 0.88) var(--density-card-pad, 0.9rem);
+    background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-card, 8px);
+    color: var(--text-primary); font-family: var(--font-sans); box-sizing: border-box;
+  }
+  #v9CidrRadarCard *, #v9CidrRadarCard *::before, #v9CidrRadarCard *::after { box-sizing: border-box; }
+  .v9-cidr-sr {
+    position: fixed; inline-size: 1px; block-size: 1px; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap; pointer-events: none;
+  }
+
+  /* 1. Header, Inline Summary Pills & Controls */
+  .v9-cidr-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.45rem 0.65rem; min-inline-size: 0; }
+  .v9-cidr-head-left { display: flex; flex-direction: column; gap: 0.24rem; min-inline-size: 0; flex: 1 1 260px; }
+  .v9-cidr-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; min-inline-size: 0; }
+  #v9CidrRadarTitle { margin: 0; font-size: var(--ts-base); font-weight: 700; line-height: 1.3; color: var(--text-primary); min-inline-size: 0; }
+  .v9-cidr-sub-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.26rem 0.42rem; min-inline-size: 0; }
+  .v9-cidr-sub { font-family: var(--font-mono); font-size: var(--ts-xs); color: var(--text-secondary); font-variant-numeric: var(--font-nums); line-height: 1.3; }
+  .v9-cidr-proxy-hint { font-family: var(--font-mono); font-size: var(--ts-xs); color: var(--text-muted); line-height: 1.35; overflow-wrap: anywhere; }
+  .v9-cidr-stat-pill {
+    display: inline-flex; align-items: center; padding: 0.06rem 0.42rem; border-radius: var(--radius-pill);
+    border: 1px solid transparent; font-family: var(--font-mono); font-size: var(--ts-xs); font-weight: 600;
+    line-height: 1.25; white-space: nowrap; font-variant-numeric: var(--font-nums);
+  }
+  .v9-cidr-stat-pill.is-warn { background: var(--status-warn-bg); color: var(--status-warn); border-color: color-mix(in oklab, var(--status-warn) 32%, transparent); }
+  .v9-cidr-stat-pill.is-danger { background: var(--status-err-bg); color: var(--status-danger); border-color: color-mix(in oklab, var(--status-danger) 32%, transparent); }
+  .v9-cidr-stat-pill.is-muted { background: var(--bg-subtle); color: var(--text-muted); border-color: var(--border-subtle); }
+  .v9-cidr-demo-chip {
+    display: inline-flex; align-items: center; padding: 0.08rem 0.4rem; border-radius: var(--radius-pill);
+    background: var(--status-warn-bg); color: var(--status-warn);
+    border: 1px solid color-mix(in oklab, var(--status-warn) 35%, transparent);
+    font-family: var(--font-mono); font-size: var(--ts-xs); font-weight: 600; white-space: nowrap;
+  }
+  .v9-cidr-head-right { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.35rem; min-inline-size: 0; max-inline-size: 100%; }
+  .v9-cidr-seg {
+    display: inline-flex; align-items: center; gap: 2px; padding: 2px; min-block-size: 28px; max-inline-size: 100%;
+    border-radius: var(--radius-sm); background: var(--bg-subtle, var(--bg-elevated));
+    box-shadow: inset 0 0 0 1px var(--border-strong, var(--border-subtle)); overflow-x: auto; scrollbar-width: none;
+  }
+  .v9-cidr-seg::-webkit-scrollbar { display: none; }
+  .v9-cidr-seg-lbl { padding-inline: 0.4rem 0.2rem; font-size: var(--ts-xs); color: var(--text-muted); white-space: nowrap; font-weight: 500; }
+
+  .v9-cidr-seg-btn, .v9-cidr-btn, .v9-cidr-pill {
+    appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 0.28rem;
+    min-block-size: 24px; padding: 0 0.56rem; border: 1px solid transparent;
+    border-radius: var(--radius-trough-pill, max(0px, calc(var(--radius-sm) - 2px)));
+    background: transparent; color: var(--text-secondary); font-family: var(--font-sans);
+    font-size: var(--ts-xs); font-weight: 500; line-height: 1.1; white-space: nowrap; cursor: pointer;
+    transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+  }
+  .v9-cidr-seg-btn:hover:not(:disabled), .v9-cidr-pill:hover:not(:disabled) {
+    color: var(--text-primary); background: color-mix(in oklab, var(--bg-surface) 70%, transparent);
+  }
+  .v9-cidr-seg-btn[aria-pressed="true"], .v9-cidr-pill[aria-pressed="true"], .v9-cidr-pill[aria-selected="true"] {
+    background: var(--bg-surface); color: var(--text-primary); border-color: var(--border-strong); font-weight: 600;
+  }
+  .v9-cidr-btn {
+    min-block-size: 28px; padding: 0 0.62rem; border-color: var(--border-strong);
+    border-radius: var(--radius-sm); background: var(--bg-elevated); color: var(--text-primary);
+  }
+  .v9-cidr-btn:hover:not(:disabled) { border-color: var(--accent-primary); color: var(--accent-primary); background: var(--bg-surface); }
+  .v9-cidr-btn[aria-pressed="true"] {
+    border-color: var(--accent-primary); background: color-mix(in oklab, var(--accent-primary) 11%, var(--bg-surface));
+    color: var(--accent-primary); font-weight: 600;
+  }
+  .v9-cidr-btn:disabled { opacity: 0.52; cursor: not-allowed; }
+  .v9-cidr-btn-danger {
+    border-color: color-mix(in oklab, var(--status-danger) 45%, var(--border-strong));
+    color: var(--status-danger); background: var(--status-err-bg);
+  }
+  .v9-cidr-btn-danger:hover:not(:disabled) {
+    border-color: var(--status-danger); color: var(--status-danger);
+    background: color-mix(in oklab, var(--status-danger) 16%, var(--bg-surface));
+  }
+  .v9-cidr-btn-sm { min-block-size: 24px; padding: 0 0.48rem; }
+
+  #v9CidrRadarCard :is(button, [tabindex="0"]):focus-visible,
+  dialog.v9-cidr-dialog button:focus-visible,
+  #v9CidrPopover button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+  #v9CidrRadarCard .v9-cidr-dot-g:focus-visible { outline: none; }
+
+  /* 2. Status Banner */
+  .v9-cidr-banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+    padding: 0.4rem 0.65rem; border-radius: var(--radius-sm); border: 1px solid var(--border-strong);
+    background: var(--bg-elevated); font-size: var(--ts-xs); color: var(--text-primary);
+  }
+  .v9-cidr-banner[hidden] { display: none; }
+  .v9-cidr-banner.is-ok { background: var(--status-ok-bg); border-color: color-mix(in oklab, var(--status-ok) 35%, transparent); color: var(--status-ok); }
+  .v9-cidr-banner.is-warn { background: var(--status-warn-bg); border-color: color-mix(in oklab, var(--status-warn) 35%, transparent); color: var(--status-warn); }
+  .v9-cidr-banner.is-danger { background: var(--status-err-bg); border-color: color-mix(in oklab, var(--status-danger) 35%, transparent); color: var(--status-danger); }
+
+  /* 3. Recessed SVG Scatter Plot Shell */
+  .v9-cidr-plot-shell {
+    position: relative; inline-size: 100%; max-inline-size: 100%; min-inline-size: 0;
+    padding: 0.35rem; border: 1px solid var(--border-subtle); border-radius: var(--radius-inner);
+    background: color-mix(in oklab, var(--bg-subtle) 58%, var(--bg-surface));
+  }
+  .v9-cidr-plot-wrap {
+    position: relative; inline-size: 100%; max-inline-size: 100%; min-inline-size: 0;
+    overflow-x: hidden; overflow-y: hidden; border: 1px solid var(--border-hairline);
+    border-radius: max(0px, calc(var(--radius-inner) - 2px)); background: var(--bg-surface); padding: 4px 0 2px;
+  }
+  .v9-cidr-plot-wrap.is-scrollable { overflow-x: auto; }
+  .v9-cidr-plot-wrap svg, .v9-cidr-svg { display: block; max-inline-size: none; font-family: var(--font-mono); }
+  .v9-cidr-plot-wrap .v9-cidr-empty { margin-inline: 4px; }
+  .v9-cidr-lane-bg { fill: var(--bg-elevated); opacity: 0.52; cursor: pointer; }
+  .v9-cidr-lane-bg.is-alt { opacity: 0.22; }
+  .v9-cidr-lane-bg:hover { opacity: 0.72; }
+  .v9-cidr-lane-bg.is-solo, .v9-cidr-lane-bg.is-solo:hover { fill: color-mix(in oklab, var(--accent-primary) 9%, var(--bg-surface)); opacity: 1; }
+  .v9-cidr-lane-sep, .v9-cidr-grid-line { stroke: var(--border-hairline); stroke-width: 1; }
+  .v9-cidr-horizon { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 4 3; }
+  .v9-cidr-axis-lbl { fill: var(--text-muted); font-size: var(--ts-xs); }
+  .v9-cidr-lane-hdr { fill: var(--text-secondary); font-size: var(--ts-xs); font-weight: 600; cursor: pointer; }
+  .v9-cidr-lane-hdr:hover { fill: var(--accent-primary); }
+  .v9-cidr-lane-flag { font-size: var(--ts-xs); font-weight: 700; letter-spacing: 0.02em; }
+  .v9-cidr-lane-flag.is-warn { fill: var(--status-warn); }
+  .v9-cidr-lane-flag.is-danger { fill: var(--status-danger); }
+  .v9-cidr-lane-flag.is-blocked { fill: var(--text-muted); }
+  .v9-cidr-x-lbl { fill: var(--text-secondary); font-size: var(--ts-xs); cursor: pointer; }
+  .v9-cidr-x-lbl:hover { fill: var(--accent-primary); }
+  .v9-cidr-x-sub { fill: var(--text-muted); }
+  .v9-cidr-bar-ok { fill: var(--status-ok); }
+  .v9-cidr-bar-hs { fill: var(--status-warn); }
+  .v9-cidr-bar-dn { fill: var(--status-danger); }
+  .v9-cidr-bar-blk { fill: var(--bg-subtle); stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 3 2; }
+  .v9-cidr-dot-g { cursor: pointer; outline: none; }
+  .v9-cidr-dot-hit { fill: transparent; stroke: none; pointer-events: all; }
+  .v9-cidr-dot { cursor: pointer; stroke-width: 1.4; transition: stroke-width 120ms ease, opacity 120ms ease; }
+  .v9-cidr-dot.is-approved { fill: var(--status-ok); stroke: var(--bg-surface); }
+  .v9-cidr-dot.is-handshake { fill: var(--status-warn); stroke: var(--bg-surface); }
+  .v9-cidr-dot.is-denied { fill: var(--status-danger); stroke: var(--bg-surface); }
+  .v9-cidr-dot.is-blocked { fill: transparent; stroke: var(--text-muted); stroke-width: 1.8; stroke-dasharray: 3 2; }
+  .v9-cidr-dot-g:hover .v9-cidr-dot, .v9-cidr-dot-g:focus-visible .v9-cidr-dot { stroke: var(--text-primary); stroke-width: 2.2; outline: none; }
+  .v9-cidr-dot.is-dim { opacity: 0.25; }
+
+  /* 4. Flush-Left Bridge Control Bar */
+  .v9-cidr-bridge-bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 0.5rem;
+    padding-block: 0.28rem; border-block: 1px solid var(--border-hairline); min-inline-size: 0;
+  }
+  .v9-cidr-solo-pill {
+    display: inline-flex; align-items: center; gap: 0.3rem; min-block-size: 26px; padding: 0.14rem 0.56rem;
+    border-radius: var(--radius-pill); border: 1px solid color-mix(in oklab, var(--accent-primary) 45%, transparent);
+    background: color-mix(in oklab, var(--accent-primary) 10%, var(--bg-surface));
+    color: var(--accent-primary); font-family: var(--font-mono); font-size: var(--ts-xs); font-weight: 600; cursor: pointer;
+  }
+  .v9-cidr-solo-pill:hover { background: color-mix(in oklab, var(--accent-primary) 16%, var(--bg-surface)); }
+
+  /* 5. Footer Icon-Key Legend */
+  .v9-cidr-foot {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.85rem;
+    padding-block-start: 0.32rem; border-block-start: 1px solid var(--border-hairline);
+    font-family: var(--font-mono); font-size: var(--ts-xs); color: var(--text-muted);
+  }
+  .v9-cidr-foot-note { margin-inline-start: auto; color: var(--text-secondary); }
+  .v9-cidr-lg-item { display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap; }
+  .v9-cidr-swatch { display: inline-block; inline-size: 9px; block-size: 9px; border-radius: 50%; flex: 0 0 auto; }
+  .v9-cidr-swatch.is-approved { background: var(--status-ok); }
+  .v9-cidr-swatch.is-handshake { background: var(--status-warn); }
+  .v9-cidr-swatch.is-denied { background: var(--status-danger); }
+  .v9-cidr-swatch.is-blocked { background: transparent; border: 1.5px dashed var(--text-muted); }
+  .v9-cidr-empty {
+    display: flex; align-items: center; justify-content: center; min-block-size: 160px; padding: 1.25rem;
+    border: 1px dashed var(--border-strong); border-radius: var(--radius-inner);
+    background: var(--bg-elevated); color: var(--text-muted); font-family: var(--font-mono); font-size: var(--ts-xs); text-align: center;
+  }
+
+  /* 6. Sortable Booktabs Table */
+  .v9-cidr-table-wrap {
+    inline-size: 100%; max-inline-size: 100%; min-inline-size: 0; overflow-x: auto; container-type: inline-size;
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-inner); background: var(--bg-surface);
+  }
+  table.v9-cidr-table { inline-size: 100%; border-collapse: collapse; font-size: var(--ts-xs); font-variant-numeric: tabular-nums; }
+  table.v9-cidr-table caption {
+    caption-side: top; text-align: start; padding: 0.42rem 0.62rem; font-family: var(--font-mono); font-size: var(--ts-xs);
+    font-weight: 700; color: var(--text-secondary); border-block-end: 1px solid var(--border-hairline); background: var(--bg-elevated);
+  }
+  table.v9-cidr-table thead th {
+    padding: calc(var(--density-row-py, 0.4rem) * 0.6) 0.5rem; text-align: start; font-family: var(--font-mono);
+    font-size: var(--ts-xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em;
+    color: var(--text-muted); background: var(--bg-elevated); border-block-end: 1.5px solid var(--border-strong); white-space: nowrap;
+  }
+  table.v9-cidr-table thead th.num, table.v9-cidr-table tbody td.num { text-align: end; font-family: var(--font-mono); }
+  table.v9-cidr-table tbody tr { cursor: pointer; }
+  table.v9-cidr-table tbody td {
+    padding: calc(var(--density-row-py, 0.4rem) * 0.65) 0.5rem; border-block-end: 1px solid var(--border-hairline);
+    vertical-align: middle; white-space: nowrap; color: var(--text-primary);
+  }
+  table.v9-cidr-table tbody tr:hover td { background: var(--bg-elevated); }
+  table.v9-cidr-table tbody tr.is-solo td { background: color-mix(in oklab, var(--accent-primary) 8%, var(--bg-surface)); }
+  .v9-cidr-sort-btn {
+    appearance: none; display: inline-flex; align-items: center; gap: 0.24rem; padding: 0; border: 0;
+    background: transparent; color: inherit; font: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; white-space: nowrap;
+  }
+  th[aria-sort] .v9-cidr-sort-btn { color: var(--text-primary); }
+  .v9-cidr-sort-ind { opacity: 0.45; font-size: var(--ts-xs); }
+  th[aria-sort] .v9-cidr-sort-ind { opacity: 1; color: var(--accent-primary); }
+
+  .v9-cidr-cell-stack { display: inline-flex; flex-direction: column; gap: 0.16rem; }
+  .v9-cidr-badges { display: inline-flex; flex-wrap: wrap; gap: 0.24rem; align-items: center; }
+  .v9-cidr-badge {
+    display: inline-flex; align-items: center; padding: 0.08rem 0.36rem; border-radius: var(--radius-xs, 2px);
+    font-family: var(--font-mono); font-size: var(--ts-xs); font-weight: 600; line-height: 1.2; border: 1px solid transparent;
+  }
+  .v9-cidr-badge.is-new { background: var(--tint-indigo-bg); color: var(--tint-indigo-fg); }
+  .v9-cidr-badge.is-denied { background: var(--status-err-bg); color: var(--status-danger); }
+  .v9-cidr-badge.is-blocked { background: var(--bg-subtle); color: var(--text-muted); border-color: var(--border-strong); }
+  .v9-cidr-badge.is-lan { background: var(--bg-subtle); color: var(--text-secondary); border-color: var(--border-subtle); }
+
+  /* Canonical slim caliper bar: 6px rail, 4px fill, 50% mid-tick, ] endcap */
+  .v9-cidr-cal { display: inline-flex; align-items: center; gap: 0.4rem; min-inline-size: 112px; }
+  .v9-cidr-cal-rail {
+    position: relative; inline-size: 64px; block-size: 6px; border-radius: 0; background: var(--bg-subtle);
+    border: 1px solid var(--border-subtle); border-inline-end: 2px solid var(--border-strong);
+    flex: 0 0 auto; display: flex; align-items: center;
+  }
+  .v9-cidr-cal-rail::before {
+    content: ""; position: absolute; inset-inline-start: 50%; inset-block: -2px;
+    inline-size: 1px; background: var(--border-strong); pointer-events: none;
+  }
+  .v9-cidr-cal-fill { block-size: 4px; border-radius: 0; background: var(--status-ok); }
+  .v9-cidr-cal-fill.is-warn { background: var(--status-warn); }
+  .v9-cidr-cal-fill.is-danger { background: var(--status-danger); }
+  .v9-cidr-cal-fill.is-blocked { background: var(--text-muted); }
+  .v9-cidr-cal-txt { font-family: var(--font-mono); font-variant-numeric: var(--font-nums); color: var(--text-secondary); }
+
+  /* 7. Clamped Point Popover */
+  #v9CidrPopover {
+    position: fixed; z-index: 60; inline-size: min(310px, calc(100vw - 16px)); padding: 0.72rem 0.82rem;
+    border: 1px solid var(--border-strong); border-radius: var(--radius-card, 8px);
+    background: var(--bg-surface); color: var(--text-primary); box-shadow: 0 10px 28px rgba(15, 23, 42, 0.22);
+    font-size: var(--ts-xs); display: flex; flex-direction: column; gap: 0.45rem;
+  }
+  :is([data-theme="dark"], [data-theme="dark-paper"]) #v9CidrPopover { box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55); }
+  #v9CidrPopover[hidden] { display: none; }
+  .v9-cidr-pop-head { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; }
+  .v9-cidr-pop-title { font-family: var(--font-mono); font-weight: 700; color: var(--text-primary); }
+  .v9-cidr-pop-grid { display: grid; grid-template-columns: auto 1fr; gap: 0.18rem 0.65rem; margin: 0; }
+  .v9-cidr-pop-grid dt { color: var(--text-muted); font-family: var(--font-mono); }
+  .v9-cidr-pop-grid dd { margin: 0; font-family: var(--font-mono); color: var(--text-primary); text-align: end; }
+  .v9-cidr-pop-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; padding-block-start: 0.25rem; border-block-start: 1px solid var(--border-hairline); }
+
+  /* 8. Native Export <dialog> */
+  dialog.v9-cidr-dialog {
+    inline-size: min(680px, calc(100vw - 24px)); max-block-size: calc(100dvh - 32px); padding: 0;
+    border: 1px solid var(--border-strong); border-radius: var(--radius-card, 8px);
+    background: var(--bg-surface); color: var(--text-primary); box-shadow: 0 18px 46px rgba(15, 23, 42, 0.28);
+  }
+  :is([data-theme="dark"], [data-theme="dark-paper"]) dialog.v9-cidr-dialog { box-shadow: 0 20px 54px rgba(0, 0, 0, 0.65); }
+  dialog.v9-cidr-dialog:modal { overscroll-behavior: contain; }
+  dialog.v9-cidr-dialog::backdrop { background: rgba(15, 23, 42, 0.48); overscroll-behavior: contain; }
+  .v9-cidr-dlg-body { display: flex; flex-direction: column; gap: 0.6rem; padding: 0.9rem; }
+  .v9-cidr-dlg-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+  .v9-cidr-dlg-title { margin: 0; font-size: var(--ts-base); font-weight: 700; }
+  .v9-cidr-tabs { display: flex; flex-wrap: wrap; gap: 0.28rem; border-block-end: 1px solid var(--border-hairline); padding-block-end: 0.45rem; }
+  .v9-cidr-pre {
+    margin: 0; max-block-size: 320px; overflow: auto; padding: 0.7rem;
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-inner);
+    background: var(--bg-elevated); color: var(--text-primary); font-family: var(--font-mono);
+    font-size: var(--ts-xs); line-height: 1.45; white-space: pre-wrap; word-break: break-word;
+  }
+  .v9-cidr-dlg-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.45rem; }
+  .v9-cidr-dlg-actions { display: inline-flex; align-items: center; gap: 0.4rem; }
+  .v9-cidr-copy-msg { font-family: var(--font-mono); font-size: var(--ts-xs); color: var(--status-ok); }
+
+  /* 9. Responsive Breakpoints */
+  @media (min-width: 740px) {
+    table.v9-cidr-table { min-inline-size: 740px; }
+  }
+  @media (max-width: 860px) {
+    .v9-cidr-head-right { justify-content: flex-start; }
+  }
+  @media (max-width: 739px) {
+    .v9-cidr-col-prog, .v9-cidr-ips-pct { display: none; }
+    .v9-cidr-foot-note { margin-inline-start: 0; }
+    table.v9-cidr-table thead th, table.v9-cidr-table tbody td { padding-inline: 0.34rem; }
+    table.v9-cidr-table thead th { white-space: normal; line-height: 1.2; }
+    .v9-cidr-sort-btn { white-space: normal; text-align: start; }
+    th.num .v9-cidr-sort-btn { justify-content: flex-end; }
+    .v9-cidr-cal { min-inline-size: 0; gap: 0.28rem; }
+    .v9-cidr-cal-rail { inline-size: 38px; }
+  }
+  @media (max-width: 640px) {
+    #v9CidrRadarCard { padding: 0.72rem 0.65rem; }
+    .v9-cidr-head-left { flex-basis: 100%; }
+    #v9CidrRadarCard .v9-cidr-seg { flex-wrap: wrap; }
+  }
+}

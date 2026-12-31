@@ -219,6 +219,16 @@ Create an `A` or `CNAME` record for `ag-{SUBDOMAIN_HASH}.<your-domain>` pointing
    ```
    > **Do not add `proxy_http_version` or `proxy_set_header Connection` here.** With **Websockets Support** `ON`, Nginx Proxy Manager already writes both directives; repeating them causes Nginx to reject the config (`duplicate`) and NPM marks the host **Offline**.
 
+### 3-Step Doorway CIDR Radar Proxy & Cloudflare Setup
+
+1. **Exact `/32` `AGY_TRUSTED_PROXIES` (`secrets.env`, `0600`)**: List exact `/32` (or `/128`) peer IPs for `cloudflared` and Nginx Proxy Manager in `~/.config/ag-bridge-mcp/secrets.env` (`chmod 600`):
+   ```bash
+   AGY_TRUSTED_PROXIES=<cloudflared_peer_ip>/32,<npm_peer_ip>/32
+   ```
+   **Never** use a broad `/24` LAN subnet—exact `/32` entries prevent untrusted LAN peers from spoofing forwarded headers. Configured trusted proxy peers are unwrapped to resolve real caller IPs and are automatically excluded/pruned from Doorway CIDR Radar plots and tables.
+2. **Reverse Proxy Header Passthrough (`cloudflared` & NPM)**: Verify `cloudflared` and NPM forward `CF-Connecting-IP`, `CF-IPCountry`, and `CF-IPASN` intact to `app.example.com` (`ag-bridge-mcp` on `:8765`). Keep NPM **Websockets Support** `ON` and never add duplicate `proxy_http_version` or `Connection` directives in the **Advanced** tab (which drops NPM hosts **Offline**).
+3. **Cloudflare Visitor Location Headers & Optional Blocklist (`agy_nexus_doorway_blocklist`)**: Enable Cloudflare Managed Transform **Add visitor location headers** (`Zone -> Transform Rules -> Managed Transforms -> Edit` scope) so caller country and ASN arrive automatically. Optionally create an empty Custom IP List named `agy_nexus_doorway_blocklist` (`Account -> Account Filter Lists -> Edit` scope) and set `CF_API_TOKEN`, `CF_ACCOUNT_ID`, and `CF_BLOCK_LIST_ID` in `secrets.env` (alongside a WAF custom rule blocking `ip.src in $agy_nexus_doorway_blocklist`).
+
 ---
 
 ## 5. Connect Google Gemini, Local `agy-praxis-mcp` & the `/web` App

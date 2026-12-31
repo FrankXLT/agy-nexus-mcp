@@ -245,6 +245,19 @@
     }
     if (chartEl && !String(chartEl.textContent || "").trim()) chartEl.textContent = "Loading wire calls...";
   }
+  function clearWireLoadingStatus(clearSub = true) {
+    if (typeof document === "undefined") return;
+    document.querySelectorAll?.("#v9WireMeta .v9-wire-loading-note").forEach((n) => n.remove?.());
+    const metaEl = document.getElementById("v9WireMeta");
+    if (metaEl && /loading wire calls/i.test(String(metaEl.textContent || "")) && !metaEl.children?.length) metaEl.textContent = "";
+    [document.getElementById("v9WireChart"), document.getElementById("v9WireScatterWrap")].forEach((el) => {
+      if (el && /^\s*loading wire calls/i.test(String(el.textContent || "")) && !el.children?.length) el.textContent = "";
+    });
+    if (clearSub) {
+      const sub = document.getElementById("v9WireSub");
+      if (sub && /loading wire calls/i.test(String(sub.textContent || ""))) sub.textContent = String(sub.textContent).replace(/\s*(?:\u00b7|\u2022)?\s*Loading wire calls\.{0,3}/gi, "").trim();
+    }
+  }
   function triggerWireHydration(b) {
     if (!b || !b.wire_telemetry?.wire_deferred || V9.state?.demoMode || wireHydratingBundle === b) return false;
     const authed = V9.isLiveAuthenticated ? V9.isLiveAuthenticated() : Boolean(V9.state && !V9.state.demoMode && (V9.state.sessionUnlocked || V9.state.passphrase));
@@ -257,9 +270,10 @@
     req.then((updated) => {
       if (wireHydratingBundle === b) wireHydratingBundle = null;
       if (seq !== wireHydrateSeq) return;
+      clearWireLoadingStatus(true);
       const nextB = updated && updated.wire_telemetry ? updated : (V9.state?.bundle || b);
       if (nextB && nextB.wire_telemetry && !nextB.wire_telemetry.wire_deferred) renderWireSection(nextB);
-    }).catch(() => { if (wireHydratingBundle === b) { wireHydratingBundle = null; const sub = document.getElementById("v9WireSub"); if (sub && /loading/i.test(sub.textContent || "")) sub.textContent = "Wire telemetry unavailable — retry on scroll."; } });
+    }).catch(() => { if (wireHydratingBundle === b) { wireHydratingBundle = null; clearWireLoadingStatus(false); const sub = document.getElementById("v9WireSub"); if (sub && /loading/i.test(sub.textContent || "")) sub.textContent = "Wire telemetry unavailable \u2014 retry on scroll."; } });
     return true;
   }
   function renderWireSection(b) {
@@ -357,7 +371,7 @@
     wireHydrateSeq += 1; wireHydratingBundle = null; lastWireBundle = null;
     hydrationState.bundle = null; hydrationState.io?.disconnect?.(); hydrationState.io = null; hydrationState.ioCtor = null;
     hydrationState.nodes.forEach(clr); hydrationState.nodes.clear();
-    if (typeof document !== "undefined") document.querySelectorAll?.("[data-v9-below-fold]")?.forEach(clr); V9.SpeedCard?.reset?.(); V9.PlotHelp?.close?.(false); V9.WorkloadUnified?.reset?.();
+    if (typeof document !== "undefined") document.querySelectorAll?.("[data-v9-below-fold]")?.forEach(clr); V9.SpeedCard?.reset?.(); V9.CidrRadar?.reset?.(); V9.PlotHelp?.close?.(false); V9.WorkloadUnified?.reset?.();
   }
   function scheduleBelowFoldGroup(spec, viewB, io) {
     const el = spec.getEl();
@@ -384,7 +398,7 @@
   function hydrateBelowFoldSections(viewB, actions) {
     hydrationState.bundle = viewB; bindHydrationListeners();
     const io = getBelowFoldObserver(), get = (id) => document.getElementById(id), av = get("v9AnalyticsView");
-    const speedCard = get("v9SpeedCard"), secPair = get("v9SecondaryPair"), cadCard = get("v9CadenceCard"), wireCard = get("v9WireCard"), healthCard = get("v9HealthCard"), errCard = get("v9ErrorsCard");
+    const speedCard = get("v9SpeedCard"), secPair = get("v9SecondaryPair"), cadCard = get("v9CadenceCard"), wireCard = get("v9WireCard"), cidrRadarCard = get("v9CidrRadarCard"), healthCard = get("v9HealthCard"), errCard = get("v9ErrorsCard");
     if (typeof V9.ProfileDrawer?.renderHealthDrawer === "function") V9.ProfileDrawer.renderHealthDrawer(viewB);
     const groups = [
       ...(speedCard ? [{ getEl: () => speedCard, nodes: () => [speedCard], hasChart: false, isCleared: () => Boolean(speedCard.innerHTML === ""), hydrate: (b) => V9.SpeedCard?.render?.(b, actions || {}) }] : []),
@@ -392,6 +406,7 @@
       ...(secPair ? [{ getEl: () => secPair, nodes: () => [secPair, cadCard, get("v9BillingCard")], hasChart: true, isCleared: () => Boolean(get("v9BillingBody")?.innerHTML === ""), hydrate: (b) => { V9.Billing?.renderBillingCard?.(b); renderActivityByHourSection(b); } }]
         : [{ getEl: () => cadCard, nodes: () => [cadCard], hasChart: true, isCleared: () => Boolean(get("v9CadenceChart")?.innerHTML === ""), hydrate: (b) => renderActivityByHourSection(b) }]),
       { getEl: () => wireCard, nodes: () => [wireCard], hasChart: true, isCleared: () => Boolean(get("v9WireClientHost")?.innerHTML === ""), hydrate: (b) => renderWireSection(b) },
+      ...(cidrRadarCard ? [{ getEl: () => cidrRadarCard, nodes: () => [cidrRadarCard], hasChart: true, isCleared: () => Boolean(cidrRadarCard.innerHTML === ""), hydrate: (b) => V9.CidrRadar?.render?.(b) }] : []),
     ];
     if (healthCard && !(av && typeof av.contains === "function" && av.contains(healthCard)) && typeof V9.ProfileDrawer?.renderHealthDrawer !== "function") {
       groups.push({ getEl: () => healthCard, nodes: () => [healthCard], hasChart: false, isCleared: () => Boolean(get("v9HealthBody")?.innerHTML === ""), hydrate: (b) => renderHealthSection(b) });

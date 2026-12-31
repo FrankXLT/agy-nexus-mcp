@@ -360,7 +360,7 @@ console.log(JSON.stringify({ stickyTh, hasScope: Boolean(scopeBtn), hasWs: Boole
 
 
 def test_d6_rich_popovers_plot_guide_deeplink_and_asset_registrations() -> None:
-    """D6: 9 PlotGuideData cards, zero-innerHTML modal, 420px popover + Settings deep-link, anchor scroll & registrations."""
+    """D6: 10 PlotGuideData cards, zero-innerHTML modal, 420px popover + Settings deep-link, anchor scroll & registrations."""
     assert "innerHTML" not in (V9_DIR / "v9_plot_guide_modal.js").read_text(encoding="utf-8")
     assert "inline-size: min(420px, calc(100vw - 24px));" in _extract_css_block((V9_DIR / "v9_plot_help.css").read_text(encoding="utf-8"), ".v9-plot-help-pop {")
 
@@ -387,7 +387,7 @@ const paceEntry = V9.PlotGuideData.resolveEntry("speed", "pace");
 const formulas = Object.fromEntries(["quota", "billing", "speed", "wire"].map((k) => [k, Boolean(V9.PlotGuideData.resolveEntry(k, k === "speed" ? "cache" : "").formula?.expr)]));
 console.log(JSON.stringify({ order: V9.PlotGuideData.ORDER, helpKeys: V9.PlotHelp.CARD_KEYS, cardIds, highlightedBefore, highlightedAfter, popMaxW, speedFormula, linkTxt, drawerOpen: dlg.open, supHidden: supPanel.hidden, scrollAfterAnchor: drawerBody.scrollTop, scrolled: Boolean(errCard._scrolledIntoView), formulas, paceVariant: { label: paceEntry.variantLabel, formula: paceEntry.formula } }));
 """)
-    assert out["order"] == out["helpKeys"] and len(out["order"]) == 9 and "errors" in out["order"] and "billing_scatter" in out["order"]
+    assert out["order"] == out["helpKeys"] and len(out["order"]) == 10 and "cidr_radar" in out["order"] and "errors" in out["order"] and "billing_scatter" in out["order"]
     assert out["cardIds"] == [f"plot-guide-{k}" for k in out["order"]] and out["highlightedBefore"] and not out["highlightedAfter"]
     assert out["popMaxW"] == "min(420px, calc(100vw - 24px))" and "Tokens" in out["speedFormula"] and out["linkTxt"] == "Open Full Plot Guide in Settings \u2192"
     assert out["drawerOpen"] and not out["supHidden"] and out["scrollAfterAnchor"] == 180 and out["scrolled"] and all(out["formulas"].values())

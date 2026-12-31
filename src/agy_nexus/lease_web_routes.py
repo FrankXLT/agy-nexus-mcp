@@ -16,6 +16,7 @@ _APPROVE_BOOT_KEEP_FIELDS: frozenset[str] = frozenset({
     "request_id", "match_code", "status", "expires_at", "scope", "reason", "chat_label",
     "caller_project", "project_name", "session_title", "short_session_id", "request_kind",
     "remaining_s", "discovery", "standing", "requested_slug", "create_new_project",
+    "last_origin", "requested_scope",
 })
 
 

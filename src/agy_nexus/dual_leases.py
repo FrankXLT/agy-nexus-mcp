@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import datetime
 import hashlib
+import ipaddress, math
 import re
 import secrets
 from typing import Any
@@ -130,6 +132,37 @@ def sanitize_dual_lease_fields(
         fields["fallback_from_code"] = str(fallback_reason or "")
     return fields
 
+_RAW_IP_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b|(?<![A-Za-z0-9:/])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![A-Za-z0-9:/])", re.I)
+
+def _clean_origin_str(val: Any, *, mode: str = "text") -> str:
+    """Normalize an origin text/CIDR field, stripping raw IPs and nxl_ tokens."""
+    s = str(val or "").strip()[:64]
+    if not s or "nxl_" in s.lower(): return ""
+    if mode == "cidr":
+        try: net = ipaddress.ip_network(s, strict=False) if "/" in s else None
+        except ValueError: return ""
+        return str(net)[:64] if (net is not None and net.prefixlen < net.max_prefixlen) else ""
+    if mode == "masked": return "" if ("/" not in s or s.endswith(("/32", "/128"))) else s
+    return "" if _RAW_IP_RE.search(s) else s
+
+
+def _sanitize_last_origin(raw: Any) -> dict[str, Any] | None:
+    """Extract sanitized last_origin summary fields when cidr or masked_cidr is present."""
+    if not isinstance(raw, dict): return None
+    cidr, masked = _clean_origin_str(raw.get("cidr"), mode="cidr"), _clean_origin_str(raw.get("masked_cidr"), mode="masked")
+    if not cidr and not masked: return None
+    u, upd = raw.get("updated_at"), 0.0
+    if not isinstance(u, bool) and u is not None:
+        try:
+            upd = float(u)
+        except (TypeError, ValueError):
+            if isinstance(u, str) and (s := u.strip()):
+                try:
+                    upd = datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+                except (ValueError, OverflowError):
+                    upd = 0.0
+    return {"cidr": cidr, "masked_cidr": masked, "country": _clean_origin_str(raw.get("country")), "asn": _clean_origin_str(raw.get("asn")), "updated_at": upd if math.isfinite(upd) else 0.0}
+
 
 def sanitize_lease_summary(
     rec: dict[str, Any],
@@ -175,6 +208,8 @@ def sanitize_lease_summary(
     out.update(sanitize_dual_lease_fields(rec, fallback_from=fallback_from, fallback_reason=fallback_reason))
     if (ws_path := str(rec.get("workspace_path") or "").strip()):
         out["workspace_path"] = ws_path
+    if (origin := _sanitize_last_origin(rec.get("last_origin"))) is not None:
+        out["last_origin"] = origin
     return out
 
 

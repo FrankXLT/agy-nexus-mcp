@@ -79,11 +79,12 @@
   function normalizeNotice(raw, fallbackEvent) { if (!raw || typeof raw !== "object") return null; const id = String(raw.id || raw.notice_id || "").trim(); return (!id || raw.dismissed) ? null : Object.assign({}, raw, { id, event: String(raw.event || fallbackEvent || "notice") }); }
   function noticeDedupeKey(n) { const dk = String(n?.dedupe_key || "").trim(); return dk || ((n?.event === "lease_approval" && n?.data?.request_id) ? `lease_approval:${String(n.data.request_id).trim()}` : `${n?.event || "notice"}:${String(n?.title || "").trim()}`); }
   function dedupeNotices(list) { if (!Array.isArray(list)) return []; const seen = new Set(), out = []; for (const n of list.filter((x) => x && typeof x === "object" && !x.dismissed && x.event !== "telemetry_refresh").sort((a, b) => ((Number(b.seq) || 0) - (Number(a.seq) || 0)) || ((Number(b.ts) || 0) - (Number(a.ts) || 0)))) { const k = noticeDedupeKey(n); if (!seen.has(k)) { seen.add(k); out.push(n); if (out.length >= 40) break; } } return out; }
+  const resolveReqScope = (src) => { const raw = String(src?.scope || "").trim(), rSc = String(src?.requested_scope || "").trim(); return (src?.request_kind === "write_upgrade" && (!raw || raw === "read_only")) ? ((rSc === "read_handoff" || rSc === "read_write") ? rSc : "read_write") : (raw || "read_only"); };
   function buildReqFromNotice(n) {
     const d = (n && n.data && typeof n.data === "object") ? n.data : {}, rid = String(d.request_id || "").trim();
     if (!rid) return null;
     const ea = Number(d.expires_at), hasEa = Number.isFinite(ea) && ea > 0;
-    return Object.assign({ request_id: rid, match_code: String(d.match_code || "----"), status: "PENDING", request_kind: String(d.request_kind || (d.discovery ? "discovery" : "direct")), discovery: Boolean(d.discovery || d.request_kind === "discovery"), create_new_project: Boolean(d.create_new_project || d.request_kind === "new_project"), requested_slug: String(d.requested_slug || ""), requested_query: String(d.requested_query || ""), caller_project: String(d.caller_project || ""), project_id: String(d.project_id || ""), project_name: String(d.project_name || ""), session_id: String(d.session_id || ""), short_session_id: String(d.short_session_id || ""), session_title: String(d.session_title || ""), chat_label: String(d.chat_label || ""), scope: String(d.scope || "read_only"), standing: Boolean(d.standing), reason: String(d.reason || ""), expires_at: hasEa ? ea : 0 }, hasEa ? { remaining_s: Math.max(0, Math.round(ea - Date.now() / 1000)) } : {});
+    return Object.assign({ request_id: rid, match_code: String(d.match_code || "----"), status: "PENDING", request_kind: String(d.request_kind || (d.discovery ? "discovery" : "direct")), discovery: Boolean(d.discovery || d.request_kind === "discovery"), create_new_project: Boolean(d.create_new_project || d.request_kind === "new_project"), requested_slug: String(d.requested_slug || ""), requested_query: String(d.requested_query || ""), requested_scope: String(d.requested_scope || ""), caller_project: String(d.caller_project || ""), project_id: String(d.project_id || ""), project_name: String(d.project_name || ""), session_id: String(d.session_id || ""), short_session_id: String(d.short_session_id || ""), session_title: String(d.session_title || ""), chat_label: String(d.chat_label || ""), scope: resolveReqScope(d), standing: Boolean(d.standing), reason: String(d.reason || ""), expires_at: hasEa ? ea : 0 }, hasEa ? { remaining_s: Math.max(0, Math.round(ea - Date.now() / 1000)) } : {});
   }
   function openNoticeItem(n) { if (!n) return; if (n.event === "lease_approval" && n.data?.request_id) { closeNoticePopover(); openRequestById(String(n.data.request_id), true, buildReqFromNotice(n)); } else if (n.data?.focus_target) focusTelemetryNotice(n); else if (n.url) navigateToNoticeUrl(n.url); }
   function renderLiveAlerts() {
@@ -116,7 +117,7 @@
     if (selectedIdleSeconds > selectedDurationHours * 3600) selectedIdleSeconds = Math.min(7200, selectedDurationHours * 3600);
   }
   function syncApprovalCoissueRow() {
-    const scope = String(getEl("v9ApprovalScopeSelect")?.value || "read_only"), isSt = scope === "standing_read_only", allowCo = scope === "read_write" || scope === "read_handoff";
+    const isUp = activeModalReq?.request_kind === "write_upgrade", scope = String(getEl("v9ApprovalScopeSelect")?.value || "read_only"), isSt = !isUp && scope === "standing_read_only", allowCo = scope === "read_write" || scope === "read_handoff";
     const coRow = getEl("v9ApprovalCoissueRow"), coChk = getEl("v9ApprovalCoissueStanding"), expEl = getEl("v9ApprovalExpiry");
     if (coRow) coRow.classList?.toggle?.("hidden", !allowCo); if (!allowCo && coChk) coChk.checked = false;
     if (expEl) { if (activeModalHasExpiry) updateModalCountdown(); else expEl.textContent = isSt ? "Until revoked" : "—"; }
@@ -124,8 +125,8 @@
   const getDataNum = (b, attr, prop) => { const v = b?.getAttribute?.(attr) ?? b?.dataset?.[prop]; return v === "" || v == null ? NaN : Number(v); };
   function syncApprovalPills(dlg) {
     const d = dlg || getEl("v9LeaseApprovalDialog"); if (!d) return;
-    const scope = String(getEl("v9ApprovalScopeSelect")?.value || "read_only"), isSt = scope === "standing_read_only", allowNoExp = scope === "read_only" || isSt;
-    if (!Number.isFinite(selectedDurationHours) || selectedDurationHours <= 0) selectedDurationHours = 4;
+    const isUp = activeModalReq?.request_kind === "write_upgrade", scope = String(getEl("v9ApprovalScopeSelect")?.value || resolveReqScope(activeModalReq)), isSt = !isUp && scope === "standing_read_only", allowNoExp = !isUp && (scope === "read_only" || isSt);
+    if (!Number.isFinite(selectedDurationHours) || selectedDurationHours <= 0 || ((isUp || scope === "read_write" || scope === "read_handoff") && ![2, 4, 8].includes(Number(selectedDurationHours)))) selectedDurationHours = 4;
     if (selectedIdleSeconds > selectedDurationHours * 3600) selectedIdleSeconds = Math.min(7200, selectedDurationHours * 3600);
     getEl("v9ApprovalDurationRow")?.classList?.remove?.("hidden");
     const idleRow = getEl("v9ApprovalIdleRow"); idleRow?.classList?.remove?.("hidden"); idleRow?.classList?.toggle?.("is-disabled", isSt);
@@ -160,7 +161,7 @@
     const d = dlg || getEl("v9LeaseApprovalDialog"); if (!d || controlsWired || d.dataset?.v9ControlsWired === "1") return;
     controlsWired = true; if (d.dataset) d.dataset.v9ControlsWired = "1";
     bindOnce(getEl("v9ApprovalScopeSelect"), "change", () => { syncApprovalCoissueRow(d); syncApprovalPills(d); });
-    d.querySelectorAll?.("[data-v9-lease-duration]")?.forEach((b) => b.addEventListener("click", () => { if (b.disabled || modalBusy || b.getAttribute?.("aria-disabled") === "true") return; const h = getDataNum(b, "data-v9-lease-duration", "v9LeaseDuration"), scopeEl = getEl("v9ApprovalScopeSelect"); if (h === 0) { if (scopeEl && scopeEl.value !== "read_only" && scopeEl.value !== "standing_read_only") return; if (scopeEl) scopeEl.value = "standing_read_only"; } else if (Number.isFinite(h) && h > 0) { selectedDurationHours = h; if (scopeEl && scopeEl.value === "standing_read_only") scopeEl.value = "read_only"; } else return; syncApprovalCoissueRow(d); syncApprovalPills(d); }));
+    d.querySelectorAll?.("[data-v9-lease-duration]")?.forEach((b) => b.addEventListener("click", () => { if (b.disabled || modalBusy || b.getAttribute?.("aria-disabled") === "true") return; const h = getDataNum(b, "data-v9-lease-duration", "v9LeaseDuration"), scopeEl = getEl("v9ApprovalScopeSelect"); if (h === 0) { if (activeModalReq?.request_kind === "write_upgrade" || (scopeEl && scopeEl.value !== "read_only" && scopeEl.value !== "standing_read_only")) return; if (scopeEl) scopeEl.value = "standing_read_only"; } else if (Number.isFinite(h) && h > 0) { selectedDurationHours = h; if (scopeEl && scopeEl.value === "standing_read_only") scopeEl.value = "read_only"; } else return; syncApprovalCoissueRow(d); syncApprovalPills(d); }));
     d.querySelectorAll?.("[data-v9-lease-idle]")?.forEach((b) => b.addEventListener("click", () => { if (b.disabled || modalBusy || b.getAttribute?.("aria-disabled") === "true") return; const s = getDataNum(b, "data-v9-lease-idle", "v9LeaseIdle"); if (Number.isFinite(s) && s > 0) selectedIdleSeconds = s; syncApprovalPills(d); }));
     d.querySelectorAll?.("[data-v9-lease-action]")?.forEach((btn) => btn.addEventListener("click", () => respondToActiveLease(btn.getAttribute("data-v9-lease-action"), btn.id === "v9ApprovalApproveBtn" ? selectedDurationHours : Number(btn.getAttribute("data-v9-lease-hours") || selectedDurationHours || 4))));
   }
@@ -194,10 +195,10 @@
     if (codeEl) codeEl.textContent = String(req.match_code || "----"); if (chatEl) chatEl.textContent = String(req.chat_label || req.caller_project || req.short_session_id || "Chat");
     if (projEl) projEl.textContent = isNewProj ? `${tp || req.requested_slug || cp || "New Project"} (New Project Bootstrap)` : (isDisc ? (cp ? `${cp} (Discovery)` : "Discovery (All Projects)") : (cp && tp && cp !== tp ? `${cp} -> ${tp}` : (tp || cp || "Unknown")));
     if (sessEl) sessEl.textContent = isNewProj ? `Create & mount new project (${String(req.requested_slug || tp || cp || "project")})` : (isDisc ? (req.requested_query ? `Query: ${req.requested_query}` : "Read-Only Discovery (Unpinned)") : (isUp ? `${sessBase} (Write Step-Up)` : sessBase));
-    const rawSc = String(req.scope || "read_only"), coChk = getEl("v9ApprovalCoissueStanding");
+    const rawSc = resolveReqScope(req), coChk = getEl("v9ApprovalCoissueStanding");
     if (scopeEl) {
-      Array.from(scopeEl.options || scopeEl.querySelectorAll?.("option") || []).forEach((opt) => { if (!opt) return; opt.disabled = isDisc && (opt.value === "read_write" || opt.value === "read_handoff"); if (opt.value === "standing_read_only") opt.textContent = isDisc ? "Standing Read-Only Discovery (All Projects)" : "Standing Read-Only (Until Revoked)"; else if (opt.value === "read_only") opt.textContent = isDisc ? "Read-Only Discovery (Browse)" : "Read-Only (Workspaces & Notes)"; });
-      scopeEl.value = (req.standing === true || rawSc === "standing_read_only") ? "standing_read_only" : (!isDisc && (rawSc === "read_write" || rawSc === "read_handoff") ? rawSc : "read_only");
+      Array.from(scopeEl.options || scopeEl.querySelectorAll?.("option") || []).forEach((opt) => { if (!opt) return; opt.disabled = (isDisc && (opt.value === "read_write" || opt.value === "read_handoff")) || (isUp && opt.value === "standing_read_only"); if (opt.value === "standing_read_only") opt.textContent = isDisc ? "Standing Read-Only Discovery (All Projects)" : "Standing Read-Only (Until Revoked)"; else if (opt.value === "read_only") opt.textContent = isDisc ? "Read-Only Discovery (Browse)" : "Read-Only (Workspaces & Notes)"; });
+      scopeEl.value = (!isUp && (req.standing === true || rawSc === "standing_read_only")) ? "standing_read_only" : (!isDisc && (rawSc === "read_write" || rawSc === "read_handoff") ? rawSc : "read_only");
     }
     if (coChk) coChk.checked = false; if (reasonEl) reasonEl.textContent = String(req.reason || "No reason provided");
     if (statusEl) { statusEl.textContent = ""; statusEl.classList?.add?.("hidden"); }
@@ -226,18 +227,18 @@
   }
   async function respondToActiveLease(action, durationHours) {
     const V9 = getV9(), rid = activeModalReqId, dlg = getEl("v9LeaseApprovalDialog"); if (!rid || modalBusy || !isLiveUnlocked()) return;
-    const activeReq = pendingRequests.find((r) => String(r.request_id) === String(activeModalReqId)) || activeModalReq, isDisc = Boolean(activeReq && (activeReq.discovery || activeReq.request_kind === "discovery")), rawScope = String(getEl("v9ApprovalScopeSelect")?.value || "read_only"), scope = isDisc && rawScope !== "standing_read_only" ? "read_only" : rawScope; modalBusy = true; setModalButtonsDisabled(true);
+    const activeReq = pendingRequests.find((r) => String(r.request_id) === String(activeModalReqId)) || activeModalReq, isDisc = Boolean(activeReq && (activeReq.discovery || activeReq.request_kind === "discovery")), isUp = activeReq?.request_kind === "write_upgrade", rawScope = String(getEl("v9ApprovalScopeSelect")?.value || resolveReqScope(activeReq)), scope = isDisc && rawScope !== "standing_read_only" ? "read_only" : (isUp && rawScope === "standing_read_only" ? resolveReqScope(activeReq) : rawScope), isSt = !isUp && scope === "standing_read_only"; modalBusy = true; setModalButtonsDisabled(true);
     const statusEl = getEl("v9ApprovalStatus"); if (statusEl) { statusEl.textContent = ""; statusEl.classList?.add?.("hidden"); }
     try {
       const hasIdle = (dlg?.querySelectorAll?.("[data-v9-lease-idle]")?.length || 0) > 0, hrs = hasIdle ? selectedDurationHours : Number(durationHours || selectedDurationHours || 4);
       const co = !isDisc && getEl("v9ApprovalCoissueStanding")?.checked === true && (scope === "read_write" || scope === "read_handoff");
       const timed = Object.assign({ action: "approve", duration_hours: hrs, scope }, hasIdle ? { revisit_seconds: selectedIdleSeconds, standing: false } : {}, co ? { also_standing_read_only: true } : {});
-      const body = action !== "approve" ? { action: "deny" } : (scope === "standing_read_only" ? { action: "approve", scope: "read_only", standing: true } : timed);
+      const body = action !== "approve" ? { action: "deny" } : (isSt ? { action: "approve", scope: "read_only", standing: true } : timed);
       const res = await postJson(`/web/api/leases/requests/${encodeURIComponent(rid)}/respond`, body);
       removeResolvedRequest(rid, true); closeApprovalModal(false);
       if (typeof V9.Passkeys?.loadLeaseSettings === "function") V9.Passkeys.loadLeaseSettings(); else (V9.Passkeys?.refresh || V9.Passkeys?.syncSettingsSection)?.();
       const lbl = SCOPE_LABELS[scope] || "Read-Only";
-      V9.showToast?.(action !== "approve" ? "Denied remote lease request" : (scope === "standing_read_only" ? `Approved ${lbl} lease` : `Approved ${body.duration_hours}h ${lbl} lease`));
+      V9.showToast?.(action !== "approve" ? "Denied remote lease request" : (isSt ? `Approved ${lbl} lease` : `Approved ${body.duration_hours}h ${lbl} lease`));
       return res;
     } catch (err) {
       if (err && (err.status === 401 || err.status === 403)) {

@@ -287,10 +287,6 @@
     #v9WireCard table.v9-wire-subtools-table :is(.v9-spk-track, .v9-wire-share-track) { min-inline-size: 28px; padding-inline: 2px; }
     #v9WireCard table.v9-wire-subtools-table :is(.v9-spk-val, .v9-wire-share-val) { min-inline-size: 2rem; font-size: 0.6875rem; }
   }
-  @media (max-width: 740px) {
-    #v9WireCard table.v9-wire-subtools-table { table-layout: auto; }
-    #v9WireCard table.v9-wire-subtools-table :is(th, td):first-child { min-inline-size: 170px; white-space: nowrap; }
-  }
   @media (max-width: 739px) {
     #v9WireCard .v9-wire-bridge-bar { flex-wrap: wrap; overflow-x: visible; gap: 0.28rem 0.32rem; padding-block: 0.28rem; }
     #v9WireCard .v9-wire-bridge-bar :is(.v9-wire-seg-group, .v9-wire-srv-seg, .v9-wire-pill-group, .v9-wire-server-strip) {
@@ -356,5 +352,79 @@
   :root[data-form-factor="touch"] #v9WireCard :is(.v9-wire-view-seg, .v9-wire-seg-group, .v9-wire-srv-seg, .v9-wire-pill-group, .v9-wire-server-strip) { min-block-size: 32px; block-size: auto; max-block-size: none; }
   :root[data-form-factor="touch"] #v9WireCard :is(.v9-wire-view-seg .v9-seg-btn, .v9-wire-seg-btn, .v9-wire-pill, .v9-wire-srv-pill, .v9-wire-clear-btn, .v9-wire-preset-sel, .v9-wire-res-sel) {
     min-block-size: 28px; block-size: 28px; max-block-size: none;
+  }
+
+  /* Mobile <740px progressive layout: 4 non-overlapping columns, readable tool name + stacked server pill (beats @layer utilities in v9_analytics/v9_tables_singleline via specificity) */
+  @media (max-width: 739px) {
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) {
+      table-layout: fixed; inline-size: 100%; max-inline-size: 100%; font-size: 0.65625rem;
+    }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) :is(.v9-wire-col-ms, .v9-wire-col-kb, .v9-col-prog-740),
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) th.v9-wire-col-share .v9-th-scale,
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) th.v9-wire-col-gem .v9-wire-col-gem-pfx {
+      display: none;
+    }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) .v9-wire-col-tool { inline-size: 39%; min-inline-size: 128px; }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) .v9-wire-col-share { inline-size: 26%; min-inline-size: 0; }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) .v9-wire-col-calls { inline-size: 15%; min-inline-size: 0; }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) .v9-wire-col-gem { inline-size: 20%; min-inline-size: 0; }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]):not(:has(.v9-wire-col-share)) .v9-wire-col-tool { inline-size: 54%; }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]):not(:has(.v9-wire-col-share)) .v9-wire-col-calls { inline-size: 20%; }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]):not(:has(.v9-wire-col-share)) .v9-wire-col-gem { inline-size: 26%; }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) :is(thead th, tbody td) {
+      padding: 5px 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box;
+    }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) :is(th, td):first-child {
+      min-inline-size: 128px; max-inline-size: none; padding-inline: 6px 3px; overflow: hidden;
+    }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) :is(th, td).v9-wire-col-gem {
+      padding-inline: 3px 6px;
+    }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) thead th {
+      block-size: auto; min-block-size: 28px; font-size: 0.59375rem; letter-spacing: 0.01em;
+    }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) tbody tr {
+      block-size: auto; height: auto; min-block-size: 38px;
+    }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) tbody td {
+      block-size: auto; height: auto; min-block-size: 38px;
+    }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) td.v9-wire-col-gem {
+      font-size: 0.625rem;
+    }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) .v9-wire-sort-btn {
+      gap: 0.12rem; max-inline-size: 100%; min-inline-size: 0; overflow: hidden;
+    }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) .v9-th-lbl {
+      min-inline-size: 0; overflow: hidden; text-overflow: ellipsis;
+    }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) .v9-wire-subtool-cell {
+      display: grid; grid-template-columns: 8px minmax(0, 1fr); column-gap: 4px; row-gap: 2px;
+      align-items: center; inline-size: 100%; max-inline-size: 100%; min-inline-size: 0; overflow: hidden;
+    }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) .v9-wire-subtool-cell:has(.v9-wire-cmp-badge) {
+      grid-template-columns: 6px 8px minmax(0, 1fr);
+    }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) .v9-wire-cmp-badge { grid-column: 1; grid-row: 1; }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) .v9-wire-dot { grid-column: 1; grid-row: 1; }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) .v9-wire-subtool-cell:has(.v9-wire-cmp-badge) .v9-wire-dot { grid-column: 2; }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) .v9-wire-subtool-name {
+      grid-column: 2; grid-row: 1; min-inline-size: 0; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.6875rem; line-height: 1.2;
+    }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) .v9-wire-subtool-cell:has(.v9-wire-cmp-badge) .v9-wire-subtool-name { grid-column: 3; }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) .v9-wire-srv-tag {
+      grid-column: 2; grid-row: 2; justify-self: start; font-size: 0.625rem; line-height: 1.15; padding: 0 3px;
+      max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) .v9-wire-subtool-cell:has(.v9-wire-cmp-badge) .v9-wire-srv-tag { grid-column: 3; }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) :is(.v9-spk, .v9-wire-share-bar) {
+      gap: 3px; inline-size: 100%; min-inline-size: 0;
+    }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) :is(.v9-spk-track, .v9-wire-share-track) {
+      flex: 1 1 28px; min-inline-size: 24px; block-size: 16px; padding-inline: 2px;
+    }
+    #v9WireCard :is(#v9WireCallsHost table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"], table.v9-wire-subtools-table[data-v9-table="top_mcp_subtools"]) :is(.v9-spk-val, .v9-wire-share-val) {
+      min-inline-size: 2.05rem; font-size: 0.625rem;
+    }
   }
 }

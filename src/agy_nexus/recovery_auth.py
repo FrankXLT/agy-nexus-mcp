@@ -18,6 +18,10 @@ IPNet = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _HOST_PORT_RE = re.compile(r"^([a-zA-Z0-9.-]{1,253})(?::(\d{1,5}))?$")
+_COUNTRY_RE = re.compile(r"^[A-Z]{2,3}$")
+_ASN_RE = re.compile(r"^AS\d{1,10}$")
+_LAN_V4_NETS = tuple(ipaddress.IPv4Network(c) for c in ("10.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16"))
+_LAN_V6_NETS = tuple(ipaddress.IPv6Network(c) for c in ("::1/128", "fc00::/7", "fe80::/10"))
 _MEDIA_HMAC_DOMAIN = b"agy-media-hmac-v1"
 
 
@@ -291,3 +295,82 @@ def derive_media_hmac_key(pass_hash_override: str | None = None) -> str:
     if not seed:
         return ""
     return hmac.new(seed.encode("utf-8"), _MEDIA_HMAC_DOMAIN, hashlib.sha256).hexdigest()
+
+
+def is_lan_ip(addr: IPAddr | str | None) -> bool:
+    """Return True iff addr is an RFC1918, ULA, loopback, or link-local address."""
+    parsed = _normalize_ip(addr) if isinstance(addr, str) else addr
+    if parsed is None:
+        return False
+    nets = _LAN_V4_NETS if parsed.version == 4 else _LAN_V6_NETS
+    return any(parsed in net for net in nets)
+
+
+def normalize_cidr_for_ip(ip_str: str) -> tuple[str, int, bool]:
+    """Normalize an IP string into (cidr, ip_version, is_lan), using /24 for IPv4 and /48 for IPv6."""
+    addr = _normalize_ip(ip_str)
+    if addr is None:
+        return "", 0, False
+    prefix = 24 if addr.version == 4 else 48
+    net = ipaddress.ip_network(f"{addr}/{prefix}", strict=False)
+    return str(net), addr.version, is_lan_ip(addr)
+
+
+def mask_ip_or_cidr(value: str) -> str:
+    """Mask the middle segment of an IPv4/IPv6 address or CIDR while preserving routing prefix."""
+    raw = value.strip() if isinstance(value, str) else ""
+    if not raw:
+        return ""
+    if "/" in raw:
+        try:
+            net = ipaddress.ip_network(raw, strict=False)
+        except ValueError:
+            return ""
+        if net.version == 6 and net.network_address.ipv4_mapped is not None and net.prefixlen >= 96:
+            net = ipaddress.ip_network(f"{net.network_address.ipv4_mapped}/{net.prefixlen - 96}", strict=False)
+        if net.version == 4:
+            octets = str(net.network_address).split(".")
+            return f"{octets[0]}.{octets[1]}.•••.{octets[3]}/{net.prefixlen}"
+        groups = [g.lstrip("0") or "0" for g in net.network_address.exploded.split(":")]
+        return f"{groups[0]}:{groups[1]}:•••::/{net.prefixlen}"
+    addr = _normalize_ip(raw)
+    if addr is None:
+        return ""
+    if addr.version == 4:
+        octets = str(addr).split(".")
+        return f"{octets[0]}.{octets[1]}.•••.{octets[3]}"
+    groups = [g.lstrip("0") or "0" for g in addr.exploded.split(":")]
+    return f"{groups[0]}:{groups[1]}:•••::{groups[-1]}"
+
+
+def extract_request_origin(headers: Any, scope: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """Extract normalized client/peer IP, trusted_proxy flag, and sanitized country/ASN metadata."""
+    raw_client_ip, trusted_proxy = resolve_client_ip(headers, scope=scope)
+    client_addr = _normalize_ip(raw_client_ip)
+    client_ip = str(client_addr) if client_addr is not None else ""
+    peer_ip = ""
+    if isinstance(scope, Mapping):
+        client = scope.get("client")
+        if isinstance(client, (tuple, list)) and client:
+            if (peer_addr := _normalize_ip(str(client[0] or ""))) is not None:
+                peer_ip = str(peer_addr)
+    lan = is_lan_ip(client_addr)
+    country = "LAN" if (not trusted_proxy and lan) else "Unknown"
+    asn = "Local RFC1918 Network" if (not trusted_proxy and lan) else "Unknown"
+    if trusted_proxy:
+        raw_cc = _get_header(headers, "cf-ipcountry").split(",", 1)[0].strip().upper()
+        if _COUNTRY_RE.fullmatch(raw_cc) and raw_cc != "XX":
+            country = raw_cc
+        raw_asn = (_get_header(headers, "cf-ipasn") or _get_header(headers, "x-asn")).split(",", 1)[0].strip().upper()
+        if raw_asn.isdigit() and 1 <= len(raw_asn) <= 10:
+            asn = f"AS{raw_asn}"
+        elif _ASN_RE.fullmatch(raw_asn):
+            asn = raw_asn
+    return {
+        "client_ip": client_ip,
+        "peer_ip": peer_ip,
+        "trusted_proxy": bool(trusted_proxy),
+        "has_cf_header": bool(_get_header(headers, "cf-connecting-ip")),
+        "country": country,
+        "asn": asn,
+    }

@@ -283,6 +283,7 @@ def validate_scoped_lease(
         if require_session and not (is_standing and t_pid == bound_pid) and t_sid not in bound_sids: return {"ok": False, "code": "LEASE_SCOPE_MISMATCH", "error": f"Lease bound to project={bound_pid!r} session={bound_sid[:8]!r}, not project={t_pid!r} session={t_sid[:8]!r}."}
         if touch:
             matched["last_seen_at"], state["save"] = now_ts, True
+            from .doorway_cidr_ledger import attach_lease_origin; attach_lease_origin(matched)
             if not is_standing: matched["revisit_expires_at"] = min(float(matched.get("expires_at") or 0.0), now_ts + int(matched.get("revisit_window_s") or DEFAULT_LEASE_REVISIT_SECONDS))
         return {"ok": True, "lease": _sanitize_lease(matched, now_ts)}
 

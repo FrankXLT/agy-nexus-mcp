@@ -21,8 +21,10 @@ import anyio
 from agy_nexus import __version__
 from agy_nexus.api_digest import stop_digest_scheduler
 import agy_nexus.config as cfg
+from agy_nexus.doorway_cidr_ledger import record_doorway_event_best_effort, record_http_event
 from agy_nexus.fleet_index import flush_pending_persists
 from agy_nexus.media import record_verified_public_origin
+from agy_nexus.recovery_auth import extract_request_origin
 from agy_nexus.stats import record_wire_telemetry
 try:
     from agy_nexus.stats_swr import start_swr_background_loops, stop_swr_background_loops
@@ -209,6 +211,7 @@ class BridgeCompatMiddleware:
             await send({"type": "http.response.start", "status": 403, "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(deny_b)).encode("ascii")), (b"cache-control", b"no-store"), (b"x-content-type-options", b"nosniff")]})
             await send({"type": "http.response.body", "body": deny_b})
             print(f"[agy-praxis] http={method} rpc=lan_guard_blocked tool=- status=403 bytes={len(deny_b)} ms=0", flush=True)
+            await anyio.to_thread.run_sync(functools.partial(record_http_event, headers, scope, doorway="praxis", verdict="denied", code="PRAXIS_LAN_GUARD"))
             return True, scope, self.app
         parts = req_path.split("/")
         cand_tok = parts[2].encode("utf-8") if len(parts) == 4 else b""
@@ -218,11 +221,12 @@ class BridgeCompatMiddleware:
             nf_poly = b'{"ok":false,"error":"Not found"}'
             await send({"type": "http.response.start", "status": 404, "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(nf_poly)).encode("ascii"))]})
             await send({"type": "http.response.body", "body": nf_poly})
+            await anyio.to_thread.run_sync(functools.partial(record_http_event, headers, scope, doorway="praxis", verdict="denied", code="PRAXIS_BAD_TOKEN"))
             return True, scope, self.app
         new_scope = {**scope, "path": self.praxis_mount_path, "raw_path": self.praxis_mount_path.encode("ascii")}
         return False, new_scope, self.praxis_app
 
-    async def _handle_non_post_http(self, send: Any, method: str, req_path: str) -> bool:
+    async def _handle_non_post_http(self, send: Any, method: str, req_path: str, scope: dict[str, Any] | None = None, headers: list[tuple[bytes, bytes]] | None = None) -> bool:
         """Handle MCP Streamable HTTP preflight/405 responses and non-POST health/probe verbs."""
         is_mcp_route = req_path == "/mcp" or req_path.endswith("/mcp")
         if is_mcp_route and method != "POST":
@@ -235,6 +239,7 @@ class BridgeCompatMiddleware:
             await send({"type": "http.response.start", "status": 405, "headers": [(b"allow", b"POST, OPTIONS"), (b"content-type", b"application/json"), (b"content-length", str(len(mna_body)).encode("ascii")), (b"cache-control", b"no-store"), (b"x-accel-buffering", b"no")]})
             await send({"type": "http.response.body", "body": mna_body})
             print(f"[agy-nexus] http={method} rpc=mcp_405 tool=- status=405 bytes={len(mna_body)} ms=0", flush=True)
+            await anyio.to_thread.run_sync(functools.partial(record_http_event, headers or [], scope, doorway="praxis" if req_path.startswith(("/praxis/", "/polyglot/")) else "nexus", verdict="denied", code="405_METHOD"))
             return True
         if method == "HEAD":
             await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"application/json"), (b"content-length", b"0")]})
@@ -388,12 +393,8 @@ class BridgeCompatMiddleware:
         rpc_summary = self._prepare_post_scope_and_summary(scope, method, headers)
         body_chunks: list[bytes] = []
         is_praxis = target_asgi_app is self.praxis_app
-        req_ctx = {
-            "product": str(rpc_summary["product"] or ""),
-            "user_agent": str(rpc_summary["user_agent"] or ""),
-            "doorway": "praxis" if is_praxis else "nexus",
-            "rpc": "",
-        }
+        origin = extract_request_origin(headers, scope=scope)
+        req_ctx = {"product": str(rpc_summary["product"] or ""), "user_agent": str(rpc_summary["user_agent"] or ""), "doorway": "praxis" if is_praxis else "nexus", "rpc": "", "origin": origin}
         ctx_tok = cfg._MCP_REQUEST_CTX.set(req_ctx)
         pending_start: dict[str, Any] | None = None
         tools_list_chunks: list[bytes] = []
@@ -458,11 +459,14 @@ class BridgeCompatMiddleware:
                 "user_agent": rpc_summary["user_agent"], "reported_tokens": rpc_summary["reported_tokens"], "ms": elapsed_ms,
             }
             await anyio.to_thread.run_sync(record_wire_telemetry, tel_event, cfg.AGY_BG_DIR)
-            print(
-                f"{log_prefix} http={tel_event['http']} rpc={tel_event['rpc']} "
-                f"tool={tel_event['tool']} status={tel_event['status']} bytes={tel_event['bytes']} ms={elapsed_ms}",
-                flush=True,
-            )
+            status_code = int(rpc_summary["status"] or 0)
+            verdict = str(req_ctx.get("verdict") or ("handshake" if status_code == 401 else ("denied" if status_code >= 400 or status_code <= 0 else "approved")))
+            outcome_code = str(req_ctx.get("outcome_code") or ("OK" if verdict == "approved" else f"HTTP_{status_code}"))
+            await anyio.to_thread.run_sync(functools.partial(
+                record_doorway_event_best_effort, origin, doorway=str(req_ctx.get("doorway") or tel_event["doorway"]),
+                verdict=verdict, code=outcome_code, lease_id=str(req_ctx.get("lease_id") or ""), caller=str(req_ctx.get("caller") or ""),
+            ))
+            print(f"{log_prefix} http={tel_event['http']} rpc={tel_event['rpc']} tool={tel_event['tool']} status={tel_event['status']} bytes={tel_event['bytes']} ms={elapsed_ms}", flush=True)
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         scope_type = scope.get("type")
@@ -489,6 +493,6 @@ class BridgeCompatMiddleware:
                 return
         if await handle_web_request(scope, receive, send, self.web_dir, req_path, method, headers, raw_qs=raw_qs):
             return
-        if await self._handle_non_post_http(send, method, req_path):
+        if await self._handle_non_post_http(send, method, req_path, scope, headers):
             return
         await self._proxy_post_and_log(scope, receive, send, target_asgi_app, method, headers, t0)

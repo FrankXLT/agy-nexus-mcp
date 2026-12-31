@@ -7,7 +7,7 @@
   if (!root.V9) root.V9 = V9;
 
   const DOC_ANCHOR = "#guide-to-overwatch-plot-types";
-  const ORDER = Object.freeze(["heatmap", "quota", "workload", "billing", "billing_scatter", "speed", "wire", "errors", "cadence"]);
+  const ORDER = Object.freeze(["heatmap", "quota", "workload", "billing", "billing_scatter", "speed", "wire", "cidr_radar", "errors", "cadence"]);
 
   const ENTRIES = Object.freeze({
     heatmap: {
@@ -274,6 +274,29 @@
         "Use the top-right Scatter | Over Time switcher, and pick one of the three Over Time presets (Volume & Over-Cap Bars, Payload KB vs. 20 KB Cap, or Latency P50 / P95).",
         "Use the simplified rectangular segmented bottom bar to filter servers with All | agy-nexus | agy-praxis (plus any active MCP server; clean button text with hover totals), toggle Calls | Off, and toggle Trajectories | Off.",
         "Tap 1 or more rows in Top MCP Sub-Tools (each with a left dot swatch, accent bar, and Wire Share 5h/7d drift carets) to switch from the resting emerald and steel-blue server trajectories to 1-to-1 color-matched per-sub-tool M \u2192 7d \u2192 5h trajectories.",
+      ],
+      docAnchor: DOC_ANCHOR,
+    },
+    cidr_radar: {
+      cardKey: "cidr_radar",
+      anchorId: "plot-guide-cidr_radar",
+      shortLabel: "CIDR Radar",
+      title: "Doorway CIDR Radar & Recency Map",
+      family: "Security",
+      defaultTab: "Proportional IPs \u00b7 Log Recency",
+      whatItAnswers: [
+        { lead: "Doorway Network Access by CIDR Lane", text: "Tracks doorway network access across External /mcp, Local /praxis, Studio /web, and Signed Media grouped into /24 IPv4 and /48 IPv6 CIDR lanes per User and Profile. Zero AI model names are tracked or stored here." },
+        { lead: "Proportional X-Axis & Log Recency Y-Axis", text: "Horizontal lane widths scale proportionally to detected unique IPs (#1..#N) with a 32px minimum tap floor. The Y-axis shows logarithmic minutes since last seen (<1m to 30d) against dashed 5h and 7d horizons." },
+      ],
+      healthyZone: [
+        { lead: "Connection-Outcome Colors", text: "Emerald marks Lease Success >=94%, amber marks Handshake / Re-Auth Prompt events, crimson flags Denied / Unauthorized Probe activity, and a dashed slate ring marks subnets Blocked at Cloudflare Edge." },
+        { lead: "Trusted User & Profile Lanes", text: "Recognized User and Profile /24 or /48 lanes stay emerald near active horizons; unfamiliar crimson probes or unverified outer subnets can be isolated or blocked immediately." },
+      ],
+      formula: null,
+      quickControls: [
+        "Switch Proportional IPs | Equal Lanes to compare unique-IP share against uniform lane spacing, and toggle Mask CIDRs before sharing screenshots.",
+        "Tap any lane or row to Solo CIDR Lane, or use Block at CF / Unblock to update edge enforcement directly.",
+        "Use Export Verified CIDRs to generate allowlist rules for Nexus MCP Router, Cloudflare, and NPM Nginx.",
       ],
       docAnchor: DOC_ANCHOR,
     },
