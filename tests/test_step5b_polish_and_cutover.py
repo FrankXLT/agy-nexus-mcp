@@ -465,10 +465,12 @@ console.log(JSON.stringify({{ demoPool: demoB.model_usage_vs_target[0].pool, tbo
     assert re.search(r'<td[^>]*data-col="calls"[^>]*>10<', out["tbodyStepsHtml"])
     assert 'data-col="pool"' not in out["tbodyStepsHtml"] and 'data-col="cost"' not in out["tbodyStepsHtml"]
     assert re.search(r'<td[^>]*data-col="steps"[^>]*>10<', out["tbodyStepsHtml"])
-    assert 'data-col="tokens"' not in out["tbodyStepsHtml"] and "est $" not in out["tbodyStepsHtml"].lower()
+    assert re.search(r'<td[^>]*data-col="tokens"[^>]*>1000<', out["tbodyStepsHtml"]) and re.search(r'<td[^>]*data-col="tok_per_step"[^>]*>100<', out["tbodyStepsHtml"])
+    assert "est $" not in out["tbodyStepsHtml"].lower()
     assert re.search(r'<td[^>]*data-col="tokens"[^>]*>1000<', out["tbodyTokensHtml"])
-    assert 'data-col="steps"' not in out["tbodyTokensHtml"] and "est $" not in out["tbodyTokensHtml"].lower()
-    assert "v9-spk-inline" in out["inlineBar"] and "v9-spk-inline" in out["tbodyStepsHtml"]
+    assert re.search(r'<td[^>]*data-col="steps"[^>]*>10<', out["tbodyTokensHtml"]) and re.search(r'<td[^>]*data-col="tok_per_step"[^>]*>100<', out["tbodyTokensHtml"])
+    assert "est $" not in out["tbodyTokensHtml"].lower()
+    assert "v9-spk-inline" in out["inlineBar"] and "v9-opp-row" in out["tbodyStepsHtml"] and 'data-col="tok_per_step"' in out["tbodyStepsHtml"]
     assert "HIGH · CONSERVE" in out["alertsHtml"] and "MODEL SUNSET" in out["alertsHtml"] and ">!" not in out["alertsHtml"]
     assert "Claude Sonnet 5.5" in out["alertsHtml"] and "Gemini 4 Hydrogen" in out["alertsHtml"]
     assert "claude_sonnet_5_5" not in out["alertsHtml"] and " hydrogen" not in out["alertsHtml"]

@@ -139,7 +139,7 @@ const row2 = seed("nav", "v9Row2Bar"), tabs = seed("div", "v9CockpitTabs", row2)
   seed("button", `v9Tab${cap}`, tabs, { role: "tab", "data-cockpit-tab": k });
   seed("button", `v9Bnav${cap}`, mob, { role: "tab", "data-cockpit-tab": k });
 });
-["v9BadgeHandoffs", "v9BadgeRelays", "v9BadgeDocs", "v9BadgeGit", "v9PeriodControlGroup", "v9MetricGroup", "v9Row2ContextPill", "v9OpenUploadBtn"].forEach((id) => seed("div", id, row2));
+["v9BadgeHandoffs", "v9BadgeRelays", "v9BadgeDocs", "v9BadgeGit", "v9PeriodControlGroup", "v9Row2ContextPill", "v9OpenUploadBtn"].forEach((id) => seed("div", id, row2));
 seed("a", "v9Row2RepoLink", row2);
 ["v9BnavBadgeHandoffs", "v9BnavBadgeRelays", "v9BnavBadgeDocs", "v9BnavBadgeGit"].forEach((id) => seed("span", id, mob));
 const dlg = seed("dialog", "v9ProjectsDialog");
@@ -271,15 +271,16 @@ def test_v520_cockpit_dom_hierarchy_contracts() -> None:
     tab_nodes = [n for n in _walk_nodes(_find_by_id(row2, "v9CockpitTabs")) if "data-cockpit-tab" in n["attrs"]]
     assert [n["attrs"].get("id") for n in tab_nodes] == ["v9TabAnalytics", "v9TabBilling", "v9TabHandoffs", "v9TabRelays", "v9TabDocs", "v9TabGit"]
     assert tab_nodes[0]["attrs"].get("aria-selected") == "true" and _node_text(_find_by_id(row2, "v9TabBilling")) == "Billing Metrics"
-    assert {"v9PeriodControlGroup", "v9MetricGroup", "v9Row2ContextPill", "v9OpenUploadBtn", "v9Row2RepoLink"} <= _descendant_ids(row2)
-    assert [n["attrs"].get("data-v9-metric") for n in _walk_nodes(_find_by_id(row2, "v9MetricGroup")) if "data-v9-metric" in n["attrs"]] == ["steps", "tokens"]
+    assert {"v9PeriodControlGroup", "v9Row2ContextPill", "v9OpenUploadBtn", "v9Row2RepoLink"} <= _descendant_ids(row2)
+    assert "v9MetricGroup" not in _descendant_ids(tree)
+    assert not any("data-v9-metric" in n["attrs"] for n in _walk_nodes(row2))
     assert [n["attrs"].get("data-cockpit-tab") for n in _walk_nodes(_find_by_id(tree, "v9MobileBottomNav")) if "data-cockpit-tab" in n["attrs"]] == ["analytics", "billing", "handoffs", "relays", "docs", "git"]
     analytics_view = _find_by_id(tree, "v9AnalyticsView")
     assert {"v9LiveQuotaCard", "v9ScopedPacerBar", "v9WireCard", "v9ErrorsCard"} <= _descendant_ids(analytics_view)
     assert "v9HealthDrawer" not in _descendant_ids(analytics_view)
     assert "v9AnalyticsSessionSelect" in _descendant_ids(_find_by_id(analytics_view, "v9ProjSessionCtrl"))
     model_ths = [n for n in _walk_nodes(_find_by_id(analytics_view, "v9ModelTableHead")) if n["tag"] == "th"]
-    assert len(model_ths) == 5 and [n["attrs"].get("data-col") for n in model_ths] == ["model", "share", "calls", "errors", "tokens"]
+    assert len(model_ths) == 8 and [n["attrs"].get("data-col") for n in model_ths] == ["model", "tok_per_step", "tokens", "steps", "tokens_pct", "steps_pct", "calls", "errors"]
     billing_view = _find_by_id(tree, "v9BillingView")
     assert {"v9BillingKpiGrid", "v9BillingSecondaryPair", "v9ClientBillingHost"} <= _descendant_ids(billing_view)
     assert "v9BillingCard" in _descendant_ids(_find_by_id(billing_view, "v9BillingSecondaryPair"))
@@ -363,18 +364,20 @@ def test_v520_home_only_pools_clamping_budget_render_and_viewport_nav(tmp_path: 
 V9.CockpitNav.bindEvents({});
 const normPoolsScoped = V9.CockpitNav.normalizeCockpitView("pools", true), normBillingScoped = V9.CockpitNav.normalizeCockpitView("billing", true);
 const normPoolsHome = V9.CockpitNav.normalizeCockpitView("pools", false), wsNormPools = V9.WorkspacesState.normalizeCockpitView("pools", "", true, "");
-const visState = (pid, v) => { V9.state.soloProject = pid; V9.CockpitNav.syncChrome({ view: v }); return { periodHidden: elems.v9PeriodControlGroup.classList.contains("hidden"), metricHidden: elems.v9MetricGroup.classList.contains("hidden") }; };
+const visState = (pid, v) => { V9.state.soloProject = pid; V9.CockpitNav.syncChrome({ view: v }); return { periodHidden: elems.v9PeriodControlGroup.classList.contains("hidden") }; };
 const agy = V9.ProjectsModal.collectProjects(V9.state.bundle, V9.state.wsTree, V9.state.notesData)[0];
 const chromeVis = { homeAnalytics: visState("", "analytics"), homeBilling: visState("", "billing"), homeDocs: visState("", "docs"), scopedAnalytics: visState(agy.project_id, "analytics"), scopedBilling: visState(agy.project_id, "billing") };
+const metricAbsent = !elems.v9MetricGroup;
 V9.ApiBudget.render(V9.state.bundle);
 const budgetHtml = elems.v9ApiBudgetBody.innerHTML, budgetSub = elems.v9ApiBudgetSub.innerHTML;
 ctx.innerWidth = 390; ctx.dispatchEvent({ type: "resize" }); const nav390 = document.documentElement.getAttribute("data-effective-nav");
 ctx.innerWidth = 1440; ctx.dispatchEvent({ type: "resize" }); const nav1440 = document.documentElement.getAttribute("data-effective-nav");
-console.log(JSON.stringify({ normPoolsScoped, normBillingScoped, normPoolsHome, wsNormPools, chromeVis, budgetHtml, budgetSub, nav390, nav1440 }));
+console.log(JSON.stringify({ normPoolsScoped, normBillingScoped, normPoolsHome, wsNormPools, chromeVis, metricAbsent, budgetHtml, budgetSub, nav390, nav1440 }));
 """
     out = _run_cockpit_vm(tmp_path, "v520_clamping_budget_nav.cjs", body)
     assert out["normPoolsScoped"] == "billing" and out["normBillingScoped"] == "billing" and out["normPoolsHome"] == "billing" and out["wsNormPools"] == "billing"
-    assert out["chromeVis"] == {"homeAnalytics": {"periodHidden": False, "metricHidden": False}, "homeBilling": {"periodHidden": False, "metricHidden": True}, "homeDocs": {"periodHidden": True, "metricHidden": True}, "scopedAnalytics": {"periodHidden": False, "metricHidden": False}, "scopedBilling": {"periodHidden": False, "metricHidden": True}}
+    assert out["metricAbsent"] is True
+    assert out["chromeVis"] == {"homeAnalytics": {"periodHidden": False}, "homeBilling": {"periodHidden": False}, "homeDocs": {"periodHidden": True}, "scopedAnalytics": {"periodHidden": False}, "scopedBilling": {"periodHidden": False}}
     assert "5h Window" in out["budgetHtml"] and "7d Weekly" in out["budgetHtml"] and 'role="progressbar"' in out["budgetHtml"] and 'id="v9ApiEditLimitsBtn"' in out["budgetHtml"]
     assert "$" in out["budgetHtml"] and "$" in out["budgetSub"] and out["nav390"] == "n4" and out["nav1440"] == "r2"
 

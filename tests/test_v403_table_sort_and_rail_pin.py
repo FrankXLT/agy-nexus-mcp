@@ -296,7 +296,10 @@ function makeTableEl(tableId, theadEl, tbodyEl) {
   const tbl = {
     attrs: { "data-v9-table": tableId },
     dataset: {},
+    classList: { toggle() {}, add() {}, remove() {}, contains() { return false; } },
+    setAttribute() {},
     tHead: theadEl,
+    tBodies: [tbodyEl],
     addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
     contains(target) {
       if (!target) return false;
@@ -334,7 +337,7 @@ function makeEl(id) {
     dataset: {},
     style: {},
     classList: { toggle() {}, add() {}, remove() {}, contains() { return false; } },
-    setAttribute() {},
+    setAttribute(k, v) { if (k === "id" && v) { this.id = String(v); els[this.id] = this; } },
     removeAttribute() {},
     get innerHTML() { return html; },
     set innerHTML(v) {
@@ -345,10 +348,11 @@ function makeEl(id) {
       if (tblM) {
         const theadM = /<thead[^>]*>([\\s\\S]*?)<\\/thead>/.exec(html);
         const bodyIdM = /<tbody\\b[^>]*id="([^"]+)"[^>]*>([\\s\\S]*?)<\\/tbody>/.exec(html);
+        const bodyAnyM = bodyIdM || /<tbody\\b[^>]*>([\\s\\S]*?)<\\/tbody>/.exec(html);
         const thNode = makeEl(id + "_thead");
         thNode.innerHTML = theadM ? theadM[1] : "";
         const tbNode = bodyIdM ? makeEl(bodyIdM[1]) : makeEl(id + "_tbody");
-        tbNode.innerHTML = bodyIdM ? bodyIdM[2] : "";
+        tbNode.innerHTML = bodyIdM ? bodyIdM[2] : (bodyAnyM ? bodyAnyM[1] : "");
         els[tbNode.id] = tbNode;
         el._mountedTable = makeTableEl(tblM[1], thNode, tbNode);
       }
@@ -369,6 +373,7 @@ function makeEl(id) {
       return [];
     },
     querySelector(sel) {
+      if (el._mountedTable && sel === "tbody") return el._mountedTable.tBodies[0];
       if (el._mountedTable && sel.includes("data-v9-table")) {
         const tid = el._mountedTable.attrs["data-v9-table"];
         if (sel.includes(`data-v9-table="${tid}"`)) return el._mountedTable;
@@ -443,6 +448,7 @@ Object.assign(V9, {
   PALETTE: ["#111111", "#222222", "#333333", "#444444", "#555555", "#666666"],
 });
 vm.runInContext(fs.readFileSync("web/v9/v9_table_sort.js", "utf-8"), ctx);
+vm.runInContext(fs.readFileSync("web/v9/v9_opposing_caliper.js", "utf-8"), ctx);
 vm.runInContext(fs.readFileSync("web/v9/v9_project_view.js", "utf-8"), ctx);
 vm.runInContext(fs.readFileSync("web/v9/v9_workload_tables.js", "utf-8"), ctx);
 vm.runInContext(fs.readFileSync("web/v9/v9_analytics.js", "utf-8"), ctx);
@@ -453,7 +459,7 @@ assert.strictEqual(V9.TableSort.parseRelativeAgeSeconds("15h ago"), 15 * 3600);
 assert.strictEqual(V9.TableSort.parseRelativeAgeSeconds("15d ago"), 15 * 86400);
 assert.ok(V9.TableSort.statusRank({ is_running: true, status: "RUNNING" }) > V9.TableSort.statusRank({ status: "COMPLETED" }));
 
-// 2. Top Projects: >14 projects — 15th project has newest age ("1h ago") and lowest steps
+// 2. Top Projects: >10 projects — 15th project has newest age ("1h ago") and lowest tokens/steps
 const projects = [];
 for (let i = 0; i < 15; i++) {
   projects.push({
@@ -475,20 +481,23 @@ const projTbl = els.v9ProjTableWrap._mountedTable;
 assert.ok(projTbl && projTbl.tHead.innerHTML.includes(">Age<"), "Top Projects must render dedicated Age column");
 assert.ok(!projTbl.tHead.innerHTML.includes('data-sort-key="cost"'), "Top Projects must omit Est. $ column");
 assert.ok(!projTbl.tHead.innerHTML.includes('aria-sort="none"'), "Inactive columns must omit aria-sort");
-assert.strictEqual(projTbl.tHead._ths.find((t) => t.btn?.attrs["data-sort-key"] === "steps").attrs["aria-sort"], "descending");
-assert.ok(!els.v9ProjTableBody.innerHTML.includes("Zebra Fresh"), "15th project excluded under default Steps sort slice");
+assert.strictEqual(projTbl.tHead._ths.find((t) => t.btn?.attrs["data-sort-key"] === "tokens").attrs["aria-sort"], "descending");
+assert.ok(!els.v9ProjTableBody.innerHTML.includes("Zebra Fresh"), "15th project excluded under default Tokens sort slice");
 assert.ok(!els.v9ProjTableBody.innerHTML.includes("GitHub") && !els.v9ProjTableBody.innerHTML.includes("GitLab"), "Top Projects must omit inline GitHub/GitLab badges");
 
-// Sort Top Projects by Age desc (newest first) -> surfaces 15th project to row 1 BEFORE slice(0,14)!
+// Sort Top Projects by Age (default asc, then toggle desc -> surfaces 15th project to row 1 BEFORE slice(0,10))
 projTbl.dispatchClickOnHeader("age");
+assert.strictEqual(V9.TableSort.getSort("projects").key, "age");
+assert.strictEqual(V9.TableSort.getSort("projects").dir, "asc");
+els.v9ProjTableWrap._mountedTable.dispatchClickOnHeader("age");
 assert.strictEqual(V9.TableSort.getSort("projects").key, "age");
 assert.strictEqual(V9.TableSort.getSort("projects").dir, "desc");
 assert.ok(els.v9ProjTableBody.innerHTML.indexOf("Zebra Fresh") < els.v9ProjTableBody.innerHTML.indexOf("Proj 00"));
-assert.strictEqual(projTbl.tHead._ths.find((t) => t.btn?.attrs["data-sort-key"] === "age").attrs["aria-sort"], "descending");
+assert.strictEqual(els.v9ProjTableWrap._mountedTable.tHead._ths.find((t) => t.btn?.attrs["data-sort-key"] === "age").attrs["aria-sort"], "descending");
 assert.strictEqual(doc.activeElement.attrs["data-sort-key"], "age", "Focus must remain on clicked Age header button");
 assert.ok(els.v9SortStatus.textContent.includes("Age") && els.v9SortStatus.textContent.includes("descending"));
 
-// 3. Project Sessions: 15h ago lower-step session buried under 15d ago heavy session
+// 3. Project Sessions: 15h ago lower-token session buried under 15d ago heavy session
 const scopedBundle = {
   project_scope: { project_id: "proj-x", project_name: "Proj X" },
   project_sessions_series: {
@@ -509,16 +518,18 @@ assert.ok(els.v9ProjSessionTableBody.innerHTML.indexOf("Old Heavy") < els.v9Proj
 assert.ok(els.v9ProjSessionTableBody.innerHTML.includes("15h ago") && els.v9ProjSessionTableBody.innerHTML.includes("15d ago"));
 
 sessTbl.dispatchClickOnHeader("age");
+assert.ok(els.v9ProjSessionTableBody.innerHTML.indexOf("Old Heavy") < els.v9ProjSessionTableBody.innerHTML.indexOf("Fresh Active"));
+els.v9ProjTableWrap._mountedTable.dispatchClickOnHeader("age");
 assert.ok(els.v9ProjSessionTableBody.innerHTML.indexOf("Fresh Active") < els.v9ProjSessionTableBody.innerHTML.indexOf("Old Heavy"));
 assert.ok(els.v9ProjSessionTableBody.innerHTML.includes(`style="background:${V9.getSessionPoolColor(scopedBundle.project_sessions_series.sessions[1], 1)}"`), "Fresh Active must keep canonical swatch index 1");
 
-// Sort by Status desc (RUNNING > COMPLETED) -> toggle to asc (COMPLETED > RUNNING)
-sessTbl.dispatchClickOnHeader("status");
-assert.ok(els.v9ProjSessionTableBody.innerHTML.indexOf("Fresh Active") < els.v9ProjSessionTableBody.innerHTML.indexOf("Old Heavy"));
-sessTbl.dispatchClickOnHeader("status");
+// Sort by Status asc (COMPLETED > RUNNING) -> toggle to desc (RUNNING > COMPLETED)
+els.v9ProjTableWrap._mountedTable.dispatchClickOnHeader("status");
 assert.ok(els.v9ProjSessionTableBody.innerHTML.indexOf("Old Heavy") < els.v9ProjSessionTableBody.innerHTML.indexOf("Fresh Active"));
+els.v9ProjTableWrap._mountedTable.dispatchClickOnHeader("status");
+assert.ok(els.v9ProjSessionTableBody.innerHTML.indexOf("Fresh Active") < els.v9ProjSessionTableBody.innerHTML.indexOf("Old Heavy"));
 
-// 4. Operational Model Workload (4-col: Model | Share | Calls | Steps|Tokens — no Est $) & Subagent Workload sorting preserving canonical swatches
+// 4. Unified Opposing-Caliper Model Workload & Subagent Workload (both Tokens & Steps simultaneously, no Est $) preserving canonical swatches
 const analyticsBundle = {
   summary: { period_label: "MTD", days: 23, active_days: 10 },
   model_usage_vs_target: [
@@ -532,46 +543,41 @@ const analyticsBundle = {
   project_hierarchy: { top_projects: projects, idle_projects: [] },
 };
 V9.state.bundle = analyticsBundle;
-V9.state.metric = "steps";
 V9.Analytics.renderAnalytics(analyticsBundle, () => {}, {});
 assert.ok(!els.v9ModelTableHead.innerHTML.includes('data-sort-key="cost"'), "Analytics models table must omit cost column");
-assert.ok(els.v9ModelTableHead.innerHTML.includes('data-sort-key="steps"') && els.v9ModelTableHead.innerHTML.includes(">Steps<"), "Analytics models table must show sortable Steps column in steps mode");
-assert.ok(!els.v9ModelTableHead.innerHTML.includes('data-sort-key="tokens"'), "Analytics models table must omit tokens column in steps mode");
+assert.ok(els.v9ModelTableHead.innerHTML.includes('data-sort-key="tokens"') && els.v9ModelTableHead.innerHTML.includes(">Tokens<"), "Analytics models table must show sortable Tokens column");
+assert.ok(els.v9ModelTableHead.innerHTML.includes('data-sort-key="steps"') && els.v9ModelTableHead.innerHTML.includes(">Steps<"), "Analytics models table must show sortable Steps column");
+assert.strictEqual(els.v9ModelTableHead._ths.find((t) => t.btn?.attrs["data-sort-key"] === "tokens").attrs["aria-sort"], "descending");
 assert.ok(!els.v9SubagentTableHead.innerHTML.includes('data-sort-key="cost"'), "Analytics subagents table must omit cost column");
-assert.ok(els.v9SubagentTableHead.innerHTML.includes('data-sort-key="steps"') && els.v9SubagentTableHead.innerHTML.includes(">Steps<"), "Analytics subagents table must show sortable Steps column in steps mode");
+assert.ok(els.v9SubagentTableHead.innerHTML.includes('data-sort-key="tokens"') && els.v9SubagentTableHead.innerHTML.includes(">Tokens<"), "Analytics subagents table must show sortable Tokens column");
+assert.ok(els.v9SubagentTableHead.innerHTML.includes('data-sort-key="steps"') && els.v9SubagentTableHead.innerHTML.includes(">Steps<"), "Analytics subagents table must show sortable Steps column");
+assert.strictEqual(els.v9SubagentTableHead._ths.find((t) => t.btn?.attrs["data-sort-key"] === "tokens").attrs["aria-sort"], "descending");
 const carbonColor = V9.getModelColor("carbon", "google", false);
 const argonColor = V9.getModelColor("argon", "google", false);
 assert.notStrictEqual(carbonColor, argonColor);
-const preModelRows = els.v9ModelTableBody.innerHTML.split("<tr ").filter((r) => r.includes("data-solo-model="));
-assert.ok(preModelRows[0].includes("Gemini 4 Carbon") && preModelRows[0].includes(`style="background:${carbonColor}"`), "Pre-sort Carbon preserves deterministic active Google color");
-assert.ok(preModelRows[1].includes("Gemini 4 Argon") && preModelRows[1].includes(`style="background:${argonColor}"`), "Pre-sort Argon preserves deterministic active Argon color");
+const preModelRows = els.v9ModelTableBody.innerHTML.split("<tr ").filter((r) => r.includes("data-solo-key="));
+assert.ok(preModelRows[0].includes("Gemini 4 Argon") && preModelRows[0].includes(`style="background:${argonColor}"`), "Default tokens-desc Argon preserves deterministic active Argon color");
+assert.ok(preModelRows[1].includes("Gemini 4 Carbon") && preModelRows[1].includes(`style="background:${carbonColor}"`), "Default tokens-desc Carbon preserves deterministic active Google color");
 modelTable.dispatchClickOnHeader("steps");
 assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon"));
 modelTable.dispatchClickOnHeader("steps");
 assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon"));
-assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("repo-scout") < els.v9SubagentTableBody.innerHTML.indexOf("secondary-sentinel"));
+assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("secondary-sentinel") < els.v9SubagentTableBody.innerHTML.indexOf("repo-scout"));
 subTable.dispatchClickOnHeader("steps");
 assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("repo-scout") < els.v9SubagentTableBody.innerHTML.indexOf("secondary-sentinel"));
 subTable.dispatchClickOnHeader("steps");
 assert.ok(els.v9SubagentTableBody.innerHTML.indexOf("secondary-sentinel") < els.v9SubagentTableBody.innerHTML.indexOf("repo-scout"));
 
-// Switch to tokens mode: Model Workload & Subagent Workload switch active-metric column to Tokens
-V9.state.metric = "tokens";
-V9.Analytics.renderAnalytics(analyticsBundle, () => {}, {});
-assert.ok(!els.v9ModelTableHead.innerHTML.includes('data-sort-key="cost"'), "Analytics models table must omit cost column in tokens mode");
-assert.ok(els.v9ModelTableHead.innerHTML.includes('data-sort-key="tokens"') && els.v9ModelTableHead.innerHTML.includes(">Tokens<"), "Analytics models table must show sortable Tokens column in tokens mode");
-assert.ok(!els.v9ModelTableHead.innerHTML.includes('data-sort-key="steps"'), "Analytics models table must omit steps column in tokens mode");
-assert.ok(els.v9SubagentTableHead.innerHTML.includes('data-sort-key="tokens"') && els.v9SubagentTableHead.innerHTML.includes(">Tokens<"), "Analytics subagents table must show sortable Tokens column in tokens mode");
 modelTable.dispatchClickOnHeader("tokens");
 assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon"));
-const postModelRows = els.v9ModelTableBody.innerHTML.split("<tr ").filter((r) => r.includes("data-solo-model="));
+const postModelRows = els.v9ModelTableBody.innerHTML.split("<tr ").filter((r) => r.includes("data-solo-key="));
 assert.ok(postModelRows[0].includes("Gemini 4 Argon") && postModelRows[0].includes(`style="background:${argonColor}"`), "Sorted Argon preserves deterministic active Argon color");
 assert.ok(postModelRows[1].includes("Gemini 4 Carbon") && postModelRows[1].includes(`style="background:${carbonColor}"`), "Sorted Carbon preserves deterministic active Google color");
 modelTable.dispatchClickOnHeader("calls");
 assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon"));
 modelTable.dispatchClickOnHeader("calls");
 assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon"));
-modelTable.dispatchClickOnHeader("name");
+modelTable.dispatchClickOnHeader("label");
 assert.ok(els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Argon") < els.v9ModelTableBody.innerHTML.indexOf("Gemini 4 Carbon"));
 
 subTable.dispatchClickOnHeader("tokens");

@@ -167,9 +167,9 @@ const [, optSub] = V9.Charts.buildPrimaryDailyOptions(b, "steps", V9.Charts.read
 const chartCols = Object.fromEntries(optSub.series.map((s) => [s.name, s.itemStyle.color]));
 const extractDotCols = () => {
   const out = {};
-  elems.v9SubagentTableBody.querySelectorAll("tr[data-solo-sub]").forEach((tr) => {
-    const role = tr.getAttribute("data-solo-sub");
-    const dot = tr.querySelector(".v9-swatch-dot");
+  elems.v9SubagentTableBody.querySelectorAll("tr[data-solo-key]").forEach((tr) => {
+    const role = tr.getAttribute("data-solo-key");
+    const dot = tr.querySelector(".v9-opp-swatch, .v9-swatch-dot");
     const m = /background:\s*([^;"']+)/i.exec(dot?.getAttribute("style") || "");
     if (role && m) out[role] = m[1].trim();
   });
@@ -189,23 +189,29 @@ b.model_usage_vs_target = [
   { model_key: "carbon", label: "Gemini 4 Carbon", actual_calls: 80, est_tokens: 200000, est_cost_usd: 8.0, actual_pct: 40, target_pct: 50, error_count: 0, error_rate_pct: 0 },
 ];
 const readModelSnapshot = () => ({
-  ths: (mTbl.querySelector("thead") || mTbl).querySelectorAll("th").map((th) => ({
-    col: th.getAttribute("data-col"), scope: th.getAttribute("scope"),
-    ariaSort: th.getAttribute("aria-sort"), sortable: Boolean(th.querySelector("button")),
-    label: th.textContent.trim(),
-  })),
+  ths: (mTbl.querySelector("thead") || mTbl).querySelectorAll("th").map((th) => {
+    const btn = th.querySelector("button[data-sort-key]");
+    return {
+      col: th.getAttribute("data-col") || btn?.getAttribute("data-sort-key") || "",
+      scope: th.getAttribute("scope"),
+      ariaSort: th.getAttribute("aria-sort"),
+      sortable: Boolean(th.querySelector("button")),
+      label: th.textContent.trim(),
+    };
+  }),
   rows: elems.v9ModelTableBody.querySelectorAll("tr")
-    .filter((tr) => !tr.classList.contains("v9-deprecated-summary-row") && !tr.classList.contains("v9-deprecated-child"))
+    .filter((tr) => !tr.classList.contains("v9-deprecated-summary-row") && !tr.classList.contains("v9-deprecated-child") && !tr.classList.contains("v9-opp-dep-row") && !tr.classList.contains("is-deprecated-child"))
     .map((tr) => {
-      const callsTd = tr.querySelector('td[data-col="calls"]');
-      const errsTd = tr.querySelector('td[data-col="errors"]');
+      const tds = tr.querySelectorAll("td");
+      const callsTd = tr.querySelector('td[data-col="calls"]') || tds[6];
+      const errsTd = tr.querySelector('td[data-col="errors"]') || tds[7];
       const errPill = errsTd ? errsTd.querySelector(".v9-inline-err-pill") : null;
       return {
-        key: tr.getAttribute("data-solo-model") || "",
-        tdCols: tr.querySelectorAll("td").map((td) => td.getAttribute("data-col")),
+        key: tr.getAttribute("data-solo-key") || tr.getAttribute("data-solo-model") || "",
+        tdColsCount: tds.length,
         callsTxt: callsTd ? callsTd.textContent.trim() : "",
         callsHasErrPill: Boolean(callsTd && callsTd.querySelector(".v9-inline-err-pill")),
-        errPillTxt: errPill ? errPill.textContent.trim() : "",
+        errTxt: errPill ? errPill.textContent.trim() : (errsTd ? errsTd.textContent.trim() : ""),
       };
     }),
 });
@@ -221,7 +227,7 @@ const modThs = modSteps.ths;
 const modelRows = modSteps.rows;
 console.log(JSON.stringify({ roleMap, chartCols, dotsDefault, dotsSortedRuns, dotsSortedRole, modelRows, subThs, modThs, modTokThs: modTokens.ths, modelTokRows: modTokens.rows }));
 """
-    res = _run_cockpit_vm(tmp_path, "v521_colors.js", probe, extra_files=RECLAMATION_VM_FILES)
+    res = _run_cockpit_vm(tmp_path, "v521_colors.js", probe, extra_files=[*RECLAMATION_VM_FILES, "v9_opposing_caliper.js"])
     rm = res["roleMap"]
     assert rm["gemini-surgeon"] == "#0D9488"
     assert rm["repo-scout"] == "rgba(15, 23, 42, 0.16)"
@@ -241,16 +247,16 @@ console.log(JSON.stringify({ roleMap, chartCols, dotsDefault, dotsSortedRuns, do
         assert res["dotsDefault"][r] == rm[r]
         assert res["dotsSortedRuns"][r] == rm[r]
         assert res["dotsSortedRole"][r] == rm[r]
-    assert [th["col"] for th in res["modThs"]] == ["model", "share", "calls", "errors", "steps"]
-    assert res["modThs"][3]["label"] == "Errors" and res["modThs"][4]["label"] == "Steps"
+    expected_cols = ["label", "tok_per_step", "tokens", "steps", "tokens_pct", "steps_pct", "calls", "errors"]
+    assert [th["col"] for th in res["modThs"]] == expected_cols
+    assert res["modThs"][6]["label"] == "Calls" and res["modThs"][7]["label"] == "Errors"
     assert all(th["col"] not in ("delta", "pool", "rate", "cost") for th in res["modThs"])
     assert len(res["modelRows"]) == 2
-    assert all(mr["tdCols"] == ["model", "share", "calls", "errors", "steps"] for mr in res["modelRows"])
-    assert [th["col"] for th in res["modTokThs"]] == ["model", "share", "calls", "errors", "tokens"]
-    assert res["modTokThs"][3]["label"] == "Errors" and res["modTokThs"][4]["label"] == "Tokens"
-    assert all(mr["tdCols"] == ["model", "share", "calls", "errors", "tokens"] for mr in res["modelTokRows"])
+    assert all(mr["tdColsCount"] == len(expected_cols) for mr in res["modelRows"])
+    assert [th["col"] for th in res["modTokThs"]] == expected_cols
+    assert all(mr["tdColsCount"] == len(expected_cols) for mr in res["modelTokRows"])
     by_mk = {mr["key"]: mr for mr in res["modelRows"]}
-    assert by_mk["hydrogen"]["errPillTxt"] == "3" and by_mk["carbon"]["errPillTxt"] == ""
+    assert by_mk["hydrogen"]["errTxt"] == "3" and by_mk["carbon"]["errTxt"] == "0"
     assert by_mk["hydrogen"]["callsTxt"] == "120" and by_mk["carbon"]["callsTxt"] == "80"
     assert not by_mk["hydrogen"]["callsHasErrPill"] and not by_mk["carbon"]["callsHasErrPill"]
     for ths in (res["subThs"], res["modThs"], res["modTokThs"]):
@@ -554,7 +560,8 @@ V9.Analytics.renderWireSection(hsBundle);
 const wireRows = (elems.v9WireCallsHost.querySelector("tbody") || elems.v9WireCallsHost).querySelectorAll("tr").map((tr) => tr.textContent);
 
 const poolOpt = V9.BillingPoolChart.renderDailyPoolCostChart(homeB);
-const modelSeriesNames = (poolOpt?.series || []).map((s) => s.name);
+const modelSeriesNames = (poolOpt?.series || []).filter((s) => s.type === "bar").map((s) => s.name);
+const poolBidirRoles = [...new Set((poolOpt?.series || []).map((s) => s._bidirRole).filter(Boolean))];
 const dailyPoolTitle = elems.v9DailyPoolTitle?.textContent || "";
 const dailyPoolSub = elems.v9DailyPoolSub?.textContent || "";
 const hasModeGroup = Boolean(document.getElementById("v9DailyCostModeGroup"));
@@ -565,19 +572,20 @@ const modelTableRowsCount = modelTbl ? (modelTbl.querySelector("tbody")?.querySe
 const billChildren = billView.children.map((c) => c.id);
 const d10 = Array.from({ length: 10 }, (_, i) => `2026-12-${String(i + 1).padStart(2, "0")}`);
 const s10 = { model_series: { dates: d10, keys: ["hydrogen", "carbon"], cost_layers: { hydrogen: d10.map(() => 2), carbon: d10.map(() => 1) } } };
-const bw900 = (V9.BillingPoolChart.buildDailyModelCostOption(s10, { widthPx: 900 })?.series || []).map((s) => ({ w: s.itemStyle.borderWidth, c: s.itemStyle.borderColor }));
-const bw390 = (V9.BillingPoolChart.buildDailyModelCostOption(s10, { widthPx: 390 })?.series || []).map((s) => ({ w: s.itemStyle.borderWidth, c: s.itemStyle.borderColor }));
+const barStyleSnap = (opt) => (opt?.series || []).filter((s) => s.type === "bar").map((s) => ({ role: s._bidirRole, br: s.itemStyle?.borderRadius, bw: s.itemStyle?.borderWidth ?? 0 }));
+const bw900 = barStyleSnap(V9.BillingPoolChart.buildDailyModelCostOption(s10, { widthPx: 900 }));
+const bw390 = barStyleSnap(V9.BillingPoolChart.buildDailyModelCostOption(s10, { widthPx: 390 }));
 const d60 = Array.from({ length: 60 }, (_, i) => `2026-10-${String(i + 1).padStart(2, "0")}`);
-const bw60d = (V9.BillingPoolChart.buildDailyModelCostOption({ model_series: { dates: d60, keys: ["hydrogen", "carbon"], cost_layers: { hydrogen: d60.map(() => 1), carbon: d60.map(() => 0.5) } } }, { widthPx: 900 })?.series || []).map((s) => ({ w: s.itemStyle.borderWidth, c: s.itemStyle.borderColor }));
+const bw60d = barStyleSnap(V9.BillingPoolChart.buildDailyModelCostOption({ model_series: { dates: d60, keys: ["hydrogen", "carbon"], cost_layers: { hydrogen: d60.map(() => 1), carbon: d60.map(() => 0.5) } } }, { widthPx: 900 }));
 
 console.log(JSON.stringify({
   hasPacerStatus5h, hasPacerStatus7d, pacerBarsCount, pacerExpChipCount, pacerPanels, scopedPillHtml, navPoolText,
-  errWrap, errYticks, errGrids, errXlabels, errBarSeam, errStrokeNone, wireRows, modelSeriesNames, billChildren,
+  errWrap, errYticks, errGrids, errXlabels, errBarSeam, errStrokeNone, wireRows, modelSeriesNames, poolBidirRoles, billChildren,
   dailyPoolTitle, dailyPoolSub, hasModeGroup, hasSetCostChartMode, legendHiddenEmpty, modelTableRowsCount,
   bw900, bw390, bw60d,
 }));
 """
-    res = _run_cockpit_vm(tmp_path, "v521_p4.js", probe, extra_files=RECLAMATION_VM_FILES)
+    res = _run_cockpit_vm(tmp_path, "v521_p4.js", probe, extra_files=[*RECLAMATION_VM_FILES, "v9_period_grid.js", "v9_bidirectional_plot.js", "v9_opposing_caliper.js"])
     assert not res["hasPacerStatus5h"] and not res["hasPacerStatus7d"]
     assert res["pacerBarsCount"] == 0 and res["pacerExpChipCount"] == 0 and res["pacerPanels"] == ["5h", "7d"]
     assert all(lbl in res["scopedPillHtml"] for lbl in ("Gemini Pool", "Partner Pool", "Metered API"))
@@ -585,9 +593,9 @@ console.log(JSON.stringify({
     assert "Gemini " in res["navPoolText"] and "Partner " in res["navPoolText"] and ("API " in res["navPoolText"] or "Cap" in res["navPoolText"])
     assert res["errWrap"] and res["errYticks"] == 3 and res["errGrids"] == 4 and res["errXlabels"] >= 2 and not res["errBarSeam"] and res["errStrokeNone"]
     assert len(res["wireRows"]) == 1 and "get_nexus_stats" in res["wireRows"][0]
-    assert len(res["modelSeriesNames"]) >= 1
-    assert res["dailyPoolTitle"] == "Daily Cost by Model" and "Daily" in res["dailyPoolSub"]
+    assert len(res["modelSeriesNames"]) >= 1 and "tokens" in res["poolBidirRoles"] and "steps" in res["poolBidirRoles"]
+    assert res["dailyPoolTitle"] == "Daily Workload & Cost by Model" and "Daily" in res["dailyPoolSub"]
     assert not res["hasModeGroup"] and not res["hasSetCostChartMode"] and res["legendHiddenEmpty"] and res["modelTableRowsCount"] >= 1
     assert res["billChildren"].index("v9BillingDailyPoolCard") > res["billChildren"].index("v9BillingKpiGrid")
     for bws in (res["bw900"], res["bw390"], res["bw60d"]):
-        assert bws == [{"w": 1, "c": "#ffffff"}, {"w": 1, "c": "#ffffff"}]
+        assert len(bws) == 4 and all(b["br"] == 0 and b["bw"] == 0 for b in bws)

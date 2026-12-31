@@ -79,7 +79,7 @@ ctx.window = ctx.globalThis = ctx;
 
 
 def test_v500_charts_zero_trimming_intermixed_all_zero_and_locale(tmp_path: Path) -> None:
-    """Stacked bars trim leading/trailing zero bins across Model/Subagent/Project, preserve intermixed zeros, handle all-zero safely, and honor V9.fmtDate/V9.fmtUsd."""
+    """Stacked bars trim leading/trailing zero bins across Model/Subagent/Project, preserve intermixed zeros, handle all-zero safely, and honor V9.fmtDate/V9.fmtNum."""
     body = """
 const V9 = ctx.AgyV9;
 const C = V9.Charts;
@@ -120,27 +120,27 @@ const bundle = {
   model_series: {
     dates: dDays, keys: ["carbon", "neon"],
     layers: { carbon: [0, 0, 5, 0, 7, 0, 0], neon: [0, 0, 0, 0, 3, 0, 0] },
-    cost_layers: { carbon: [0, 0, 12.5, 0, 18.0, 0, 0], neon: [0, 0, 0, 0, 4.25, 0, 0] },
+    token_layers: { carbon: [0, 0, 12.5, 0, 18.0, 0, 0], neon: [0, 0, 0, 0, 4.25, 0, 0] },
   },
   subagent_series: {
     dates: dDays, keys: ["neon-surgeon"],
     layers: { "neon-surgeon": [0, 0, 0, 9, 0, 2, 0] },
-    cost_layers: { "neon-surgeon": [0, 0, 0, 3.5, 0, 1.2, 0] },
+    token_layers: { "neon-surgeon": [0, 0, 0, 3.5, 0, 1.2, 0] },
   },
   project_hierarchy: {
     dates: dDays,
     top_projects: [{
       project_id: "p1", project_name: "Nexus", color_slot: 0,
       steps_series: [0, 8, 0, 0, 1, 0, 0],
-      cost_series: [0, 4.5, 0, 0, 0.5, 0, 0],
+      tokens_series: [0, 4.5, 0, 0, 0.5, 0, 0],
     }],
   },
 };
-V9.state.metric = "cost";
+V9.state.metric = "tokens";
 V9.setDisplayPrefs({ dateFormat: "dmy", usdStyle: "cents" });
-const [optModel, optSub, optProj] = C.buildPrimaryDailyOptions(bundle, "cost", t, 900);
-const modelUsdTip = optModel.tooltip.valueFormatter(1234.5);
-const modelUsdY = optModel.yAxis.axisLabel.formatter(1234.5);
+const [optModel, optSub, optProj] = C.buildPrimaryDailyOptions(bundle, "tokens", t, 900);
+const modelNumTip = optModel.tooltip.valueFormatter(1234.5);
+const modelNumY = optModel.yAxis.axisLabel.formatter(1234.5);
 
 // 5. All-zero bundle renders cleanly without throwing
 const zeroBundle = {
@@ -160,15 +160,15 @@ const scopedBundle = {
   project_sessions_series: {
     dates: dDays, keys: ["s1"], labels: { s1: "Sess 1" }, colors: { s1: 0 },
     layers: { s1: [0, 0, 3, 0, 4, 0, 0] },
-    cost_layers: { s1: [0, 0, 1.5, 0, 2.0, 0, 0] },
+    token_layers: { s1: [0, 0, 1.5, 0, 2.0, 0, 0] },
   },
 };
 const [, , optScopedProj] = C.buildPrimaryDailyOptions(scopedBundle, "steps", t, 900);
 
-// 7. Custom V9.fmtDate & V9.fmtUsd overrides respected in tooltip & yAxis
+// 7. Custom V9.fmtDate & V9.fmtNum overrides respected in tooltip & yAxis
 V9.fmtDate = (iso) => `FMT(${iso})`;
-V9.fmtUsd = (val) => `USD[${Number(val).toFixed(2)}]`;
-const [optCustom] = C.buildPrimaryDailyOptions(bundle, "cost", t, 900);
+V9.fmtNum = (val) => `NUM[${Number(val).toFixed(1)}]`;
+const [optCustom] = C.buildPrimaryDailyOptions(bundle, "tokens", t, 900);
 
 console.log(JSON.stringify({
   dRes, wLen: wRes.dates.length, wFirst: wRes.dates[0], wLast: wRes.dates[wRes.dates.length - 1], wNote: wRes.binNote,
@@ -176,12 +176,12 @@ console.log(JSON.stringify({
   zRes, zEmptyKeys,
   modelX: optModel.xAxis.data, modelTick0: optModel.xAxis.axisLabel.formatter(optModel.xAxis.data[0]),
   modelCarbon: optModel.series[0].data, modelNeon: optModel.series[1].data,
-  modelUsdTip, modelUsdY,
+  modelNumTip, modelNumY,
   subX: optSub.xAxis.data, subData: optSub.series[0].data,
   projX: optProj.xAxis.data, projData: optProj.series[0].data,
   scopedProjX: optScopedProj.xAxis.data, scopedProjData: optScopedProj.series[0].data,
   zeroCapturedX: captured.v9ModelChart.xAxis.data,
-  customX: optCustom.xAxis.data, customUsd: optCustom.tooltip.valueFormatter(9.5),
+  customX: optCustom.xAxis.data, customNum: optCustom.tooltip.valueFormatter(9.5),
 }));
 """
     out = _run_node(tmp_path, "v500_charts.cjs", ["v9_state.js", "v9_analytics_state.js", "v9_project_view.js", "v9_charts.js"], body)
@@ -199,7 +199,7 @@ console.log(JSON.stringify({
     assert out["modelTick0"] == "3 Oct"
     assert out["modelCarbon"] == [12.5, 0, 18.0]
     assert out["modelNeon"] == [0, 0, 4.25]
-    assert out["modelUsdTip"] == "$1,234.50" and out["modelUsdY"] == "$1,234.50"
+    assert out["modelNumTip"] == "1,235" and out["modelNumY"] == "1,235"
 
     assert out["subX"] == ["4 Oct 2026", "5 Oct 2026", "6 Oct 2026"]
     assert out["subData"] == [3.5, 0, 1.2]
@@ -209,7 +209,7 @@ console.log(JSON.stringify({
     assert out["scopedProjData"] == [3, 0, 4]
     assert out["zeroCapturedX"] == []
     assert out["customX"] == ["FMT(2026-10-03)", "FMT(2026-10-04)", "FMT(2026-10-05)"]
-    assert out["customUsd"] == "USD[9.50]"
+    assert out["customNum"] == "NUM[9.5]"
 
 
 def test_v500_heatmap_calendar_year_vs_rolling_and_locale(tmp_path: Path) -> None:

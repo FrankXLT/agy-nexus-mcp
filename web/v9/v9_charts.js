@@ -2,7 +2,7 @@
 /* AGY-Nexus /web/v9 -- 1-Col Daily ECharts Spine Stack, >=1100px Secondary Pair & Full-Width Wire */
 (() => {
   const V9 = (window.AgyV9 = window.AgyV9 || {});
-  const chartMap = new Map(), resizeMap = new Map(), pendingMap = new Map();
+  const chartMap = new Map(), resizeMap = new Map(), pendingMap = new Map(), bidirOptMap = new Map();
   const PRIMARY_CHART_IDS = ["v9ModelChart", "v9SubagentChart", "v9ProjectChart"];
   const OPTIONAL_CHART_IDS = ["v9CadenceChart", "v9WireScatterWrap"];
   const boundModelCharts = typeof WeakSet === "function" ? new WeakSet() : null;
@@ -18,7 +18,7 @@
 
   function clearWatcher(map, id) { const u = map.get(id); if (typeof u === "function") u(); map.delete(id); }
 
-  function disposeChartEntry(id) { const ex = chartMap.get(id); if (ex && !ex.isDisposed()) ex.dispose(); chartMap.delete(id); clearWatcher(resizeMap, id); }
+  function disposeChartEntry(id) { const ex = chartMap.get(id); if (ex && !ex.isDisposed()) ex.dispose(); chartMap.delete(id); bidirOptMap.delete(id); clearWatcher(resizeMap, id); }
   function measureSizeDelta(host, chart) {
     const w = Math.round(host.clientWidth || 0), h = Math.round(host.clientHeight || 0);
     const cw = chart?.getWidth ? Math.round(chart.getWidth() || 0) : 0, ch = chart?.getHeight ? Math.round(chart.getHeight() || 0) : 0;
@@ -45,7 +45,12 @@
     bindHostWatcher(resizeMap, id, host, () => {
       if (!chart || chart.isDisposed() || host.isConnected === false || !isHostMeasurable(host)) return;
       const { w, h, mismatch } = measureSizeDelta(host, chart);
-      if (mismatch) { chart.resize({ width: w, height: h }); if (V9.state.bundle) scheduleRealign(); }
+      if (mismatch) {
+        chart.resize({ width: w, height: h });
+        const bOpt = bidirOptMap.get(id);
+        if (bOpt?.independentYSpan && V9.BidirectionalPlot?.syncBidirectionalGutters) { if (bOpt._bidirMeta) { bOpt._bidirMeta.chartWidthPx = w; bOpt._bidirMeta.heightPx = h; } V9.BidirectionalPlot.syncBidirectionalGutters(bOpt, w); chart.setOption({ grid: bOpt.grid, graphic: bOpt.graphic }, false); }
+        if (V9.state.bundle) scheduleRealign();
+      }
     });
   }
 
@@ -184,61 +189,27 @@
   function makeStackedBarOption(dates, seriesList, unitLabel, t, widthPx) {
     const formatted = dates.map((d) => formatShortDateLabel(d, false)), axisFont = readCss("--font-mono", "monospace"), isCost = unitLabel === "USD", w = widthPx > 0 ? widthPx : 900, targetTicks = w < 440 ? 4 : w < 760 ? 6 : w < 1200 ? 9 : 12;
     const fmtVal = (v) => (isCost ? (typeof V9.fmtUsd === "function" ? V9.fmtUsd(v) : `$${Number(v || 0).toFixed(2)}`) : (typeof V9.fmtNum === "function" ? V9.fmtNum(v) : String(Math.round(Number(v || 0)))));
-    return {
-      animation: false, backgroundColor: "transparent",
-      tooltip: { trigger: "axis", renderMode: "richText", axisPointer: { type: "shadow" }, confine: true, backgroundColor: t.elev, borderColor: t.spine, borderWidth: 1, valueFormatter: fmtVal, textStyle: { color: t.text, fontSize: sfs(12), fontFamily: axisFont } },
-      legend: { show: false },
-      grid: { left: 52, right: 16, top: 32, bottom: 28, containLabel: false },
-      xAxis: { type: "category", data: formatted, axisLine: { lineStyle: { color: t.spine } }, axisTick: { show: false }, axisLabel: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont, hideOverlap: true, interval: formatted.length > targetTicks * 2 ? Math.max(1, Math.floor(formatted.length / targetTicks)) : "auto", formatter: shortenDisplayDate } },
-      yAxis: {
-        type: "value", name: unitLabel, nameLocation: "end", nameGap: 12, nameTextStyle: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont },
-        splitNumber: 4, axisLine: { show: false }, axisLabel: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont, margin: 8, formatter: fmtVal },
-        splitLine: { lineStyle: { color: t.grid, type: "dashed" } },
-      },
-      series: seriesList,
-    };
+    return { animation: false, backgroundColor: "transparent", tooltip: { trigger: "axis", renderMode: "richText", axisPointer: { type: "shadow" }, confine: true, backgroundColor: t.elev, borderColor: t.spine, borderWidth: 1, valueFormatter: fmtVal, textStyle: { color: t.text, fontSize: sfs(12), fontFamily: axisFont } }, legend: { show: false }, grid: { left: 52, right: 16, top: 32, bottom: 28, containLabel: false }, xAxis: { type: "category", data: formatted, axisLine: { lineStyle: { color: t.spine } }, axisTick: { show: false }, axisLabel: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont, hideOverlap: true, interval: formatted.length > targetTicks * 2 ? Math.max(1, Math.floor(formatted.length / targetTicks)) : "auto", formatter: shortenDisplayDate } }, yAxis: { type: "value", name: unitLabel, nameLocation: "end", nameGap: 12, nameTextStyle: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont }, splitNumber: 4, axisLine: { show: false }, axisLabel: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont, margin: 8, formatter: fmtVal }, splitLine: { lineStyle: { color: t.grid, type: "dashed" } } }, series: seriesList };
   }
-
   const isLivePeriodBundle = (b) => b?.live !== false && (!b?.period || (b.period.live !== false && Number(b.period.offset || 0) >= 0));
   const hasBinStamp = (tb) => Boolean(tb && typeof tb === "object" && (tb.start_iso ?? tb.end_iso ?? tb.bucket ?? tb.date ?? tb.ts ?? tb.epoch ?? tb.start_ts ?? tb.start_epoch ?? tb.end_epoch) != null);
   function extractExplicitBins(payload) {
-    if (!payload || typeof payload !== "object") return null;
-    let found = false;
-    const mapEntry = (e) => {
-      if (!e || typeof e !== "object") return e;
-      const next = { ...e };
-      ["time_bins", "hourly_timeline", "daily_timeline"].forEach((f) => {
-        if (Array.isArray(e[f])) { const k = e[f].filter(hasBinStamp); if (k.length) found = true; next[f] = k; }
-      });
-      return next;
-    };
+    if (!payload || typeof payload !== "object") return null; let found = false;
+    const mapEntry = (e) => { if (!e || typeof e !== "object") return e; const next = { ...e }; ["time_bins", "hourly_timeline", "daily_timeline"].forEach((f) => { if (Array.isArray(e[f])) { const k = e[f].filter(hasBinStamp); if (k.length) found = true; next[f] = k; } }); return next; };
     const out = { ...payload };
     if (payload.pools && typeof payload.pools === "object") out.pools = Object.fromEntries(Object.entries(payload.pools).filter(([, w]) => w && typeof w === "object").map(([pk, w]) => [pk, Object.fromEntries(Object.entries(w).map(([wk, e]) => [wk, mapEntry(e)]))]));
     if (payload.windows && typeof payload.windows === "object") out.windows = Object.fromEntries(Object.entries(payload.windows).map(([wk, l]) => [wk, Array.isArray(l) ? l.map(mapEntry) : l]));
     return found ? out : null;
   }
-
   function bindModelLegendSolo(chart) {
     if (!chart || typeof chart.on !== "function" || (boundModelCharts && boundModelCharts.has(chart))) return;
     if (boundModelCharts) boundModelCharts.add(chart);
     chart.on("legendselectchanged", (ev) => {
-      const sel = (ev && ev.selected) || {}, allLbls = Object.keys(modelLabelToKey), active = allLbls.filter((lbl) => sel[lbl] === true);
-      const next = active.length === 1 && allLbls.length > 1 ? modelLabelToKey[active[0]] : "";
-      if (next !== legendSoloModel) {
-        legendSoloModel = next;
-        const cur = V9.state?.bundle || null;
-        if (cur && (isLivePeriodBundle(cur) || extractExplicitBins(V9.state?.quotaBinsCache))) renderModelChart(cur);
-      }
+      const sel = (ev && ev.selected) || {}, allLbls = Object.keys(modelLabelToKey), active = allLbls.filter((lbl) => sel[lbl] === true), next = active.length === 1 && allLbls.length > 1 ? modelLabelToKey[active[0]] : "";
+      if (next !== legendSoloModel) { legendSoloModel = next; const cur = V9.state?.bundle || null; if (cur && (isLivePeriodBundle(cur) || extractExplicitBins(V9.state?.quotaBinsCache))) renderModelChart(cur); }
     });
   }
-
-  const MODEL_COLOR_FALLBACKS = [
-    [/(^|_)carbon($|_)/, "--v9-g-1", "#2563EB", "#60A5FA"],
-    [/(^|_)neon($|_)/, "--v9-g-2", "#0284C7", "#38BDF8"],
-    [/(^|_)hydrogen($|_)/, "--v9-g-3", "#0D9488", "#2DD4BF"],
-    [/(^|_)(claude_opus_5_5|opus)($|_)/, "--v9-p-1", "#6D28D9", "#A78BFA"],
-    [/(^|_)(claude_sonnet_5_5|sonnet)($|_)/, "--v9-p-2", "#8B5CF6", "#C4B5FD"],
-  ];
+  const MODEL_COLOR_FALLBACKS = [[/(^|_)carbon($|_)/, "--v9-g-1", "#2563EB", "#60A5FA"], [/(^|_)neon($|_)/, "--v9-g-2", "#0284C7", "#38BDF8"], [/(^|_)hydrogen($|_)/, "--v9-g-3", "#0D9488", "#2DD4BF"], [/(^|_)(claude_opus_5_5|opus)($|_)/, "--v9-p-1", "#6D28D9", "#A78BFA"], [/(^|_)(claude_sonnet_5_5|sonnet)($|_)/, "--v9-p-2", "#8B5CF6", "#C4B5FD"]];
 
   function resolveModelSeriesColor(modelKey, meta, stepIdx) {
     const keyStr = String(modelKey || meta?.model_key || meta?.key || "");
@@ -280,77 +251,99 @@
     return { slotTotals, slotPoolWeights, poolWeights };
   }
 
-  function buildModelChartOption(b, metric, t, fullW, unit) {
-    const st = (V9.state = V9.state || {}), useCost = metric === "cost", useTok = metric === "tokens", isLivePeriod = isLivePeriodBundle(b);
-    const mSeries = b.model_series || {}, mKeys = mSeries.keys || [];
-    const mRawLayers = useCost ? (mSeries.cost_layers || mSeries.token_layers || mSeries.layers || {}) : (useTok ? (mSeries.token_layers || mSeries.layers || {}) : (mSeries.layers || {}));
-    const plotW = toPlotW(fullW);
-    const mBinned = binSeriesForDisplay(mSeries.dates || [], mRawLayers, mKeys, Boolean(b?.project_scope), { plotWidth: plotW });
-    const modelRows = [b.model_usage_vs_target, b.model_balance, b.model_breakdown, b.project_scope?.model_breakdown].find((a) => Array.isArray(a) && a.length) || [];
-    const mLabels = {}, mColors = {}, lblToKey = {}, mPools = {};
-    mKeys.forEach((k, idx) => {
-      const meta = modelRows.find((m) => m && (m.model_key === k || m.key === k)), rawLbl = meta ? (meta.label || meta.short_label || k) : k;
-      mLabels[k] = normModelLbl(rawLbl) || rawLbl; mColors[k] = resolveModelSeriesColor(k, meta, idx);
-      lblToKey[mLabels[k]] = k; mPools[k] = isPartnerPool(k, meta) ? "claude" : "google";
-    });
+  const sumArrPos = (a) => (Array.isArray(a) ? a.reduce((acc, v) => { const n = Number(v); return acc + (Number.isFinite(n) && n > 0 ? n : 0); }, 0) : 0);
+  const calcActiveAvg = (list, n) => {
+    let sum = 0, cnt = 0;
+    for (let i = 0; i < n; i += 1) { let s0 = 0; list.forEach((s) => { const v = Number(s?.data?.[i]); if (Number.isFinite(v) && v > 0) s0 += v; }); if (s0 > 0) { sum += s0; cnt += 1; } }
+    return cnt > 0 ? sum / cnt : 0;
+  };
+  function buildBidirOpt(BP, rawDates, keys, tokRaw, stpRaw, labelsMap, colorsMap, depMap, soloKey, keepEmpty, t, fullW, hostId) {
+    const plotW = toPlotW(fullW), dLayers = {}, dKeys = [];
+    keys.forEach((k) => { dLayers[`t:${k}`] = Array.isArray(tokRaw?.[k]) ? tokRaw[k] : []; dLayers[`s:${k}`] = Array.isArray(stpRaw?.[k]) ? stpRaw[k] : []; dKeys.push(`t:${k}`, `s:${k}`); });
+    const binned = binSeriesForDisplay(rawDates, dLayers, dKeys, keepEmpty, { plotWidth: plotW });
+    const bDates = binned.dates || [], labels = bDates.map((d) => formatShortDateLabel(d, true)), bucketMeta = bDates.map((d) => ({ label: formatShortDateLabel(d, false), rawDate: d }));
+    const prefs = V9.WorkloadUnified?.getBidirPrefs?.() || V9.state?.bidirOpts || {}, hideDep = Boolean(prefs.hideDeprecated), mode = prefs.mode === "combined" ? "combined" : "by_model";
+    const fbCol = (i) => (typeof V9.getSeriesColor === "function" ? V9.getSeriesColor(i) : "#2563EB"), effSolo = mode === "combined" ? "" : (soloKey || "");
+    const orderedKeys = keys.map((k, idx) => ({ k, idx, dep: Boolean(depMap?.[k]), tok: sumArrPos(binned.layers?.[`t:${k}`]) })).sort((a, b) => (a.dep !== b.dep ? (a.dep ? 1 : -1) : (b.tok - a.tok || a.idx - b.idx)));
+    const mk = (pfx) => orderedKeys.map(({ k, idx, dep }) => ({ key: k, name: labelsMap[k] || k, color: colorsMap[k] || fbCol(idx), data: binned.layers?.[`${pfx}:${k}`] || [], deprecated: dep }));
+    const tokS = mk("t"), stpS = mk("s"), vis = (a) => a.filter((s) => (!hideDep || !s.deprecated) && (!effSolo || s.key === effSolo));
+    const host = document.getElementById(hostId), hPx = host && host.clientHeight > 0 ? Math.round(host.clientHeight) : 0;
+    const opt = BP.buildOption({ labels, bucketMeta, tokensSeries: tokS, stepsSeries: stpS, mode, showAvg: prefs.showAvg !== false, hideDeprecated: hideDep, soloKey: soloKey || "", activeAvgTokens: calcActiveAvg(vis(tokS), bDates.length), activeAvgSteps: calcActiveAvg(vis(stpS), bDates.length), chartWidthPx: fullW, heightPx: hPx, dark: isDarkTheme(), cssTokens: { surface: t.surface, text: t.text, muted: t.muted, gridLine: t.grid, spine: t.spine, accent: t.accent, accent2: t.chart2 } });
+    opt._rawDates = bDates; opt._binned = binned;
+    return opt;
+  }
+  function attachModelQuotaCaret(optModel, b, mKeys, mPools, modelRows, effectiveSolo, isLivePeriod, t, fullW, layersForW, useTokW, datesRef, binned, BP) {
+    const st = (V9.state = V9.state || {}), QC = V9.QuotaCaret; if (!QC) return;
+    QC.bindCaretToggle?.(() => { if (st.bundle) renderModelChart(st.bundle); });
+    const explicitBins = isLivePeriod ? null : extractExplicitBins(st.quotaBinsCache), cw = buildCaretWeights(datesRef.length, mKeys, layersForW, mPools, modelRows, effectiveSolo, false, useTokW);
+    const hideDots = Boolean(binned.hideDots || V9.PeriodGrid?.shouldHideDotsForBars?.(datesRef.length, toPlotW(fullW)));
+    const overlay = (isLivePeriod || explicitBins) ? QC.buildChartOverlay?.(datesRef, t, { soloModel: effectiveSolo, bundle: b, stepHours: binned.stepHours || (binned.binNote === "1h" ? 1 : 24), hideDots, isLivePeriod, ...cw, ...(explicitBins ? { binsPayload: explicitBins } : {}) }) : null;
+    if (overlay && overlay.rightYAxis && overlay.scatterSeries) {
+      if (BP) { optModel.yAxis.push({ ...overlay.rightYAxis, gridIndex: 0 }); optModel.series.push({ ...overlay.scatterSeries, xAxisIndex: 0, yAxisIndex: 2, _bidirRole: "overlay" }); if (optModel._bidirMeta) optModel._bidirMeta.hasOverlay = true; BP.syncBidirectionalGutters(optModel, fullW); }
+      else { optModel.yAxis = [optModel.yAxis, overlay.rightYAxis]; optModel.series.push(overlay.scatterSeries); optModel.grid.right = Math.max(Number(optModel.grid?.right || 16), 44); }
+    } else if (isLivePeriod && !st.demoMode && !st.quotaBinsCache && st.modelCaretMode !== "off" && isLiveAuth(st)) {
+      QC.fetchQuotaBins?.(false, () => { const cur = st.bundle || null; if (cur && isLivePeriodBundle(cur) && (!st.surfaceView || st.surfaceView === "analytics")) renderModelChart(cur); });
+    }
+  }
+  function buildModelChartOption(b, metric, t, fullW, unit, BP) {
+    const st = (V9.state = V9.state || {}), useTok = metric === "tokens", isLivePeriod = isLivePeriodBundle(b);
+    const mSeries = b.model_series || {}, mKeys = mSeries.keys || [], modelRows = [b.model_usage_vs_target, b.model_balance, b.model_breakdown, b.project_scope?.model_breakdown].find((a) => Array.isArray(a) && a.length) || [];
+    const mLabels = {}, mColors = {}, lblToKey = {}, mPools = {}, mDep = {};
+    mKeys.forEach((k, idx) => { const meta = modelRows.find((m) => m && (m.model_key === k || m.key === k)), rawLbl = meta ? (meta.label || meta.short_label || k) : k; mLabels[k] = normModelLbl(rawLbl) || rawLbl; mColors[k] = resolveModelSeriesColor(k, meta, idx); lblToKey[mLabels[k]] = k; mPools[k] = isPartnerPool(k, meta) ? "claude" : "google"; mDep[k] = Boolean(meta?.is_deprecated || meta?.deprecated || meta?.is_sunset || meta?.is_retired); });
     modelLabelToKey = lblToKey;
     if (st.soloModel && !mKeys.includes(st.soloModel)) st.soloModel = "";
     if (legendSoloModel && !mKeys.includes(legendSoloModel)) legendSoloModel = "";
     const effectiveSolo = st.soloModel || legendSoloModel;
-    const optModel = makeStackedBarOption(mBinned.dates, buildStackedSeriesList(mKeys, mBinned.layers, mLabels, mColors, st.soloModel, t), unit, t, fullW);
-    optModel.yUnit = `model_${unit}`;
-    const QC = V9.QuotaCaret;
-    if (QC) {
-      QC.bindCaretToggle?.(() => { if (st.bundle) renderModelChart(st.bundle); });
-      const explicitBins = isLivePeriod ? null : extractExplicitBins(st.quotaBinsCache);
-      const cw = buildCaretWeights(mBinned.dates.length, mKeys, mBinned.layers, mPools, modelRows, effectiveSolo, useCost, useTok);
-      const hideDots = Boolean(mBinned.hideDots || V9.PeriodGrid?.shouldHideDotsForBars?.(mBinned.dates.length, plotW));
-      const overlay = (isLivePeriod || explicitBins) ? QC.buildChartOverlay?.(mBinned.dates, t, { soloModel: effectiveSolo, bundle: b, stepHours: mBinned.stepHours || (mBinned.binNote === "1h" ? 1 : 24), hideDots, isLivePeriod, ...cw, ...(explicitBins ? { binsPayload: explicitBins } : {}) }) : null;
-      if (overlay && overlay.rightYAxis && overlay.scatterSeries) {
-        optModel.yAxis = [optModel.yAxis, overlay.rightYAxis]; optModel.series.push(overlay.scatterSeries);
-        optModel.grid.right = Math.max(Number(optModel.grid?.right || 16), 44);
-      } else if (isLivePeriod && !st.demoMode && !st.quotaBinsCache && st.modelCaretMode !== "off" && isLiveAuth(st)) {
-        QC.fetchQuotaBins?.(false, () => { const cur = st.bundle || null; if (cur && isLivePeriodBundle(cur) && (!st.surfaceView || st.surfaceView === "analytics")) renderModelChart(cur); });
-      }
+    if (BP?.buildOption) {
+      const optM = buildBidirOpt(BP, mSeries.dates || [], mKeys, mSeries.token_layers || {}, mSeries.layers || {}, mLabels, mColors, mDep, effectiveSolo, Boolean(b?.project_scope), t, fullW, "v9ModelChart");
+      const tL = {}, sL = {}; mKeys.forEach((k) => { tL[k] = optM._binned.layers?.[`t:${k}`] || []; sL[k] = optM._binned.layers?.[`s:${k}`] || []; });
+      const hasTok = mKeys.some((k) => sumArrPos(tL[k]) > 0);
+      attachModelQuotaCaret(optM, b, mKeys, mPools, modelRows, effectiveSolo, isLivePeriod, t, fullW, hasTok ? tL : sL, hasTok, optM._rawDates, optM._binned, BP);
+      delete optM._binned; return optM;
     }
-    optModel.series = sortStacked(optModel.series);
-    return optModel;
+    const mRawLayers = useTok ? (mSeries.token_layers || mSeries.layers || {}) : (mSeries.layers || {}), mBinned = binSeriesForDisplay(mSeries.dates || [], mRawLayers, mKeys, Boolean(b?.project_scope), { plotWidth: toPlotW(fullW) });
+    const optModel = makeStackedBarOption(mBinned.dates, buildStackedSeriesList(mKeys, mBinned.layers, mLabels, mColors, st.soloModel, t), unit, t, fullW); optModel.yUnit = `model_${unit}`;
+    attachModelQuotaCaret(optModel, b, mKeys, mPools, modelRows, effectiveSolo, isLivePeriod, t, fullW, mBinned.layers, useTok, mBinned.dates, mBinned, null);
+    optModel.series = sortStacked(optModel.series); return optModel;
   }
-
   function buildPrimaryDailyOptions(b, metric, t, fullW) {
-    const st = (V9.state = V9.state || {}), useCost = metric === "cost", useTok = metric === "tokens", unit = useCost ? "USD" : (useTok ? "tokens" : "steps"), plotW = toPlotW(fullW);
-    const mDates = (b.model_series && b.model_series.dates) || [], optModel = buildModelChartOption(b, metric, t, fullW, unit);
+    const st = (V9.state = V9.state || {}), BP = V9.BidirectionalPlot?.buildOption ? V9.BidirectionalPlot : null, useTok = !BP && metric === "tokens", unit = useTok ? "tokens" : "steps", plotW = toPlotW(fullW);
+    const mDates = (b.model_series && b.model_series.dates) || [], optModel = buildModelChartOption(b, metric, t, fullW, unit, BP);
     const sSeries = b.subagent_series || {}, sKeys = sSeries.keys || [], sColors = {}, subMeta = {}, normRole = (r) => (typeof V9.resolveCanonicalRole === "function" ? (V9.resolveCanonicalRole(r) || r) : r);
     (b.subagent_list || b.project_scope?.subagent_list || []).forEach((item) => { if (item && item.role) { const rk = normRole(item.role); if (!subMeta[rk] || item.role === rk) subMeta[rk] = item; } });
-    const sRawLayers = useCost ? (sSeries.cost_layers || sSeries.token_layers || sSeries.layers || {}) : (useTok ? (sSeries.token_layers || sSeries.layers || {}) : (sSeries.layers || {}));
-    const sBinned = binSeriesForDisplay(sSeries.dates || mDates, sRawLayers, sKeys, Boolean(b?.project_scope), { plotWidth: plotW });
     sKeys.forEach((k, idx) => { sColors[k] = typeof V9.getRolePoolColor === "function" ? V9.getRolePoolColor(subMeta[normRole(k)] || subMeta[k] || k) : (V9.getSeriesColor ? V9.getSeriesColor(idx) : "#2563EB"); });
     if (st.soloSubagent && !sKeys.includes(st.soloSubagent)) st.soloSubagent = "";
-    const optSub = makeStackedBarOption(sBinned.dates, sortStacked(buildStackedSeriesList(sKeys, sBinned.layers, {}, sColors, st.soloSubagent, t)), unit, t, fullW);
-    optSub.yUnit = `subagent_${unit}`;
-    let optProj;
-    if (b.project_scope && b.project_sessions_series && V9.ProjectView?.buildProjectSessionsChartOption) {
-      const binProj = (d, l, k, ke, o) => binSeriesForDisplay(d, l, k, ke, { plotWidth: plotW, ...(o || {}) });
-      optProj = V9.ProjectView.buildProjectSessionsChartOption(b, metric, t, fullW, { makeStackedBarOption, binSeriesForDisplay: binProj, buildStackedSeriesList });
-      if (Array.isArray(optProj?.series)) optProj.series = sortStacked(optProj.series);
+    let optSub, optProj;
+    if (BP) {
+      optSub = buildBidirOpt(BP, sSeries.dates || mDates, sKeys, sSeries.token_layers || {}, sSeries.layers || {}, {}, sColors, {}, st.soloSubagent, Boolean(b?.project_scope), t, fullW, "v9SubagentChart"); delete optSub._binned;
+      if (b.project_scope && b.project_sessions_series) {
+        const pss = b.project_sessions_series, keys = pss.keys || [], lbls = pss.labels || {}, cMap = pss.colors || {}, sPools = pss.session_pools || {}, dLbl = {}, cols = {}, sMap = new Map();
+        (pss.sessions || []).forEach((s) => { if (s?.conversation_id) sMap.set(s.conversation_id, s); if (s?.session_id) sMap.set(s.session_id, s); });
+        keys.forEach((k, idx) => { const f = String(lbls[k] || k); dLbl[k] = f.length > 26 ? `${f.slice(0, 24)}..` : f; cols[k] = k === "__other_sessions__" ? "#94A3B8" : (typeof V9.getSessionPoolColor === "function" ? V9.getSessionPoolColor(sPools[k] ? { dominant_pool: sPools[k] } : (sMap.get(k) || { dominant_pool: "google" }), idx) : V9.getSeriesColor(cMap[k] !== undefined ? cMap[k] : idx)); });
+        optProj = buildBidirOpt(BP, pss.dates || mDates, keys, pss.token_layers || {}, pss.layers || {}, dLbl, cols, {}, st.soloProject && keys.includes(st.soloProject) ? st.soloProject : "", true, t, fullW, "v9ProjectChart"); delete optProj._binned;
+      } else {
+        const pHier = b.project_hierarchy || {}, oth = pHier.other_projects, hasAny = (p) => (Array.isArray(p?.steps_series) && p.steps_series.some((v) => Number(v || 0) > 0)) || (Array.isArray(p?.tokens_series) && p.tokens_series.some((v) => Number(v || 0) > 0));
+        const rawProjs = [...(pHier.top_projects || []), ...(Array.isArray(oth) ? oth : (Array.isArray(oth?.projects) && oth.projects.some((p) => !p?.is_rollup && (Array.isArray(p?.steps_series) || Array.isArray(p?.tokens_series))) ? oth.projects.filter((p) => p && !p.is_rollup) : (oth && typeof oth === "object" ? [oth] : [])))];
+        const pKeys = [], pLabels = {}, pColors = {}, pTok = {}, pStp = {};
+        rawProjs.forEach((p, idx) => { if (!p || !p.project_id || pStp[p.project_id] || (p.is_rollup && !hasAny(p)) || (!Array.isArray(p.steps_series) && !Array.isArray(p.tokens_series))) return; pKeys.push(p.project_id); pLabels[p.project_id] = p.project_name || p.project_id; pColors[p.project_id] = resolveProjCol(p, b, idx, rawProjs); pTok[p.project_id] = Array.isArray(p.tokens_series) ? p.tokens_series : []; pStp[p.project_id] = Array.isArray(p.steps_series) ? p.steps_series : []; });
+        optProj = buildBidirOpt(BP, pHier.dates || mDates, pKeys, pTok, pStp, pLabels, pColors, {}, st.soloProject && pKeys.includes(st.soloProject) ? st.soloProject : "", false, t, fullW, "v9ProjectChart"); delete optProj._binned;
+      }
     } else {
-      const pHier = b.project_hierarchy || {}, oth = pHier.other_projects, getArr = (p) => (useCost ? (p?.cost_series || p?.tokens_series) : (useTok ? p?.tokens_series : p?.steps_series));
-      const rawProjs = [...(pHier.top_projects || []), ...(Array.isArray(oth) ? oth : (Array.isArray(oth?.projects) && oth.projects.some((p) => !p?.is_rollup && Array.isArray(getArr(p))) ? oth.projects.filter((p) => p && !p.is_rollup) : (oth && typeof oth === "object" ? [oth] : [])))];
-      const pKeys = [], pLabels = {}, pColors = {}, pRawLayers = {};
-      rawProjs.forEach((p, idx) => {
-        if (!p || !p.project_id || pRawLayers[p.project_id]) return;
-        const arr = getArr(p);
-        if (!Array.isArray(arr) || (p.is_rollup && !arr.some((v) => Number(v || 0) > 0))) return;
-        pKeys.push(p.project_id); pLabels[p.project_id] = p.project_name || p.project_id;
-        pColors[p.project_id] = resolveProjCol(p, b, idx, rawProjs); pRawLayers[p.project_id] = arr;
-      });
-      const pBinned = binSeriesForDisplay(pHier.dates || mDates, pRawLayers, pKeys, false, { plotWidth: plotW });
-      optProj = makeStackedBarOption(pBinned.dates, sortStacked(buildStackedSeriesList(pKeys, pBinned.layers, pLabels, pColors, "", t)), unit, t, fullW);
-      optProj.yUnit = `project_${unit}`;
+      const sBinned = binSeriesForDisplay(sSeries.dates || mDates, useTok ? (sSeries.token_layers || sSeries.layers || {}) : (sSeries.layers || {}), sKeys, Boolean(b?.project_scope), { plotWidth: plotW });
+      optSub = makeStackedBarOption(sBinned.dates, sortStacked(buildStackedSeriesList(sKeys, sBinned.layers, {}, sColors, st.soloSubagent, t)), unit, t, fullW); optSub.yUnit = `subagent_${unit}`;
+      if (b.project_scope && b.project_sessions_series && V9.ProjectView?.buildProjectSessionsChartOption) { optProj = V9.ProjectView.buildProjectSessionsChartOption(b, metric, t, fullW, { makeStackedBarOption, binSeriesForDisplay: (d, l, k, ke, o) => binSeriesForDisplay(d, l, k, ke, { plotWidth: plotW, ...(o || {}) }), buildStackedSeriesList }); if (Array.isArray(optProj?.series)) optProj.series = sortStacked(optProj.series); }
+      else {
+        const pHier = b.project_hierarchy || {}, oth = pHier.other_projects, getArr = (p) => (useTok ? p?.tokens_series : p?.steps_series);
+        const rawProjs = [...(pHier.top_projects || []), ...(Array.isArray(oth) ? oth : (Array.isArray(oth?.projects) && oth.projects.some((p) => !p?.is_rollup && Array.isArray(getArr(p))) ? oth.projects.filter((p) => p && !p.is_rollup) : (oth && typeof oth === "object" ? [oth] : [])))];
+        const pKeys = [], pLabels = {}, pColors = {}, pRawLayers = {};
+        rawProjs.forEach((p, idx) => { const arr = getArr(p); if (!p || !p.project_id || pRawLayers[p.project_id] || !Array.isArray(arr) || (p.is_rollup && !arr.some((v) => Number(v || 0) > 0))) return; pKeys.push(p.project_id); pLabels[p.project_id] = p.project_name || p.project_id; pColors[p.project_id] = resolveProjCol(p, b, idx, rawProjs); pRawLayers[p.project_id] = arr; });
+        const pBinned = binSeriesForDisplay(pHier.dates || mDates, pRawLayers, pKeys, false, { plotWidth: plotW });
+        optProj = makeStackedBarOption(pBinned.dates, sortStacked(buildStackedSeriesList(pKeys, pBinned.layers, pLabels, pColors, "", t)), unit, t, fullW); optProj.yUnit = `project_${unit}`;
+      }
     }
     const wu = V9.WorkloadUnified?.applyDifficultyToChart ? V9.WorkloadUnified : null;
     if (!wu) return [optModel, optSub, optProj];
-    return [wu.applyDifficultyToChart("models", optModel, b, metric, t, fullW), wu.applyDifficultyToChart("subagents", optSub, b, metric, t, fullW), wu.applyDifficultyToChart(b.project_scope ? "sessions" : "projects", optProj, b, metric, t, fullW)];
+    return [wu.applyDifficultyToChart("models", optModel, b, BP ? null : metric, t, fullW), wu.applyDifficultyToChart("subagents", optSub, b, BP ? null : metric, t, fullW), wu.applyDifficultyToChart(b.project_scope ? "sessions" : "projects", optProj, b, BP ? null : metric, t, fullW)];
   }
 
   function buildWireScatterOption(b, t, cardW) {
@@ -405,17 +398,18 @@
   function mountPrimaryOptions(b, tokens, widthPx) {
     const t = tokens || readThemeTokens(), host1 = PRIMARY_CHART_IDS.map((id) => document.getElementById(id)).find((h) => isHostMeasurable(h)) || document.getElementById("v9ModelChart");
     const fullW = widthPx || Math.max(280, Math.round((host1 && host1.clientWidth) || (window.innerWidth - 48)));
-    const opM = V9.state?.metric === "tokens" ? "tokens" : "steps", [optModel, optSub, optProj] = buildPrimaryDailyOptions(b, opM, t, fullW);
-    if (window.QuietEChartsDefaults?.alignSharedAxes) window.QuietEChartsDefaults.alignSharedAxes([optModel, optSub, optProj], { containerWidth: window.innerWidth });
-    [["v9ModelChart", optModel], ["v9SubagentChart", optSub], ["v9ProjectChart", optProj]].forEach(([id, opt]) => {
-      const host = document.getElementById(id), ch = getOrInitChart(id);
-      if (ch) {
-        if (id === "v9ModelChart") bindModelLegendSolo(ch);
-        if (isHostMeasurable(host)) ensureChartSize(host, ch);
-        ch.setOption(opt, true);
-      }
+    const opts = buildPrimaryDailyOptions(b, null, t, fullW), legacy = opts.filter((o) => o && !o.independentYSpan), BP = V9.BidirectionalPlot;
+    if (legacy.length && window.QuietEChartsDefaults?.alignSharedAxes) window.QuietEChartsDefaults.alignSharedAxes(legacy, { containerWidth: window.innerWidth });
+    [["v9ModelChart", opts[0]], ["v9SubagentChart", opts[1]], ["v9ProjectChart", opts[2]]].forEach(([id, opt]) => {
+      const host = document.getElementById(id), ch = getOrInitChart(id); if (!opt) { bidirOptMap.delete(id); return; }
+      if (opt.independentYSpan && BP?.syncBidirectionalGutters) {
+        const w = isHostMeasurable(host) ? Math.round(host.clientWidth) : fullW;
+        if (opt._bidirMeta && isHostMeasurable(host) && host.clientHeight > 0) opt._bidirMeta.heightPx = Math.round(host.clientHeight);
+        BP.syncBidirectionalGutters(opt, w); bidirOptMap.set(id, opt);
+      } else bidirOptMap.delete(id);
+      if (ch) { if (id === "v9ModelChart") bindModelLegendSolo(ch); if (isHostMeasurable(host)) ensureChartSize(host, ch); ch.setOption(opt, true); }
     });
-    return { t, fullW, optModel };
+    return { t, fullW, optModel: opts[0] };
   }
   const renderModelChart = (b) => (b ? mountPrimaryOptions(b, readThemeTokens(), 0).optModel : null);
   function renderWireChart(b, tokens, cardW) {
@@ -427,7 +421,17 @@
     disposeOrRenderHost("v9WireScatterWrap", wirePkg.opt, wirePkg.emptyMsg || "Warming up \u2014 0 samples collected");
     return wirePkg;
   }
-
+  function resolveCadencePkg(b, t, cadW) {
+    const CL = V9.CadenceLinear, hh = b?.hourly_horizons;
+    if (CL?.buildOption && hh && typeof hh === "object") {
+      const cp = V9.WorkloadUnified?.getCadencePrefs?.() || V9.state?.cadenceOpts || {};
+      const mRows = [b.model_usage_vs_target, b.model_balance, b.model_breakdown].find((a) => Array.isArray(a) && a.length) || [], cmap = {};
+      Object.keys(hh.by_model || {}).forEach((k, i) => { cmap[k] = resolveModelSeriesColor(k, mRows.find((r) => r && (r.model_key === k || r.key === k)), i); });
+      const days = Number(hh.active_days_count || 0), subNote = `Tokens \u2191 \u00b7 Steps \u2193 \u00b7 00h\u201323h${days > 0 ? ` \u00b7 ${days}d` : ""}`;
+      return { opt: CL.buildOption(hh, { ...cp, chartWidthPx: cadW, dark: isDarkTheme(), modelColorMap: cmap }), subNote, footNote: "" };
+    }
+    return V9.Billing ? V9.Billing.buildCadenceWhiskerOption(b, "steps", t, cadW) : { opt: null, subNote: "", footNote: "" };
+  }
   function renderAllCharts(b) {
     if (!b) { V9.Burndown?.dispose?.(); return; }
     const { t, fullW } = mountPrimaryOptions(b, readThemeTokens(), 0);
@@ -435,16 +439,15 @@
     syncSecondaryAlignmentDom(isTwoUp);
     if (!isDeferredHost(cadHost)) {
       const cadW = Math.max(260, Math.round((cadHost && cadHost.clientWidth) || (isTwoUp ? fullW / 2 : fullW)));
-      const opM = V9.state?.metric === "tokens" ? "tokens" : "steps", cadPkg = V9.Billing ? V9.Billing.buildCadenceWhiskerOption(b, opM, t, cadW) : { opt: null, subNote: "", footNote: "" };
+      const cadPkg = resolveCadencePkg(b, t, cadW);
       disposeOrRenderHost("v9CadenceChart", cadPkg.opt, "Hourly activity breakdown unavailable");
       const cadSub = document.getElementById("v9CadenceSub"), cadFoot = document.getElementById("v9CadenceFoot");
       if (cadSub) cadSub.textContent = cadPkg.subNote;
       if (cadFoot) { const foot = cadPkg.footNote || ""; cadFoot.textContent = foot; cadFoot.hidden = !foot; cadFoot.classList?.toggle?.("hidden", !foot); }
+      V9.WorkloadUnified?.syncCadenceCard?.(b);
     }
-    renderWireChart(b, t, fullW);
-    V9.Burndown?.renderBurndown?.(b);
+    renderWireChart(b, t, fullW); V9.Burndown?.renderBurndown?.(b);
   }
-
   function hostNeedsSync(id, optional) {
     const host = document.getElementById(id);
     if (!isHostMeasurable(host) || (optional && isDeferredHost(host))) return false;
@@ -453,18 +456,16 @@
     if (!ch || ch.isDisposed() || (ch.getDom && ch.getDom() !== host)) return true;
     return measureSizeDelta(host, ch).mismatch;
   }
-
   function syncChartsOnLayout(b) {
     if (!b || (V9.state?.cockpitView && V9.state.cockpitView !== "analytics") || (V9.state?.surfaceView && V9.state.surfaceView !== "analytics") || syncingLayout) return;
     if (layoutSyncRaf) { cancelAnimationFrame(layoutSyncRaf); layoutSyncRaf = 0; }
     if (!PRIMARY_CHART_IDS.some((id) => hostNeedsSync(id, false)) && !OPTIONAL_CHART_IDS.some((id) => hostNeedsSync(id, true))) return;
     try { syncingLayout = true; renderAllCharts(b); } finally { syncingLayout = false; }
   }
-
   function disposeAll() {
     clearTimeout(alignTimer);
     if (layoutSyncRaf) { cancelAnimationFrame(layoutSyncRaf); layoutSyncRaf = 0; } if (densityRaf && typeof cancelAnimationFrame === "function") { cancelAnimationFrame(densityRaf); densityRaf = 0; }
-    legendSoloModel = ""; modelLabelToKey = {}; V9.QuotaCaret?.clearCache?.();
+    legendSoloModel = ""; modelLabelToKey = {}; bidirOptMap.clear(); V9.QuotaCaret?.clearCache?.();
     [pendingMap, resizeMap].forEach((m) => { m.forEach((fn) => { if (typeof fn === "function") fn(); }); m.clear(); });
     chartMap.forEach((c) => { if (c && !c.isDisposed()) c.dispose(); });
     chartMap.clear(); V9.Burndown?.dispose?.();

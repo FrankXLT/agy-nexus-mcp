@@ -77,6 +77,7 @@
     state.horizonMode = hm;
     state.preferredResolution = res;
     state.resolution = res;
+    state.metric = "steps";
     return { timeframe: tf, mode: hm, horizonMode: hm, resolution: res, preferredResolution: res };
   }
 
@@ -441,7 +442,9 @@
   loadDisplayPrefs();
   state.pacerPools = loadPacerPools();
   state.modelCaretMode = loadModelCaretMode();
-  if (!state.metric) state.metric = "steps";
+  // #v9MetricGroup retired in v5.6.4 (Analytics/Billing/Cadence render bidirectional Tokens+Steps);
+  // keep static "steps" default for secondary modules and ignore ?metric= or stored overrides.
+  state.metric = "steps";
   if (state.offset == null) state.offset = 0;
 
   const AnalyticsState = {

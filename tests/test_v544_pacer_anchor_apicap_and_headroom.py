@@ -365,21 +365,21 @@ def test_v544_sentinel_p1_edge_cases(tmp_path: Path) -> None:
 
 def test_v544_version_metadata_and_bundle_parity() -> None:
     """Verify Release 5.6.3 version parity across package, docs, PWA shell, and demo snapshot."""
-    assert agy_nexus.__version__ == "5.6.3"
-    assert 'version = "5.6.3"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert agy_nexus.__version__ == "5.6.4"
+    assert 'version = "5.6.4"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     srv = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
-    assert srv["version"] == "5.6.3" and srv["packages"][0]["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:5.6.3"
+    assert srv["version"] == "5.6.4" and srv["packages"][0]["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:5.6.4"
     ch = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "## [5.6.3]" in ch and "## [5.6.1]" in ch and "## [5.6.0]" in ch and "## [5.5.3]" in ch and "## [5.5.2]" in ch and ch.index("## [5.6.3]") < ch.index("## [5.6.1]") < ch.index("## [5.6.0]") < ch.index("## [5.5.3]") < ch.index("## [5.5.2]") < ch.index("## [5.4.3]")
+    assert "## [5.6.4]" in ch and "## [5.6.1]" in ch and "## [5.6.0]" in ch and "## [5.5.3]" in ch and "## [5.5.2]" in ch and ch.index("## [5.6.4]") < ch.index("## [5.6.1]") < ch.index("## [5.6.0]") < ch.index("## [5.5.3]") < ch.index("## [5.5.2]") < ch.index("## [5.4.3]")
     rm = (REPO_ROOT / "docs" / "ROADMAP.md").read_text(encoding="utf-8")
-    assert "### NEXUS-5.6.3" in rm and "Shipped (`v5.6.3`)" in rm
+    assert "### NEXUS-5.6.4" in rm and "Shipped (`v5.6.4`)" in rm
     assert "### NEXUS-5.6.1" in rm and "Shipped (`v5.6.1`)" in rm
     assert "### NEXUS-5.5.3" in rm and "Shipped (`v5.5.3`)" in rm
     assert "### NEXUS-5.5.2" in rm and "Shipped (`v5.5.2`)" in rm
     wf = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
-    assert "v5.6.3" in wf
-    assert 'CACHE_NAME = "agy-nexus-v5.6.3"' in (WEB_DIR / "sw.js").read_text(encoding="utf-8")
+    assert "v5.6.4" in wf
+    assert 'CACHE_NAME = "agy-nexus-v5.6.4"' in (WEB_DIR / "sw.js").read_text(encoding="utf-8")
     live_html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
     assert live_html == (V9_DIR / "index.html").read_text(encoding="utf-8")
-    assert '<span id="v9AboutInstalled">5.6.3</span>' in live_html and "?v=5.6.3" in live_html
-    assert 'version: "5.6.3"' in (WEB_DIR / "demo_snapshot.js").read_text(encoding="utf-8")
+    assert '<span id="v9AboutInstalled">5.6.4</span>' in live_html and "?v=5.6.4" in live_html
+    assert 'version: "5.6.4"' in (WEB_DIR / "demo_snapshot.js").read_text(encoding="utf-8")

@@ -17,7 +17,7 @@
   const canFetchLive = () => isDemoMode() || (typeof V9.isLiveAuthenticated === "function" ? Boolean(V9.isLiveAuthenticated())
     : Boolean(!V9.state?.demoMode && (V9.state?.unlocked || V9.state?.sessionUnlocked || V9.state?.passphrase || (typeof document !== "undefined" && document.documentElement?.classList?.contains("v9-unlocked")) || (typeof window !== "undefined" && window.__V9_EARLY_AUTH?.unlocked))));
   function safeHttpsUrl(raw) { const s = String(raw || "").trim(); if (!/^https:\/\//i.test(s)) return ""; try { const u = typeof URL === "function" ? new URL(s) : null; return !u || u.protocol === "https:" ? (u ? u.href : s) : ""; } catch (_err) { return ""; } }
-  function getInstalledVersion() { const st = V9.state || {}; return asciiClean(String(st.version || st.releaseInfo?.installed_version || st.bundle?.version_info?.installed_version || st.bundle?.code_health?.version?.installed || st.bundle?.version || "5.6.3").replace(/^v/i, ""), "5.6.3"); }
+  function getInstalledVersion() { const st = V9.state || {}; return asciiClean(String(st.version || st.releaseInfo?.installed_version || st.bundle?.version_info?.installed_version || st.bundle?.code_health?.version?.installed || st.bundle?.version || "5.6.4").replace(/^v/i, ""), "5.6.4"); }
   function relativeTime(isoOrMs) {
     const raw = typeof isoOrMs === "string" ? isoOrMs.trim() : isoOrMs;
     const rawTs = typeof raw === "number" ? raw : (/^-?\d+(\.\d+)?$/.test(String(raw || "")) ? Number(raw) : Date.parse(String(raw || "")));

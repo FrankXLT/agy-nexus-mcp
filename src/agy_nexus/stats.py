@@ -17,6 +17,7 @@ from .code_health import get_code_health_summary
 from .pulse_sync import read_pulse_web_summary
 from agy_nexus.error_telemetry import attach_error_summary
 from agy_nexus.cost_ledger import compute_hourly_whiskers, load_cost_ledger, merge_and_persist_cost_ledger, read_model_drift_status
+from agy_nexus.hourly_horizons import compute_hourly_horizons, extract_trailing_live_s1
 from agy_nexus.model_pricing import build_billing_comparison, build_calibrator_and_sync_billing, compute_step_cost_micros, get_canonical_model_keys, get_model_specs_map, resolve_rate_epoch, split_estimated_tokens
 from agy_nexus.pool_cost_series import build_daily_cost_by_pool, build_three_pool_split_summary, compute_project_three_pool_splits
 from agy_nexus.project_billing import attach_project_billing
@@ -42,10 +43,8 @@ from agy_nexus.usage_calibrator import MODEL_SUNSET_SCHEDULE, load_calibrator_st
 __all__ = ["CACHE_VERSION", "MAX_WIRE_RING", "MODEL_TARGET_ALLOCATION", "WIRE_TELEMETRY_RING", "build_nexus_stats_bundle", "classify_model_key", "detect_product_name", "extract_pending_approval", "get_live_quota_and_pool_status", "get_wire_telemetry_summary", "record_wire_telemetry", "render_ascii_default", "render_ascii_quick", "render_ascii_rich", "render_ascii_stats", "to_4h_slot"]
 
 _ORIG_STATS_HOOKS: dict[str, Any] = {
-    "datetime": datetime, "scan_transcript_stats": scan_transcript_stats, "load_db_conversations": load_db_conversations,
-    "load_projects_meta": load_projects_meta, "load_agent_target_map": load_agent_target_map, "load_agent_role_specs": load_agent_role_specs,
-    "get_live_quota_and_pool_status": get_live_quota_and_pool_status, "get_code_health_summary": get_code_health_summary,
-    "merge_and_persist_cost_ledger": merge_and_persist_cost_ledger, "load_cost_ledger": load_cost_ledger,
+    "datetime": datetime, "scan_transcript_stats": scan_transcript_stats, "load_db_conversations": load_db_conversations, "load_projects_meta": load_projects_meta, "load_agent_target_map": load_agent_target_map,
+    "load_agent_role_specs": load_agent_role_specs, "get_live_quota_and_pool_status": get_live_quota_and_pool_status, "get_code_health_summary": get_code_health_summary, "merge_and_persist_cost_ledger": merge_and_persist_cost_ledger, "load_cost_ledger": load_cost_ledger,
 }
 
 
@@ -176,23 +175,17 @@ def _attach_burndown_and_prev_remaining(
     persist_history: bool = True,
 ) -> None:
     """Populate quota_and_pools['burndown'] and previous_remaining_pct without overwriting richer snapshot history."""
-    if not isinstance(quota_info, dict):
-        return
+    if not isinstance(quota_info, dict): return
     snap_doc = read_quota_snapshot(bg_dir) if bg_dir else None
     lq = quota_info.get("live_quota") if isinstance(quota_info.get("live_quota"), dict) else {}
     if isinstance(snap_doc, dict) and snap_doc.get("state") != "UNAVAILABLE":
-        if lq.get("source") == "host_snapshot" or not quota_info.get("pools"):
-            base_snap = snap_doc
+        if lq.get("source") == "host_snapshot" or not quota_info.get("pools"): base_snap = snap_doc
         else:
-            stale_keys = ("last_live_epoch", "captured_epoch", "last_live_at", "checked_epoch", "checked_at", "burndown", "client_model_configs")
-            cand = {k: v for k, v in snap_doc.items() if k not in stale_keys}
-            cand["pools"] = quota_info.get("pools") or snap_doc.get("pools")
-            cand["ls_alive"] = lq.get("ls_alive", snap_doc.get("ls_alive", True))
-            if lq.get("captured_at"):
-                cand["captured_at"] = cand["last_live_at"] = lq["captured_at"]
+            cand = {k: v for k, v in snap_doc.items() if k not in ("last_live_epoch", "captured_epoch", "last_live_at", "checked_epoch", "checked_at", "burndown", "client_model_configs")}
+            cand["pools"], cand["ls_alive"] = quota_info.get("pools") or snap_doc.get("pools"), lq.get("ls_alive", snap_doc.get("ls_alive", True))
+            if lq.get("captured_at"): cand["captured_at"] = cand["last_live_at"] = lq["captured_at"]
             base_snap = update_snapshot_burndown(cand, snap_doc)
-    else:
-        base_snap = {**quota_info, "ls_alive": lq.get("ls_alive", True)}
+    else: base_snap = {**quota_info, "ls_alive": lq.get("ls_alive", True)}
     record_and_attach_pacer_summary(quota_info, base_snap, lq, bg_dir, period=period, timeframe=timeframe, horizon_mode=horizon_mode, offset=offset, anchor_date=anchor_date, start_d=start_d, end_d=end_d, persist_history=persist_history)
     cal_doc = load_calibrator_store(base_data)
     merged_snap = merge_burndown_observations(base_snap, cal_doc)
@@ -205,30 +198,25 @@ def _populate_daily_models(
     ledger: dict[str, Any] | None, full_live_cids: set[str], *, s_iso: str, e_iso: str, target_pid: str,
 ) -> None:
     """Ensure agg['daily_models'] ({date_iso: {model_key: calls}}) is populated from slots, day_models, and archived ledger."""
-    if isinstance(agg.get("daily_models"), dict) and agg["daily_models"]:
-        return
+    if isinstance(agg.get("daily_models"), dict) and agg["daily_models"]: return
     dm: dict[str, dict[str, int]] = {}
     for mk, slots in (agg.get("s1_mod_steps") or {}).items():
-        if isinstance(slots, dict):
-            for sl_k, cnt in slots.items():
-                if len(ds := str(sl_k)[:10]) == 10 and (c_i := int(cnt or 0)) > 0:
-                    dm.setdefault(ds, {})[mk] = dm.get(ds, {}).get(mk, 0) + c_i
+        for sl_k, cnt in (slots.items() if isinstance(slots, dict) else ()):
+            if len(ds := str(sl_k)[:10]) == 10 and (c_i := int(cnt or 0)) > 0: dm.setdefault(ds, {})[mk] = dm.get(ds, {}).get(mk, 0) + c_i
     for cid, cdata in (conv_cache or {}).items():
         if isinstance(cdata, dict) and not bool(db_convs.get(cid, {}).get("is_subagent")) and not cdata.get("slot_1h_models"):
             for ds, dmap in (cdata.get("day_models") or {}).items():
-                if s_iso <= ds <= e_iso and isinstance(dmap, dict):
-                    for mk_r, mv in dmap.items():
-                        if (mv_i := int(mv or 0)) > 0:
-                            mk = classify_model_key(mk_r)
-                            dm.setdefault(ds, {})[mk] = dm.get(ds, {}).get(mk, 0) + mv_i
+                for mk_r, mv in (dmap.items() if s_iso <= ds <= e_iso and isinstance(dmap, dict) else ()):
+                    if (mv_i := int(mv or 0)) > 0:
+                        mk = classify_model_key(mk_r)
+                        dm.setdefault(ds, {})[mk] = dm.get(ds, {}).get(mk, 0) + mv_i
     for cid, entry in ((ledger or {}).get("conversations") or {}).items():
         if cid not in full_live_cids and isinstance(entry, dict) and (not target_pid or str(entry.get("project_id") or "") == target_pid):
             for ds, dmap in (entry.get("by_date_model") or {}).items():
-                if s_iso <= ds <= e_iso and isinstance(dmap, dict):
-                    for mk_r, mv in dmap.items():
-                        if isinstance(mv, dict) and (st_i := int(mv.get("steps") or 0)) > 0:
-                            mk = classify_model_key(mk_r)
-                            dm.setdefault(ds, {})[mk] = dm.get(ds, {}).get(mk, 0) + st_i
+                for mk_r, mv in (dmap.items() if s_iso <= ds <= e_iso and isinstance(dmap, dict) else ()):
+                    if isinstance(mv, dict) and (st_i := int(mv.get("steps") or 0)) > 0:
+                        mk = classify_model_key(mk_r)
+                        dm.setdefault(ds, {})[mk] = dm.get(ds, {}).get(mk, 0) + st_i
     agg["daily_models"] = dm
 
 
@@ -301,12 +289,15 @@ def build_nexus_stats_bundle(
     slot_groups, p_hier = series_pkg.pop("groups", []), series_pkg["project_hierarchy"]
     if target_pid and fleet_idx is not None: p_hier["total_sessions_count"], p_hier["latest_session_id"] = fleet_idx["total_sessions_count"], fleet_idx["latest_session_id"]
     elif compact_sessions: compact_project_hierarchy_sessions(p_hier)
+    is_live_win = (start_d <= today <= end_d and offset == 0)
+    tl_steps, tl_toks = extract_trailing_live_s1(conv_cache, today) if is_live_win else (None, None)
     return _assemble_stats_output(
         agg=agg, tbl=tbl, series_pkg=series_pkg, slot_groups=slot_groups, p_hier=p_hier, heatmap_series=heatmap_series, tree_bundle=tree_bundle, quota_info=quota_info,
         db_convs=db_convs, projects_map=projects_map, fleet_idx=fleet_idx, target_pid=target_pid, archived_convs=archived_convs, sess_s1_steps=sess_s1_steps, sess_s1_toks=sess_s1_toks, sess_s1_cost=sess_s1_cost,
         start_d=start_d, end_d=end_d, today=today, now_loc=now_loc, anchor=anchor, pk=pk, p_label=p_label, s_iso=s_iso, e_iso=e_iso, tf=tf, hm=hm, offset=offset,
         style=style, bg_dir=bg_dir, include_ascii=include_ascii, base_data=base_data, config_dir=agy_config_dir, full_conv_cache=full_conv_cache, ledger=ledger, conv_cache=conv_cache, live_sess_map=live_sess_map, trimmed_days=trimmed_days,
         recent_ctx={"conv_cache": conv_cache, "full_live_cids": full_live_cids, "parent_model_map": parent_model_map, "main_mk": main_mk, "main_switch_date": main_switch_date, "agent_target_map": agent_target_map, "brain_dir": brain_dir, "project_id": project_id}, resolution=resolution,
+        trailing_live_steps=tl_steps, trailing_live_toks=tl_toks, interpolated_6h_keys=agg.get("interpolated_6h_keys"), is_live_window=is_live_win,
     )
 
 
@@ -314,14 +305,11 @@ def _build_api_digest_summary(
     bundle: dict[str, Any], *, bg_dir: Path, base_data: Path | None, eff_pid: str, p_key: str, start_d: date, end_d: date,
     conv_cache: dict[str, Any] | None, db_convs: dict[str, Any] | None, projects_map: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    try:
-        params = inspect.signature(get_digest_summary).parameters
-        has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
-    except Exception:
-        params, has_varkw = {}, False
+    try: params = inspect.signature(get_digest_summary).parameters
+    except Exception: params = {}
+    has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
     if has_varkw or any(k in params for k in ("project_id", "period", "window_evidence")):
-        window_ev = collect_digest_evidence(bundle, bg_dir=bg_dir, data_dir=base_data, project_id=eff_pid, period=p_key, start_d=start_d, end_d=end_d, conv_cache=conv_cache, db_convs=db_convs, projects_map=projects_map, wire_telemetry=bundle.get("wire_telemetry"), error_summary=bundle.get("error_summary"))
-        kw = {"bg_dir": bg_dir, "data_dir": base_data, "project_id": eff_pid, "period": p_key, "window_evidence": window_ev}
+        kw = {"bg_dir": bg_dir, "data_dir": base_data, "project_id": eff_pid, "period": p_key, "window_evidence": collect_digest_evidence(bundle, bg_dir=bg_dir, data_dir=base_data, project_id=eff_pid, period=p_key, start_d=start_d, end_d=end_d, conv_cache=conv_cache, db_convs=db_convs, projects_map=projects_map, wire_telemetry=bundle.get("wire_telemetry"), error_summary=bundle.get("error_summary"))}
         return get_digest_summary(**(kw if has_varkw else {k: v for k, v in kw.items() if k in params}))
     return get_digest_summary(**({"bg_dir": bg_dir} if (has_varkw or "bg_dir" in params) else {}))
 
@@ -342,12 +330,10 @@ def _attach_reconciled_billing(
     finally: bundle["model_usage_vs_target"] = orig_rows
     rc_by_mk = {str(r.get("model_key") or ""): r for r in (bundle.get("model_rate_card") or []) if isinstance(r, dict)}
     tok_k = ("uncached_input_tokens", "cached_input_tokens", "output_tokens", "input_tokens", "total_input_tokens", "cache_hit_pct")
-    skip_k = {"est_tokens", "tokens", *tok_k}
     for r, ir in zip(orig_rows, ide_rows):
         rc_r = rc_by_mk.get(str(r.get("model_key") or "")) or {}
-        r.update({k: v for k, v in ir.items() if k not in skip_k})
-        for k in tok_k:
-            if k in rc_r: r[k] = rc_r[k]
+        r.update({k: v for k, v in ir.items() if k not in {"est_tokens", "tokens", *tok_k}})
+        r.update({k: rc_r[k] for k in tok_k if k in rc_r})
 
 
 def _assemble_stats_output(
@@ -358,6 +344,7 @@ def _assemble_stats_output(
     style: str, bg_dir: Path, include_ascii: bool, base_data: Path | None = None, config_dir: Path | None = None, full_conv_cache: dict[str, dict[str, Any]] | None = None,
     ledger: dict[str, Any] | None = None, recent_ctx: dict[str, Any] | None = None,
     conv_cache: dict[str, Any] | None = None, live_sess_map: dict[str, Any] | None = None, trimmed_days: list[str] | None = None, resolution: str = "",
+    trailing_live_steps: dict[str, int] | None = None, trailing_live_toks: dict[str, int] | None = None, interpolated_6h_keys: Any = None, is_live_window: bool | None = None,
 ) -> dict[str, Any]:
     rc = recent_ctx or {}
     persist_hist = bool(rc.get("persist_history", True))
@@ -369,6 +356,8 @@ def _assemble_stats_output(
     unmapped_models = finalize_unmapped_models(agg.get("unmapped_models") or {}, drift_status=drift_status)
     cat_sync = get_catalog_sync_status(data_dir=base_data, bg_dir=bg_dir, allow_network=False, refresh=not bool(rc.get("allow_stale_sidecars", True)))
     hourly_whiskers = compute_hourly_whiskers(agg["s1_tot_steps"], agg["s1_tot_toks"], agg["s1_tot_cost"], start_d, end_d, today, now_loc.hour, active_days_count=tbl["active_days"])
+    eff_interp_6h = interpolated_6h_keys if interpolated_6h_keys is not None else agg.get("interpolated_6h_keys")
+    hourly_horizons = compute_hourly_horizons(agg["s1_tot_steps"], agg["s1_tot_toks"], start_d, end_d, today, now_loc.hour, s1_mod_steps=agg.get("s1_mod_steps"), s1_mod_toks=agg.get("s1_mod_toks"), trailing_live_steps=trailing_live_steps, trailing_live_toks=trailing_live_toks, interpolated_6h_keys=eff_interp_6h, model_labels=MODEL_SHORT_LABELS, active_days_count=tbl["active_days"], is_live_window=is_live_window)
     api_sum = tbl.get("direct_api_summary") or {}
     api_by_m = api_sum.get("by_model") or {}
     api_metered_usd = round(int(api_sum.get("total_micros") or 0) / 1_000_000.0, 2) if target_pid else resolve_api_metered_usd(bg_dir=bg_dir, quota_info=quota_info, start_d=start_d, end_d=end_d, now_loc=now_loc)
@@ -399,7 +388,7 @@ def _assemble_stats_output(
         "unmapped_models": unmapped_models, "unmapped_issue_url": build_unmapped_issue_url(unmapped_models), "catalog_sync": cat_sync,
         "all_workspaces": tbl["all_ws_list"], "top_workspaces": tbl["all_ws_list"][:10], "velocity_series": series_pkg["velocity_series"],
         "model_series": series_pkg["model_series"], "workspace_series": series_pkg["workspace_series"], "subagent_series": series_pkg["subagent_series"],
-        "project_hierarchy": p_hier, "heatmap_series": heatmap_series, "hourly_whiskers": hourly_whiskers, "billing_comparison": billing_cmp,
+        "project_hierarchy": p_hier, "heatmap_series": heatmap_series, "hourly_whiskers": hourly_whiskers, "hourly_horizons": hourly_horizons, "billing_comparison": billing_cmp,
         "usage_calibrator": cal_summary, "model_drift_status": drift_status,
         "wire_telemetry": {},
         "routing_telemetry": tree_bundle.get("routing_telemetry", {}), "backup_321": tree_bundle.get("backup_321", {}),

@@ -459,7 +459,7 @@
     raw.kpis = Object.assign({}, raw.kpis, { total_conversations: sessions.length, total_subagents_spawned: effSubRuns, window_steps: pSteps, period_steps: pSteps, window_tool_calls: Math.round(Number(raw.kpis?.window_tool_calls || 0) * shareRatio), window_tokens: pTok, window_cost_usd: pCost, forecast_cost_usd: pForeUsd, cost_per_day_usd: roundUsd(pCost / Math.max(1, hm.activeDays), 2), active_days: hm.activeDays, avg_daily_steps: Number((pSteps / Math.max(1, hm.activeDays)).toFixed(1)), tok_per_day: Math.round(pTok / Math.max(1, hm.activeDays)), peak_day: hm.peakDay });
     scopeCalibratorAndBilling(raw, proj, sessions, pSteps, pTok, pCost, pForeUsd, hm, costRatio); scopeReworkSummary(raw, proj, pSteps, shareRatio);
     V9.DemoRecent?.scopeInsights?.(raw, proj, sessions, pSteps, shareRatio);
-    raw.hourly_whiskers = null; raw.project_scope = buildDemoProjectScope(proj, wsProj, snap, { fleetSteps, pTok, pCost, shareRatio, activeDays: hm.activeDays, scopedSessions: raw.project_sessions_series.sessions });
+    raw.hourly_whiskers = null; raw.hourly_horizons = null; raw.project_scope = buildDemoProjectScope(proj, wsProj, snap, { fleetSteps, pTok, pCost, shareRatio, activeDays: hm.activeDays, scopedSessions: raw.project_sessions_series.sessions });
     if (unfilteredHome.home_billing) raw.home_billing = unfilteredHome.home_billing;
     raw.project_billing = V9.BillingClient?.buildScopedFallback ? V9.BillingClient.buildScopedFallback(raw, unfilteredHome || raw) : raw.project_billing;
     const scopedPool = V9.DemoQuota?.buildDailyCostByPool ? V9.DemoQuota.buildDailyCostByPool(raw, { apiTotalUsd: projApiUsd }) : raw.daily_cost_by_pool;

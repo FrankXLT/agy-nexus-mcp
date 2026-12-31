@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tests/test_v562_widescreen_plots_and_ux.py -- Hermetic v5.6.3 Contracts (D1-D6)."""
+"""tests/test_v562_widescreen_plots_and_ux.py -- Hermetic v5.6.4 Contracts (D1-D6)."""
 from __future__ import annotations
 
 import json, re, subprocess
@@ -263,7 +263,7 @@ def test_d3_dedicated_errors_column_tables_unified_and_python_enrichment() -> No
 
     out = _run_node(r"""
 loadV9("v9_ui_shared.js"); loadV9("v9_state.js"); loadV9("v9_table_sort.js");
-loadV9("v9_workload_diff.js"); loadV9("v9_workload_tables.js"); loadV9("v9_project_view.js"); loadV9("v9_workload_unified.js");
+loadV9("v9_opposing_caliper.js"); loadV9("v9_workload_diff.js"); loadV9("v9_workload_tables.js"); loadV9("v9_project_view.js"); loadV9("v9_workload_unified.js");
 const V9 = window.AgyV9, stack = seed("div", "v9DailyStack", document.body);
 const mCard = seed("article", "v9ModelCard", stack); seed("div", "v9ModelChart", mCard);
 const mTbl = seed("table", "", mCard, "v9-table", { "data-v9-table": "models" }); seed("thead", "", mTbl); seed("tbody", "v9ModelTableBody", mTbl);
@@ -282,26 +282,31 @@ const b = {
     sessions: { c1: { H: { steps: 50, calls: 1, error_count: 3 }, L: { steps: 40, calls: 1, error_count: 2 } } },
   },
 };
+const sortKeyCols = (tbl) => Array.from(tbl.tHead.rows[0].cells).map((th) => th.querySelector("[data-sort-key]")?.getAttribute("data-sort-key") || "");
+const colText = (tbl, row, key) => { const idx = sortKeyCols(tbl).indexOf(key); return idx >= 0 && row.cells[idx] ? row.cells[idx].textContent.trim() : ""; };
 V9.TableSort.setSort("models", "errors", "desc"); V9.TableSort.setSort("subagents", "errors", "desc"); V9.TableSort.setSort("projects", "errors", "desc");
 V9.WorkloadTables.renderModelSection(b); V9.WorkloadTables.renderSubagentSection(b); V9.ProjectView.renderTopProjectsTable(b, {});
 const mRow0 = mTbl.querySelectorAll("tbody tr")[0], sRow0 = sTbl.querySelectorAll("tbody tr")[0], pTbl = document.querySelector('#v9ProjTableWrap table[data-v9-table="projects"]'), pRow0 = pTbl.querySelectorAll("tbody tr")[0];
 const mSortAfter = V9.TableSort.getSort("models").key, sSortAfter = V9.TableSort.getSort("subagents").key, pSortAfter = V9.TableSort.getSort("projects").key;
+const mCalls = colText(mTbl, mRow0, "calls"), mErr = colText(mTbl, mRow0, "errors");
+const sColKeys = sortKeyCols(sTbl), sRuns = colText(sTbl, sRow0, "runs"), sErr = colText(sTbl, sRow0, "errors");
+const pErr = colText(pTbl, pRow0, "errors");
 V9.WorkloadUnified.init(b, () => {}, {}); V9.WorkloadUnified.setDifficulty("split");
 V9.WorkloadUnified.setTab("models"); const mSplitCells = document.querySelectorAll("#v9ModelTableBody tr")[0].cells.length, mSplitErrs = document.querySelectorAll('#v9ModelTableBody tr [data-col="errors"] .v9-inline-err-pill').map((n) => n.textContent);
-V9.WorkloadUnified.setTab("subagents"); const sSplitCells = document.querySelectorAll("#v9SubagentTableBody tr")[0].cells.length;
+V9.WorkloadUnified.setTab("subagents"); const sSplitRow0 = document.querySelectorAll("#v9SubagentTableBody tr")[0], sSplitCells = sSplitRow0.cells.length, sSplitRuns = sSplitRow0.querySelector('[data-col="runs"]')?.textContent?.trim() || "", sSplitErrs = document.querySelectorAll('#v9SubagentTableBody tr [data-col="errors"] .v9-inline-err-pill').map((n) => n.textContent);
 V9.WorkloadUnified.setTab("projects"); const pSplitCells = document.querySelectorAll("#v9ProjTableBody tr")[0].cells.length;
 const scopedB = Object.assign({}, b, { project_scope: { project_id: "p1", project_name: "Alpha" }, project_sessions_series: { sessions: [{ conversation_id: "c1", title: "S1", window_steps: 90, window_tokens: 4000, error_count: 5 }], labels: { c1: "S1" } } });
 V9.TableSort.setSort("sessions", "errors", "desc"); V9.WorkloadUnified.setDifficulty("combined"); V9.ProjectView.renderProjectSessionsCard(scopedB, {});
 const sessSortAfter = V9.TableSort.getSort("sessions").key, sessCols = document.querySelectorAll('#v9ProjTableWrap table[data-v9-table="sessions"] thead th').length;
 V9.WorkloadUnified.sync(scopedB, () => {}, {}); V9.WorkloadUnified.setDifficulty("split");
 const sessSplitCells = document.querySelectorAll("#v9ProjSessionTableBody tr")[0].cells.length;
-console.log(JSON.stringify({ mTh: mTbl.tHead.rows[0].cells.length, mSortAfter, mCalls: mRow0.querySelector('[data-col="calls"]').textContent.trim(), mErrPill: mRow0.querySelector('[data-col="errors"] .v9-inline-err-pill')?.textContent || "", sTh: sTbl.tHead.rows[0].cells.length, sSortAfter, sRuns: sRow0.querySelector('[data-col="runs"]').textContent.trim(), sErrPill: sRow0.querySelector('[data-col="errors"] .v9-inline-err-pill')?.textContent || "", pTh: pTbl.tHead.rows[0].cells.length, pSortAfter, pErrPill: pRow0.querySelector('[data-col="errors"] .v9-inline-err-pill')?.textContent || "", mSplitCells, mSplitErrs, sSplitCells, pSplitCells, sessSortAfter, sessCols, sessSplitCells }));
+console.log(JSON.stringify({ mTh: mTbl.tHead.rows[0].cells.length, mSortAfter, mCalls, mErr, sTh: sTbl.tHead.rows[0].cells.length, sSortAfter, sColKeys, sRuns, sErr, pTh: pTbl.tHead.rows[0].cells.length, pSortAfter, pErr, mSplitCells, mSplitErrs, sSplitCells, sSplitRuns, sSplitErrs, pSplitCells, sessSortAfter, sessCols, sessSplitCells }));
 """)
-    assert out["mTh"] == 5 and out["mSortAfter"] == "errors" and out["mCalls"] == "10" and out["mErrPill"] == "7"
-    assert out["sTh"] == 7 and out["sSortAfter"] == "errors" and out["sRuns"] == "4" and out["sErrPill"] == "6"
-    assert out["pTh"] == 7 and out["pSortAfter"] == "errors" and out["pErrPill"] == "5"
-    assert out["mSplitCells"] == 5 and out["mSplitErrs"] == ["1", "7"] and out["sSplitCells"] == 7 and out["pSplitCells"] == 7
-    assert out["sessSortAfter"] == "errors" and out["sessCols"] == 8 and out["sessSplitCells"] == 8
+    assert out["mTh"] == 8 and out["mSortAfter"] == "errors" and out["mCalls"] == "10" and out["mErr"] == "7"
+    assert out["sTh"] == 8 and out["sSortAfter"] == "errors" and out["sColKeys"] == ["label", "tok_per_step", "tokens", "steps", "runs", "avg_steps", "dominant_model", "errors"] and out["sRuns"] == "4" and out["sErr"] == "6"
+    assert out["pTh"] == 9 and out["pSortAfter"] == "errors" and out["pErr"] == "5"
+    assert out["mSplitCells"] == 8 and out["mSplitErrs"] == ["7", "1"] and out["sSplitCells"] == 8 and out["sSplitRuns"] == "1" and out["sSplitErrs"] == ["6"] and out["pSplitCells"] == 9
+    assert out["sessSortAfter"] == "errors" and out["sessCols"] == 9 and out["sessSplitCells"] == 9
 
 
 def test_d4_matrix_unlock_1y1d_1qtr6h_borderless_and_python_agg() -> None:

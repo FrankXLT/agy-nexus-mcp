@@ -279,24 +279,39 @@ def test_standalone_trend_svgs_xml_and_dark_mode() -> None:
 
 
 def test_wave10b_asset_registrations_and_polish_contracts() -> None:
-    """Asset registrations, *.svg showcase copy, grid.left 66/58, dur_min width, and summarizeOtherModels."""
+    """Asset registrations, *.svg showcase copy, syncBidirectionalGutters sizing, dur_min width, and summarizeOtherModels."""
     assert "v9/v9_plot_trend_svgs.js" in PWA_ASSETS
     assert "web/v9/v9_plot_trend_svgs.js" in _extract_bundle_specs()["v9_studio_js"]
     assert '"v9/v9_plot_trend_svgs.js"' in (SRC_DIR / "agy_nexus" / "selftest_runner.py").read_text(encoding="utf-8")
     showcase_src = (REPO_ROOT / "scripts" / "build_github_showcase.py").read_text(encoding="utf-8")
     assert '"*.svg"' in showcase_src and "assets_out" in showcase_src
 
-    assert "maxBin >= 1000 ? 66 : 58" in (V9_DIR / "v9_billing_pool_chart.js").read_text(encoding="utf-8")
+    pool_src = (V9_DIR / "v9_billing_pool_chart.js").read_text(encoding="utf-8")
+    bidir_src = (V9_DIR / "v9_bidirectional_plot.js").read_text(encoding="utf-8")
+    assert "BP.syncBidirectionalGutters" in pool_src and "V9.BidirectionalPlot?.syncBidirectionalGutters" in pool_src
+    assert "function syncBidirectionalGutters(" in bidir_src and "syncBidirectionalGutters" in bidir_src
     speed_css = (V9_DIR / "v9_speed_card.css").read_text(encoding="utf-8")
     assert re.search(r'th\[data-col="dur_min"\]\s*\{[^}]*min-inline-size:\s*6\.75rem', speed_css)
     assert "V9.SubagentShared?.summarizeOtherModels" in (V9_DIR / "v9_billing_scatter.js").read_text(encoding="utf-8")
 
     res = _run_node(r"""
+loadV9("v9_bidirectional_plot.js");
 loadV9("v9_billing_pool_chart.js");
 loadV9("v9_subagent_shared.js");
 const mkParsed = (v) => ({ dates: ["2026-12-27"], stepHours: 24, totals: { all: v }, models: [{ name: "M1", key: "m1", color: "#2563eb", data: [v] }] });
-assert.strictEqual(V9.BillingPoolChart.buildDailyModelCostOption({}, {}, mkParsed(400)).grid.left, 58);
-assert.strictEqual(V9.BillingPoolChart.buildDailyModelCostOption({}, {}, mkParsed(1250)).grid.left, 66);
+const optWide = V9.BillingPoolChart.buildDailyModelCostOption({}, { widthPx: 900 }, mkParsed(400));
+assert.strictEqual(optWide.grid.length, 2);
+assert.strictEqual(optWide.grid[0].left, 54);
+assert.strictEqual(optWide.grid[1].left, 54);
+assert.strictEqual(optWide.grid[0].right, 56);
+assert.strictEqual(optWide.grid[0].containLabel, false);
+const optNarrow = V9.BillingPoolChart.buildDailyModelCostOption({}, { widthPx: 400 }, mkParsed(1250));
+assert.strictEqual(optNarrow.grid[0].left, 42);
+assert.strictEqual(optNarrow.grid[1].left, 42);
+assert.strictEqual(optNarrow.grid[0].right, 48);
+V9.BidirectionalPlot.syncBidirectionalGutters(optWide, 400);
+assert.strictEqual(optWide.grid[0].left, 42);
+assert.strictEqual(optWide.grid[1].left, 42);
 
 const sum = V9.SubagentShared.summarizeOtherModels([
   { dominant_model_label: "Model Alpha", runs: 2 },

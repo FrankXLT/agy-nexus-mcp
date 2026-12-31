@@ -11,7 +11,7 @@ WEB_DIR = REPO_ROOT / "web"
 V9_DIR = WEB_DIR / "v9"
 DIST_DIR = V9_DIR / "dist"
 MANIFEST_PATH = DIST_DIR / "bundle_manifest.json"
-APP_VERSION = "5.6.3"
+APP_VERSION = "5.6.4"
 
 BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("v9_auth_boot", "js", ("web/v9/v9_auth_boot.js",)),
@@ -26,7 +26,7 @@ BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "web/v9/v9_quota_cards.css", "web/v9/v9_billing_client.css", "web/v9/v9_billing_unified.css", "web/v9/v9_efficiency_card.css", "web/v9/v9_speed_card.css", "web/v9/v9_billing_scatter.css", "web/v9/v9_live_quota.css", "web/v9/v9_workspace.css",
         "web/v9/v9_tables_and_rail.css", "web/v9/v9_tables_singleline.css", "web/v9/v9_errors_drawer.css",
         "web/v9/v9_catalog_banner.css", "web/v9/v9_settings.css", "web/v9/v9_passkeys.css",
-        "web/v9/v9_notifications.css", "web/v9/v9_overlay_shell.css", "web/v9/v9_workspace_notes.css", "web/v9/v9_git.css", "web/v9/v9_git_rail.css", "web/v9/v9_workbench_chrome.css", "web/v9/v9_corners.css", "web/v9/v9_widescreen_plots.css",
+        "web/v9/v9_notifications.css", "web/v9/v9_overlay_shell.css", "web/v9/v9_workspace_notes.css", "web/v9/v9_git.css", "web/v9/v9_git_rail.css", "web/v9/v9_workbench_chrome.css", "web/v9/v9_corners.css", "web/v9/v9_bidirectional.css", "web/v9/v9_widescreen_plots.css",
     )),
     ("v9_studio_js", "js", (
         "web/v9/v9_ui_shared.js", "web/v9/v9_project_palette.js", "web/v9/v9_state.js", "web/v9/v9_bucket_rollup.js", "web/v9/v9_smart_loader.js", "web/v9/v9_analytics_state.js", "web/v9/v9_period_grid.js", "web/v9/v9_workspaces_state.js",
@@ -34,7 +34,7 @@ BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "web/v9/v9_table_sort.js", "web/v9/v9_spark_bars.js",
         "web/v9/v9_caliper_bars.js", "web/v9/v9_plot_trend_svgs.js", "web/v9/v9_plot_guide_data.js", "web/v9/v9_plot_guide_modal.js", "web/v9/v9_plot_help.js", "web/v9/v9_demo_loader.js", "web/v9/v9_demo_docs.js", "web/v9/v9_demo_quota.js",
         "web/v9/v9_demo_speed.js", "web/v9/v9_demo_recent.js", "web/v9/v9_demo_git.js", "web/v9/v9_demo_adapter.js", "web/v9/v9_catalog_banner.js",
-        "web/v9/v9_billing_math.js", "web/v9/v9_billing.js",
+        "web/v9/v9_billing_math.js", "web/v9/v9_bidirectional_plot.js", "web/v9/v9_opposing_caliper.js", "web/v9/v9_cadence_linear.js", "web/v9/v9_billing.js",
         "web/v9/v9_billing_pool_chart.js", "web/v9/v9_billing_project_chart.js", "web/v9/v9_billing_client.js", "web/v9/v9_billing_unified.js", "web/v9/v9_pacer_math.js",
         "web/v9/v9_burndown.js", "web/v9/v9_quota_caret.js", "web/v9/v9_wire_time.js", "web/v9/v9_wire_card.js", "web/v9/v9_charts.js",
         "web/v9/v9_heatmap.js", "web/v9/v9_quota_cards.js", "web/v9/v9_launch_modal.js", "web/v9/v9_budget_limits.js",

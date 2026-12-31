@@ -115,8 +115,9 @@ const mkModelBundle = (dates, stepHours, resolution) => ({
 const countModelRows = () => {
   const tbl = pCard.querySelector('table[data-v9-table="daily_cost_models"]');
   const tb = tbl && tbl.querySelector("tbody");
-  return tb ? tb.querySelectorAll(".v9-row-compact").length : 0;
+  return tb ? tb.querySelectorAll(".v9-opp-row, .v9-row-compact").length : 0;
 };
+const xLen = (opt) => (Array.isArray(opt?.xAxis) ? (opt.xAxis[0]?.data?.length ?? 0) : (opt?.xAxis?.data?.length ?? 0));
 const opt168 = V9.BillingPoolChart.renderDailyPoolCostChart(mkModelBundle(h168, 1, "hourly"));
 const sub168 = elems.v9DailyPoolSub.textContent;
 const tblRows168 = countModelRows();
@@ -174,10 +175,10 @@ const driftFootTxt = elems.v9ApiBudgetFoot.textContent || "";
 
 console.log(JSON.stringify({
   deduped,
-  len168: opt168.xAxis.data.length, sub168, tblRows168,
-  len48: opt48.xAxis.data.length, sub48, tblRows48,
-  len95: opt95.xAxis.data.length, sub95, tblRows95,
-  len450: opt450.xAxis.data.length, sub450, tblRows450,
+  len168: xLen(opt168), sub168, tblRows168,
+  len48: xLen(opt48), sub48, tblRows48,
+  len95: xLen(opt95), sub95, tblRows95,
+  len450: xLen(opt450), sub450, tblRows450,
   dq168: [dq168.resolution, dq168.step_hours, dq168.dates.length],
   dq48: [dq48.resolution, dq48.step_hours, dq48.dates.length],
   dq95: [dq95.resolution, dq95.step_hours, dq95.dates.length],
@@ -188,7 +189,7 @@ console.log(JSON.stringify({
   tile4HasOldPriceBtn, tile4HasBars, tile4HasEditBtn, settingsPriceBtnTxt, driftFootTxt, diffCalls,
 }));
 """
-    res = _run_cockpit_vm(tmp_path, "v521_declutter.js", probe, extra_files=[*RECLAMATION_VM_FILES, "v9_notifications.js", "v9_profile_drawer.js"])
+    res = _run_cockpit_vm(tmp_path, "v521_declutter.js", probe, extra_files=[*RECLAMATION_VM_FILES, "v9_bidirectional_plot.js", "v9_opposing_caliper.js", "v9_notifications.js", "v9_profile_drawer.js"])
     assert len(res["deduped"]) == 1 and res["deduped"][0]["seq"] == 2 and res["deduped"][0]["body"] == "v2"
     assert res["len168"] == 7 and "Daily" in res["sub168"] and "1 model" in res["sub168"] and res["tblRows168"] == 1
     assert res["len48"] == 48 and "Hourly" in res["sub48"] and "1 model" in res["sub48"] and res["tblRows48"] == 1

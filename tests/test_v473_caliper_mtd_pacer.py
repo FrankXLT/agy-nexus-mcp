@@ -140,7 +140,7 @@ console.log(JSON.stringify({
 """
     out = _run_node(
         tmp_path, "v473_calipers.cjs",
-        ["v9_state.js", "v9_table_sort.js", "v9_spark_bars.js", "v9_caliper_bars.js", "v9_workload_tables.js", "v9_project_view.js"],
+        ["v9_state.js", "v9_table_sort.js", "v9_spark_bars.js", "v9_caliper_bars.js", "v9_opposing_caliper.js", "v9_workload_tables.js", "v9_project_view.js"],
         body,
     )
     assert out["scales"] == [50, 50, 75, 75, 100, 100]
@@ -157,9 +157,9 @@ console.log(JSON.stringify({
     assert "v9-caliper-prev" in out["barSmallJump"] and "v9-caliper-tether" in out["barSmallJump"]
     assert "v9-caliper-prev" in out["barLargeQuiet"] and "v9-caliper-tether" in out["barLargeQuiet"]
 
-    assert '<span class="v9-th-lbl">Share</span>' in out["mHead"] and 'data-scale-max="50"' in out["mBody"] and 'data-scale-max="75"' not in out["mBody"]
-    assert "· 0–75%" in out["sHead"] and 'data-scale-max="75"' in out["sBody"] and 'data-scale-max="50"' not in out["sBody"]
-    assert "· 0–50%" in out["pHtml"] and 'data-scale-max="50"' in out["pHtml"] and 'data-col="cost"' not in out["pHtml"]
+    assert 'class="v9-tps-col-bar v9-col-tps"' in out["mHead"] and "Tok / Step" in out["mHead"] and 'class="v9-th-scale"' in out["mHead"] and "v9-col-prog-740" in out["mHead"] and "v9-col-prog-1024" not in out["mHead"] and "v9-spk-track" in out["mBody"]
+    assert 'class="v9-tps-col-bar v9-col-tps"' in out["sHead"] and "Tok / Step" in out["sHead"] and 'class="v9-th-scale"' in out["sHead"] and "v9-col-prog-740" in out["sHead"] and "v9-col-prog-1024" not in out["sHead"] and "v9-spk-track" in out["sBody"]
+    assert 'class="v9-tps-col-bar v9-col-tps"' in out["pHtml"] and "Tok / Step" in out["pHtml"] and 'class="v9-th-scale"' in out["pHtml"] and "v9-col-prog-740" in out["pHtml"] and "v9-col-prog-1024" in out["pHtml"] and "v9-spk-track" in out["pHtml"] and 'data-col="cost"' not in out["pHtml"]
     assert "v9ProjModelBreakdownHost" not in out["sessHtml"] and 'data-col="cost"' not in out["sessHtml"] and "Project Sessions" in out["sessTitle"]
 
 
@@ -343,7 +343,7 @@ def test_v473_polish_fixes_tables_colors_calibrator_billing_kpi(tmp_path: Path) 
         html = html_p.read_text(encoding="utf-8")
         m = re.search(r'<thead id="v9SubagentTableHead"><tr>(.*?)</tr></thead>', html)
         assert m and [html_mod.unescape(h) for h in re.findall(r"<th[^>]*>([^<]+)</th>", m.group(1))] == [
-            "Role", "MTD Share · 5h/7d", "Runs", "Errors", "Avg Steps", "Model", "Tokens"
+            "Role", "Tok / Step", "Tokens", "Steps", "Runs", "Avg Steps", "Model", "Errors"
         ]
 
     pal_css = (V9_DIR / "v9_palettes.css").read_text(encoding="utf-8")
@@ -358,7 +358,8 @@ def test_v473_polish_fixes_tables_colors_calibrator_billing_kpi(tmp_path: Path) 
 
     shell_css = (V9_DIR / "v9_shell.css").read_text(encoding="utf-8")
     assert "@media (min-width: 820px) and (max-width: 960px)" in shell_css
-    assert '.v9-topbar [data-v9-metric="steps"] .v9-metric-full' in shell_css and '.v9-topbar [data-v9-metric="cost"] .v9-metric-short { display: inline; }' in shell_css
+    assert "data-v9-metric" not in shell_css and "v9MetricGroup" not in shell_css
+    assert ".v9-topbar .v9-brand-text { position: absolute;" in shell_css
 
     # JS VM checks for (1)-(5)
     body = """
@@ -395,9 +396,10 @@ V9.QuotaCards.renderFourTileSummaryStrip({
 
 console.log(JSON.stringify({ colorsBad, subHead: subHead.innerHTML, hasResolveCalibrator, billHtml: billBody.innerHTML, kpiHtml: kpiGrid.innerHTML }));
 """
-    out = _run_node(tmp_path, "v473_polish.cjs", ["v9_state.js", "v9_table_sort.js", "v9_spark_bars.js", "v9_caliper_bars.js", "v9_workload_tables.js", "v9_billing.js", "v9_quota_cards.js"], body)
+    out = _run_node(tmp_path, "v473_polish.cjs", ["v9_state.js", "v9_table_sort.js", "v9_spark_bars.js", "v9_caliper_bars.js", "v9_opposing_caliper.js", "v9_workload_tables.js", "v9_billing.js", "v9_quota_cards.js"], body)
     assert out["colorsBad"] == []
-    assert re.findall(r'<span class="v9-th-lbl">([^<]+)</span>', out["subHead"]) == ["Role", "Share · 5h/7d", "Runs", "Errors", "Avg Steps", "Model", "Steps"]
+    assert re.findall(r'data-sort-key="([^"]+)"', out["subHead"]) == ["label", "tok_per_step", "tokens", "steps", "runs", "avg_steps", "dominant_model", "errors"]
+    assert 'class="v9-tps-col-bar v9-col-tps"' in out["subHead"] and "Tok / Step" in out["subHead"]
     assert out["hasResolveCalibrator"] is False
     assert out["billHtml"].count("</tr>") == 5 and 'v9-plan-compare-details' not in out["billHtml"] and 'data-v9-table="billing_tiers"' in out["billHtml"] and all(t in out["billHtml"] for t in ("Google AI Plus", "Google AI Pro", "Google AI Ultra", "Google AI Ultra 20x"))
     assert "v9-billing-inactive-row" not in out["billHtml"] and " hidden" not in out["billHtml"]

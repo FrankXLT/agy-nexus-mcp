@@ -367,11 +367,11 @@ def test_dark_theme_low_mechanical_contrast() -> None:
 
 
 def test_frontend_subagent_unification_vm(tmp_path: Path) -> None:
-    """Verify Title Case labels, [H]/[M]/[L] badges, data-solo-sub, Model +N tooltips, and collapsible Other Roles (1) across all 3 cards."""
+    """Verify Title Case labels, [H]/[M]/[L] badges, data-solo-key, Model +N tooltips, and collapsible Other Roles (1) across all 3 cards."""
     out = _run_node(tmp_path, "test_v562_subagent_vm.cjs", r"""
 for (const f of [
   "v9_ui_shared.js", "v9_state.js", "v9_table_sort.js", "v9_subagent_shared.js", "v9_spark_bars.js",
-  "v9_workload_tables.js", "v9_speed_log.js", "v9_speed_trends.js", "v9_speed_runs.js",
+  "v9_opposing_caliper.js", "v9_workload_tables.js", "v9_speed_log.js", "v9_speed_trends.js", "v9_speed_runs.js",
   "v9_speed_plot.js", "v9_speed_card.js", "v9_billing_scatter_plot.js", "v9_billing_scatter.js",
 ]) loadV9(f);
 const V9 = window.AgyV9;
@@ -385,28 +385,26 @@ const roles = [
   { role: "self", key: "self", is_registered: false, effort: "L", runs: 1, steps: 4, tokens: 1000, cost_usd: 0.02, avg_cost_usd: 0.02, eff_usd_per_1m: 20, cache_pct: 60, clean_pct: 100, avg_steps: 4, sec_per_step: 1, median_dur_min: 0.07, target_model_key: "hydrogen", target_model_label: "Gemini 4 Hydrogen", dominant_model_key: "hydrogen", dominant_model_label: "Gemini 4 Hydrogen", extra_model_count: 0, recent_models: [{ model_key: "hydrogen", label: "Gemini 4 Hydrogen", runs: 1, pct: 100 }] },
 ];
 
-// 1. WorkloadTables subagent card
+// 1. WorkloadTables subagent card (unified OpposingCaliper rows with data-solo-key)
 const wlWrap = seed("div", "wlWrap", document.body, "v9-table-scroll");
 const wlTbl = seed("table", "wlTbl", wlWrap);
 seed("thead", "wlHead", wlTbl);
 const wlBody = seed("tbody", "v9SubagentTableBody", wlTbl);
 seed("div", "v9SubPlotSub", document.body);
 V9.WorkloadTables.renderSubagentSection({ subagent_list: roles });
-assert.ok(wlBody.querySelector('tr[data-solo-sub="gemini-surgeon"]'));
-assert.ok(!wlBody.querySelector('tr[data-solo-sub="self"]'));
-const wlRollBtn = wlBody.querySelector(".v9-sub-rollup-btn");
+assert.ok(wlBody.querySelector('tr[data-solo-key="gemini-surgeon"]'));
+assert.ok(!wlBody.querySelector('tr[data-solo-key="self"]'));
+const wlRollBtn = wlBody.querySelector(".v9-opp-dep-toggle");
 assert.ok(wlRollBtn && wlRollBtn.textContent.includes("Other Roles (1)") && wlRollBtn.getAttribute("aria-expanded") === "false");
-const wlScout = wlBody.querySelector('tr[data-solo-sub="repo-scout"]');
-assert.ok(wlScout.textContent.includes("Repo Scout") && wlScout.querySelector(".v9-speed-effort-badge")?.textContent === "M");
-assert.ok(wlScout.querySelector(".v9-sub-primary")?.textContent === "Gemini 4 Hydrogen" && wlScout.querySelector(".v9-sub-more")?.textContent === "+2");
-assert.ok((wlScout.querySelector(".v9-sub-more")?.getAttribute("title") || "").includes("Gemini 3.8 Flash"));
-const wlLead = wlBody.querySelector('tr[data-solo-sub="lead-architect"]');
-assert.ok(wlLead.querySelector(".v9-sub-primary")?.textContent === "Gemini 4 Carbon" && wlLead.querySelector(".v9-sub-more")?.textContent === "+1");
-assert.ok((wlLead.querySelector(".v9-sub-more")?.getAttribute("title") || "").includes("Gemini 4 Argon"));
-assert.strictEqual(wlBody.querySelector('tr[data-solo-sub="partner-specialist"] .v9-sub-primary')?.textContent, "Claude Sonnet 5.5");
-assert.strictEqual(wlBody.querySelector('tr[data-solo-sub="test-auditor"] .v9-speed-effort-badge')?.textContent, "L");
+const wlScout = wlBody.querySelector('tr[data-solo-key="repo-scout"]');
+assert.ok(wlScout.textContent.includes("Repo Scout") && wlScout.querySelector(".v9-effort-pill")?.textContent === "M");
+assert.strictEqual(wlScout.querySelector(".v9-dom-model")?.textContent, "Gemini 4 Hydrogen");
+const wlLead = wlBody.querySelector('tr[data-solo-key="lead-architect"]');
+assert.strictEqual(wlLead.querySelector(".v9-dom-model")?.textContent, "Gemini 4 Argon");
+assert.strictEqual(wlBody.querySelector('tr[data-solo-key="partner-specialist"] .v9-dom-model')?.textContent, "Claude Sonnet 5.5");
+assert.strictEqual(wlBody.querySelector('tr[data-solo-key="test-auditor"] .v9-effort-pill')?.textContent, "L");
 wlRollBtn.click();
-assert.ok(wlBody.querySelector('tr[data-solo-sub="self"]') && wlBody.querySelector(".v9-sub-rollup-btn")?.getAttribute("aria-expanded") === "true");
+assert.ok(wlBody.querySelector('tr[data-solo-key="self"]') && wlBody.querySelector(".v9-opp-dep-toggle")?.getAttribute("aria-expanded") === "true");
 
 // 2. SpeedCard subagents view
 const speedCard = seed("article", "v9SpeedCard", document.body);
@@ -418,6 +416,7 @@ assert.ok(spBtn0 && spBtn0.textContent.includes("Other Roles (1)") && spBtn0.get
 const spScout = speedCard.querySelector('tbody tr[data-speed-key="repo-scout"]');
 assert.ok(spScout.textContent.includes("Repo Scout") && spScout.querySelector(".v9-speed-effort-badge")?.textContent === "M");
 assert.ok(spScout.querySelector(".v9-sub-primary")?.textContent === "Gemini 4 Hydrogen" && spScout.querySelector(".v9-sub-more")?.textContent === "+2");
+assert.ok((spScout.querySelector(".v9-sub-more")?.getAttribute("title") || "").includes("Gemini 3.8 Flash"));
 spBtn0.click();
 assert.ok(speedCard.querySelector('tbody tr[data-speed-key="self"]') && speedCard.querySelector('[data-sub-other-toggle="1"]')?.getAttribute("aria-expanded") === "true");
 
@@ -436,19 +435,25 @@ assert.ok(billCard.querySelector('tbody tr[data-bill-scatter-key="self"]') && bi
 const seenBadgeArgs = [], origBuildBadge = V9.SubagentShared.buildModelBadgeHtml;
 V9.SubagentShared.buildModelBadgeHtml = function(item, escFn, normFn) {
   const outBadge = origBuildBadge.apply(this, arguments);
-  seenBadgeArgs.push({ role: item.role, hasEsc: typeof escFn === "function", hasNorm: typeof normFn === "function", badgeText: outBadge?.text, normCheck: typeof normFn === "function" ? normFn("Gemini 4 Hydrogen (inherited)", "\u2014") : "" });
+  seenBadgeArgs.push({ role: item.role || item.key, hasEsc: typeof escFn === "function", hasNorm: typeof normFn === "function", badgeText: outBadge?.text, normCheck: typeof normFn === "function" ? normFn("Gemini 4 Hydrogen (inherited)", "\u2014") : "" });
   return outBadge;
 };
+V9.BillingScatter.render({ period: { preset: "mtd" }, billing_scatter: Object.assign({}, speedData, { has_cost_data: true, total_cost_usd: 1.15, scatter_runs: [], by_role: [
+  Object.assign({}, roles[4], { target_model_label: "Gemini 4 Hydrogen (inherited)", dominant_model_label: "Gemini 4 Hydrogen (inherited)" }),
+  Object.assign({}, roles[3], { target_model_label: "Gemini 4 Hydrogen (alpha)", dominant_model_label: "Gemini 4 Hydrogen (alpha)" }),
+] }) });
+V9.SubagentShared.buildModelBadgeHtml = origBuildBadge;
+const audBadge = seenBadgeArgs.find((x) => x.role === "test-auditor");
+assert.ok(audBadge && audBadge.hasEsc && audBadge.hasNorm && audBadge.normCheck === "Gemini 4 Hydrogen" && audBadge.badgeText === "Gemini 4 Hydrogen");
+assert.strictEqual(billCard.querySelector('tbody tr[data-bill-scatter-key="test-auditor"] .v9-sub-primary')?.textContent, "Gemini 4 Hydrogen");
+
 V9.TableSort.setSort("subagents", "model", "asc");
 V9.WorkloadTables.renderSubagentSection({ subagent_list: [
   Object.assign({}, roles[4], { target_model_label: "Gemini 4 Hydrogen (inherited)", dominant_model_label: "Gemini 4 Hydrogen (inherited)" }),
   Object.assign({}, roles[3], { target_model_label: "Gemini 4 Hydrogen (alpha)", dominant_model_label: "Gemini 4 Hydrogen (alpha)" }),
 ] });
-V9.SubagentShared.buildModelBadgeHtml = origBuildBadge;
-const audBadge = seenBadgeArgs.find((x) => x.role === "test-auditor");
-assert.ok(audBadge && audBadge.hasEsc && audBadge.hasNorm && audBadge.normCheck === "Gemini 4 Hydrogen" && audBadge.badgeText === "Gemini 4 Hydrogen");
-assert.strictEqual(wlBody.querySelector('tr[data-solo-sub="test-auditor"] .v9-sub-primary')?.textContent, "Gemini 4 Hydrogen");
-assert.deepStrictEqual(Array.from(wlBody.querySelectorAll("tr[data-solo-sub]")).map((tr) => tr.getAttribute("data-solo-sub")), ["test-auditor", "partner-specialist"]);
+assert.strictEqual(wlBody.querySelector('tr[data-solo-key="test-auditor"] .v9-dom-model')?.textContent, "Gemini 4 Hydrogen");
+assert.deepStrictEqual(Array.from(wlBody.querySelectorAll("tr[data-solo-key]")).map((tr) => tr.getAttribute("data-solo-key")), ["test-auditor", "partner-specialist"]);
 
 console.log(JSON.stringify({ ok: true }));
 """)

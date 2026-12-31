@@ -33,9 +33,9 @@
     const grid = document.getElementById("v9KpiGrid");
     if (!grid || (b && b.project_scope && V9.ProjectView && V9.ProjectView.renderProjectKpis(b))) return;
     if (grid.classList) grid.classList.remove("is-two-up");
-    V9.QuotaCards?.renderFourTileSummaryStrip?.(b, (V9.state && V9.state.metric) || "steps");
+    V9.QuotaCards?.renderFourTileSummaryStrip?.(b);
   }
-  function renderBootSummary(bootDoc) { if (bootDoc && !(V9.state && V9.state.soloProject)) V9.QuotaCards?.renderBootSummary?.(bootDoc, (V9.state && V9.state.metric) || "steps"); }
+  function renderBootSummary(bootDoc) { if (bootDoc && !(V9.state && V9.state.soloProject)) V9.QuotaCards?.renderBootSummary?.(bootDoc); }
 
   function resolveEffResolution(b, useDefault) {
     const pg = V9.PeriodGrid, stRes = V9.state?.preferredResolution !== undefined ? V9.state.preferredResolution : V9.state?.resolution;
@@ -66,13 +66,13 @@
   }
 
   function syncCadenceTags(viewB) {
-    const opM = V9.state?.metric === "tokens" ? "tokens" : "steps", tagText = resolveCadenceTag(viewB);
-    ["v9ModelCadenceTag", "v9SubCadenceTag"].forEach((id) => { const el = document.getElementById(id); if (el) { el.textContent = tagText; if (el.dataset) el.dataset.metric = opM; } });
+    const tagText = resolveCadenceTag(viewB);
+    ["v9ModelCadenceTag", "v9SubCadenceTag"].forEach((id) => { const el = document.getElementById(id); if (el) { el.textContent = tagText; if (el.dataset) delete el.dataset.metric; el.removeAttribute?.("data-metric"); } });
     const projTag = document.getElementById("v9ProjCadenceTag"), projTitle = document.getElementById("v9ProjPlotTitle");
-    if (projTag) { projTag.textContent = tagText; if (projTag.dataset) projTag.dataset.metric = opM; return; }
+    if (projTag) { projTag.textContent = tagText; if (projTag.dataset) delete projTag.dataset.metric; projTag.removeAttribute?.("data-metric"); return; }
     if (!projTitle) return;
     const base = String(projTitle.textContent || "").replace(/\s*\((?:6h|12h|Hourly|Daily|2-Day|Weekly|2-Week|Monthly)\)\s*$/i, "").trim() || (viewB && viewB.project_scope ? "Project Sessions" : "Top Projects");
-    if (typeof projTitle.innerHTML === "string" && typeof document.createElement === "function") projTitle.innerHTML = `<span id="v9ProjPlotLabel">${V9.escHtml(base)}</span> <span id="v9ProjCadenceTag" class="v9-cadence-tag" data-metric="${opM}">${V9.escHtml(tagText)}</span>`;
+    if (typeof projTitle.innerHTML === "string" && typeof document.createElement === "function") projTitle.innerHTML = `<span id="v9ProjPlotLabel">${V9.escHtml(base)}</span> <span id="v9ProjCadenceTag" class="v9-cadence-tag">${V9.escHtml(tagText)}</span>`;
     if (!String(projTitle.textContent || "").includes(tagText)) projTitle.textContent = `${base} ${tagText}`;
   }
 
@@ -286,10 +286,11 @@
     }
     if (callsHost) { callsHost.setAttribute?.("aria-label", "Top MCP Sub-Tools"); callsHost.innerHTML = renderWireSubtoolsHtml(subtools, !callsDrawer); }
   }
-  function renderActivityByHourSection(_b) {
+  function renderActivityByHourSection(b) {
     const cadSub = document.getElementById("v9CadenceSub"), cadFoot = document.getElementById("v9CadenceFoot");
-    if (cadSub) cadSub.textContent = "Avg / Peak per hour across timeframe";
+    if (cadSub) cadSub.textContent = "Tokens \u2191 \u00b7 Steps \u2193 \u00b7 Span Avg vs. 7d & 5h";
     if (cadFoot) { cadFoot.textContent = ""; cadFoot.hidden = true; cadFoot.classList?.add?.("hidden"); }
+    V9.WorkloadUnified?.syncCadenceCard?.(b);
   }
   function renderHealthSection(b) {
     if (typeof V9.ProfileDrawer?.renderHealthDrawer === "function") return V9.ProfileDrawer.renderHealthDrawer(b);

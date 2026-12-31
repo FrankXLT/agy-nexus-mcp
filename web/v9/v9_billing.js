@@ -122,7 +122,35 @@
     return { colors: [stemColor, avgColor, l24Color], series, legendData };
   }
 
-  function buildCadenceWhiskerOption(b, metric, t, cardW) {
+  function hasHourlyHorizons(b) {
+    const hh = b && b.hourly_horizons;
+    if (!V9.CadenceLinear || typeof V9.CadenceLinear.buildOption !== "function") return false;
+    if (!hh || typeof hh !== "object" || !hh.totals || typeof hh.totals !== "object") return false;
+    if (Array.isArray(hh.hours) && hh.hours.length === 0) return false;
+    return Array.isArray(hh.totals.tokens?.span_avg) || Array.isArray(hh.totals.steps?.span_avg);
+  }
+
+  function buildCadenceLinearOption(b, cardW, opts) {
+    const hh = b.hourly_horizons, extra = opts && typeof opts === "object" ? opts : {};
+    const colorMap = {};
+    if (hh.by_model && typeof hh.by_model === "object" && typeof V9.getModelColor === "function") {
+      Object.keys(hh.by_model).forEach((k) => { colorMap[k] = V9.getModelColor(k); });
+    }
+    const linOpts = {
+      chartWidthPx: finiteNum(cardW, 0) > 0 ? finiteNum(cardW, 0) : 800,
+      mode: extra.mode, showBands: extra.showBands, focusDaypart: extra.focusDaypart, soloKey: extra.soloKey,
+      ...(Object.keys(colorMap).length ? { modelColorMap: colorMap } : {}),
+      ...(typeof extra.dark === "boolean" ? { dark: extra.dark } : {}),
+    };
+    const actArr = Array.isArray(hh.active_days_by_hour) ? hh.active_days_by_hour : [];
+    const hhMaxDays = actArr.length ? Math.max(...actArr.map((v) => finiteNum(v, 0))) : 0;
+    const actDays = Math.max(0, Math.round(finiteNum(b?.kpis?.active_days ?? b?.period?.active_days ?? hh.active_days_count ?? hhMaxDays, 0)));
+    const spanPrefix = formatSpanPrefix(b), subPrefix = spanPrefix ? `${spanPrefix} \u00b7 ` : "";
+    return { opt: V9.CadenceLinear.buildOption(hh, linOpts), subNote: `${subPrefix}${fmtActiveDays(actDays)}`, footNote: "" };
+  }
+
+  function buildCadenceWhiskerOption(b, metric, t, cardW, opts) {
+    if (hasHourlyHorizons(b)) return buildCadenceLinearOption(b, cardW, opts);
     const opM = metric === "tokens" ? "tokens" : "steps";
     const hw = b && (b.hourly_whiskers || b.hourly_activity_whiskers), axisFont = V9.cssVar("--font-mono", "monospace");
     const mKey = opM, yName = opM, spanPrefix = formatSpanPrefix(b);
@@ -156,11 +184,7 @@
       series,
     };
     const daysTxt = fmtActiveDays(actDays), subPrefix = spanPrefix ? `${spanPrefix} \u00b7 ` : "";
-    return {
-      opt,
-      subNote: `${subPrefix}${daysTxt}`,
-      footNote: "",
-    };
+    return { opt, subNote: `${subPrefix}${daysTxt}`, footNote: "" };
   }
 
   function fmtUsdVal(val, opts) {
@@ -363,10 +387,7 @@
     lastBillingBundle = b;
     ensureHeaderUsdBadge();
     const spanPrefix = formatSpanPrefix(b);
-    if (subEl) {
-      subEl.textContent = spanPrefix ? `${spanPrefix} \u00b7 Monthly subscription rates (USD per mo)` : "Monthly subscription rates (USD per mo)";
-      subEl.hidden = false;
-    }
+    if (subEl) { subEl.textContent = spanPrefix ? `${spanPrefix} \u00b7 Monthly subscription rates (USD per mo)` : "Monthly subscription rates (USD per mo)"; subEl.hidden = false; }
     if (footEl) { footEl.textContent = ""; footEl.hidden = true; }
     const model = V9.BillingMath?.computeBillingModel ? V9.BillingMath.computeBillingModel(b) : computeBillingFallback(b);
     const fmtOpts = { usdStyle: model.usdStyle }, tiers = Array.isArray(model.tiers) ? model.tiers : [];

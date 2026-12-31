@@ -316,14 +316,14 @@ def test_wave10a_speed_synthetic_turns_badges_and_ledger_votes() -> None:
 
 
 def test_wave10a_billing_headers_log_domain_clamping_rings_and_subagent_col() -> None:
-    """Wave 10A: Billing headers match ui_lock, B tokens, $0.0001 floor, leftPad 64/58, clamped dots, collapsed rings, Model col."""
+    """Wave 10A: Billing headers match Wave 3 OpposingCaliper / ui_lock, B tokens, $0.0001 floor, leftPad 64/58, clamped dots, collapsed rings, Model col."""
     ui_lock = json.loads((REPO_ROOT / "tests" / "ui_lock_5_2_1.json").read_text(encoding="utf-8"))
-    expected_dcm = ui_lock["tables"]["daily_cost_models"]["exact_headers"]
     expected_bp = ui_lock["tables"]["billing_projects"]["exact_headers"]
 
     res = _run_node(rf"""
 loadV9("v9_speed_log.js");
 loadV9("v9_subagent_shared.js");
+loadV9("v9_opposing_caliper.js");
 loadV9("v9_billing_pool_chart.js");
 loadV9("v9_billing_client.js");
 loadV9("v9_billing_scatter_plot.js");
@@ -358,7 +358,10 @@ V9.BillingClient.render({{
   }},
 }});
 const normThs = (tbl) => Array.from(tbl.querySelectorAll("thead th")).map((th) => th.textContent.replace(/\s+/g, " ").trim().toLowerCase());
-assert.deepStrictEqual(normThs(document.querySelector('table[data-v9-table="daily_cost_models"]')), {json.dumps(expected_dcm)});
+const dcmThs = normThs(document.querySelector('table[data-v9-table="daily_cost_models"]'));
+assert.strictEqual(dcmThs.length, 9);
+assert.ok(dcmThs[1].startsWith("tok / step"));
+assert.deepStrictEqual([dcmThs[0], ...dcmThs.slice(2)], ["model", "tokens", "steps", "input", "output", "market rate", "direct api $", "market value"]);
 assert.deepStrictEqual(normThs(document.querySelector('table[data-v9-table="billing_projects"]')), {json.dumps(expected_bp)});
 
 const scatterData = {{

@@ -266,8 +266,46 @@
     return summary;
   }
 
+  function resolveInputTokens(src) {
+    if (!src || typeof src !== "object") return null;
+    const direct = optNonNeg(src.input_tokens ?? src.total_input_tokens ?? src.prompt_tokens ?? src.tokens_input);
+    const unc = optNonNeg(src.uncached_input_tokens), cac = optNonNeg(src.cached_input_tokens ?? src.cached_tokens);
+    if (direct !== null && (direct > 0 || (unc === null && cac === null) || ((unc ?? 0) + (cac ?? 0) === 0))) return direct;
+    return unc !== null || cac !== null ? (unc ?? 0) + (cac ?? 0) : null;
+  }
+
+  /** Hoist normalized token splits, market rates, USD totals, tok_per_step, and 5h/7d windows for billing model rows. */
+  function extractBillingRowFields(raw, usageRow, chartModel) {
+    const r = raw && typeof raw === "object" ? raw : {}, u = usageRow && typeof usageRow === "object" ? usageRow : {};
+    const cm = chartModel && typeof chartModel === "object" ? chartModel : {};
+    const rp = r.pricing && typeof r.pricing === "object" ? r.pricing : (r.rate && typeof r.rate === "object" ? r.rate : {});
+    const up = u.pricing && typeof u.pricing === "object" ? u.pricing : (u.rate && typeof u.rate === "object" ? u.rate : {});
+    const pickOpt = (fn) => { const a = optNonNeg(fn(r)); return a !== null ? a : optNonNeg(fn(u)); };
+    const microUsd = (o) => { const m = optNonNeg(o.cost_usd_micros); return m !== null ? m / 1e6 : null; };
+    const pickWin = (a, b) => (a && typeof a === "object" ? a : (b && typeof b === "object" ? b : null));
+    const steps = Math.max(optNonNeg(u.actual_calls ?? u.calls ?? u.steps) ?? 0, optNonNeg(r.actual_calls ?? r.calls ?? r.steps) ?? 0, optNonNeg(cm.totalSteps ?? cm.steps) ?? 0);
+    const tokens = Math.max(optNonNeg(r.tokens ?? r.est_tokens ?? r.total_tokens) ?? 0, optNonNeg(u.est_tokens ?? u.tokens ?? u.total_tokens) ?? 0, optNonNeg(cm.totalTokens ?? cm.tokens) ?? 0);
+    const direct_api_usd = Math.max(round2(optNonNeg(r.direct_api_usd ?? r.direct_usd ?? r.api_cost_usd) ?? 0), round2(optNonNeg(u.direct_api_usd ?? u.direct_usd ?? u.api_cost_usd) ?? 0), round2(optNonNeg(cm.totalDirect) ?? 0));
+    const ideUsd = Math.max(round2(optNonNeg(r.ide_retail_usd ?? r.api_retail_usd ?? r.est_cost_usd ?? microUsd(r)) ?? 0), round2(optNonNeg(u.ide_retail_usd ?? u.api_retail_usd ?? u.est_cost_usd ?? microUsd(u)) ?? 0));
+    let market_value_usd = Math.max(round2(optNonNeg(r.market_value_usd ?? r.market_usd) ?? 0), round2(optNonNeg(u.market_value_usd ?? u.market_usd) ?? 0), round2(ideUsd + direct_api_usd));
+    if (market_value_usd <= 0 && (optNonNeg(cm.total) ?? 0) > 0) market_value_usd = round2(cm.total);
+    return {
+      input_tokens: resolveInputTokens(r) ?? resolveInputTokens(u),
+      cached_input_tokens: pickOpt((o) => o.cached_input_tokens ?? o.cached_tokens),
+      output_tokens: pickOpt((o) => o.output_tokens ?? o.completion_tokens ?? o.tokens_output),
+      input_usd_per_1m: optNonNeg(r.input_usd_per_1m ?? r.rate_in ?? r.input_rate ?? r.market_rate_in ?? rp.input ?? rp.in) ?? optNonNeg(u.input_usd_per_1m ?? u.rate_in ?? u.input_rate ?? u.market_rate_in ?? up.input ?? up.in),
+      cached_usd_per_1m: optNonNeg(r.cached_usd_per_1m ?? r.rate_cache ?? r.cache_rate ?? r.cached_rate ?? r.market_rate_cache ?? rp.cache ?? rp.cached) ?? optNonNeg(u.cached_usd_per_1m ?? u.rate_cache ?? u.cache_rate ?? u.cached_rate ?? u.market_rate_cache ?? up.cache ?? up.cached),
+      output_usd_per_1m: optNonNeg(r.output_usd_per_1m ?? r.rate_out ?? r.output_rate ?? r.market_rate_out ?? rp.output ?? rp.out) ?? optNonNeg(u.output_usd_per_1m ?? u.rate_out ?? u.output_rate ?? u.market_rate_out ?? up.output ?? up.out),
+      direct_api_usd, market_value_usd, steps, tokens,
+      tok_per_step: steps > 0 && tokens > 0 && Number.isFinite(tokens / steps) ? tokens / steps : null,
+      last_5h: pickWin(u.last_5h, r.last_5h),
+      last_7d: pickWin(u.last_7d, r.last_7d),
+    };
+  }
+
   V9.BillingMath = {
     finiteNum, optNonNeg, round2, round1, resolveUsdStyle, fmtBillingUsd, formatZeroSafe, fmtSignedDeltaUsd,
     isCurrentTier, isInactiveTier, resolveBillingOverrides, normalizeTierRow, buildSummaryTiles, computeBillingModel,
+    extractBillingRowFields,
   };
 })();

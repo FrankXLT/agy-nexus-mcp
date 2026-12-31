@@ -2,7 +2,7 @@
 """scripts/export_depersonalized_showcase.py — Export Live Telemetry to Public v5.6.3 Showcases.
 Applies deterministic SHA-256 aliasing, writes `web/demo_snapshot.js`, and updates README.md ASCII blocks."""
 from __future__ import annotations
-import argparse, copy, hashlib, hmac, json, os, re, sys
+import argparse, copy, hashlib, hmac, json, math, os, re, sys
 from pathlib import Path
 from typing import Any
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -14,6 +14,7 @@ from agy_nexus.bucket_api import build_workspace_tree_payload
 from agy_nexus.code_health import get_code_health_summary
 from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_DB_FILE
 from agy_nexus.git_remote import PUBLIC_REPOS, sanitize_remote_url
+from agy_nexus.model_pricing import get_canonical_model_keys
 from agy_nexus.relay_schema import build_demo_relay_snapshot
 from agy_nexus.session_tree import build_project_session_tree, render_ascii_session_tree
 from agy_nexus.stats import build_nexus_stats_bundle
@@ -244,10 +245,8 @@ def _depersonalize_wire_telemetry(wt: Any, dp: ShowcaseDepersonalizer) -> Any:
     for row in (r for r in (wt.get("top_subtools") or ()) if isinstance(r, dict) and isinstance(r.get("server"), str)):
         row["server"] = (ns := _alias_mcp_server(row["server"], dp)); row.update({"display_name": f"{ns}:{row.get('subtool') or ''}"} if "display_name" in row else {})
     return _scrub_demo_val(wt, dp)
-def _sanitize_demo_run_advisor(raw_ra: Any, dp: ShowcaseDepersonalizer) -> dict[str, Any] | None:
-    return depersonalize_run_advisor(raw_ra, dp, _scrub_dyn_ws, _scrub_demo_val)
-def _sanitize_demo_api_digest(raw_ad: Any, dp: ShowcaseDepersonalizer) -> dict[str, Any] | None:
-    return depersonalize_api_digest(raw_ad, dp, _alias_mcp_server, _scrub_dyn_ws, scrub_val_fn=_scrub_demo_val)
+def _sanitize_demo_run_advisor(raw_ra: Any, dp: ShowcaseDepersonalizer) -> dict[str, Any] | None: return depersonalize_run_advisor(raw_ra, dp, _scrub_dyn_ws, _scrub_demo_val)
+def _sanitize_demo_api_digest(raw_ad: Any, dp: ShowcaseDepersonalizer) -> dict[str, Any] | None: return depersonalize_api_digest(raw_ad, dp, _alias_mcp_server, _scrub_dyn_ws, scrub_val_fn=_scrub_demo_val)
 def _alias_billing_proj(obj: dict[str, Any], dp: ShowcaseDepersonalizer) -> str:
     raw_pid, raw_pname, raw_slug = str(obj.get("project_id") or ""), str(obj.get("project_name") or ""), str(obj.get("slug") or "")
     aliased_pname = dp.alias_project_name(raw_pid, raw_pname, raw_slug)
@@ -273,8 +272,7 @@ def _depersonalize_home_billing(hb: Any, dp: ShowcaseDepersonalizer) -> Any:
             s["label"] = new_lbl
     if isinstance(hb.get("fleet_alloc_index"), dict):
         hb["fleet_alloc_index"] = {dp.uuid_alias(str(k)): _scrub_demo_val(v, dp) for k, v in hb["fleet_alloc_index"].items()}
-    for sub_k in ("summary", "role_cost_rows", "model_rate_card"):
-        if sub_k in hb and hb[sub_k] is not None: hb[sub_k] = _scrub_demo_val(hb[sub_k], dp)
+    for sub_k in [k for k in ("summary", "role_cost_rows", "model_rate_card") if hb.get(k) is not None]: hb[sub_k] = _scrub_demo_val(hb[sub_k], dp)
     if isinstance(hb.get("daily_cost_by_pool"), dict): hb["daily_cost_by_pool"] = depersonalize_daily_cost_by_pool(hb["daily_cost_by_pool"], dp)
     return hb
 def _depersonalize_project_billing(pb: Any, dp: ShowcaseDepersonalizer) -> Any:
@@ -353,10 +351,8 @@ def depersonalize_stats_bundle(raw_bundle: dict[str, Any], dp: ShowcaseDepersona
     if isinstance(b.get("project_scope"), dict): b["project_scope"] = _depersonalize_project_group(b["project_scope"], dp)
     ch = b.get("code_health") or {}
     if isinstance(ch.get("version"), dict): ch["version"] = {"installed": __version__, "remote": f"v{__version__}", "status": "up_to_date", "status_label": f"Up to Date (v{__version__})", "status_dot": "#10b981", "repo": "github.com/FrankXLT/agy-nexus-mcp"}
-    for sub_k in ("polyglot_health", "local_lsp", "ast_integrity"):
-        if sub_k in ch: ch[sub_k] = _scrub_demo_val(ch[sub_k], dp)
-    for sk in ("model_drift_status", "subagent_list", "subagent_role_breakdown", "subagent_series", "rework_summary", "billing_comparison", "tier_billing", "model_rate_card"):
-        if sk in b and b[sk] is not None: b[sk] = _scrub_demo_val(b[sk], dp)
+    for sub_k in [k for k in ("polyglot_health", "local_lsp", "ast_integrity") if k in ch]: ch[sub_k] = _scrub_demo_val(ch[sub_k], dp)
+    for sk in [k for k in ("model_drift_status", "subagent_list", "subagent_role_breakdown", "subagent_series", "rework_summary", "billing_comparison", "tier_billing", "model_rate_card") if b.get(k) is not None]: b[sk] = _scrub_demo_val(b[sk], dp)
     if isinstance(b.get("rework_summary"), dict): b["rework_summary"].pop("mcp_schema_warning", None)
     if b.get("home_billing") is not None: b["home_billing"] = _depersonalize_home_billing(b["home_billing"], dp)
     if b.get("project_billing") is not None: b["project_billing"] = _depersonalize_project_billing(b["project_billing"], dp)
@@ -368,11 +364,8 @@ def depersonalize_stats_bundle(raw_bundle: dict[str, Any], dp: ShowcaseDepersona
     if isinstance(b.get("difficulty_workload"), dict): b["difficulty_workload"] = depersonalize_difficulty_workload(b["difficulty_workload"], dp)
     if isinstance(b.get("daily_cost_by_pool"), dict): b["daily_cost_by_pool"] = depersonalize_daily_cost_by_pool(b["daily_cost_by_pool"], dp)
     b["unmapped_models"], b["unmapped_issue_url"] = [], ""
-    if isinstance(b.get("catalog_sync"), dict):
-        rev = int(b["catalog_sync"].get("bundled_revision") or 2)
-        b["catalog_sync"] = {"status": "OK", "bundled_revision": rev, "effective_revision": rev, "upstream_revision": rev, "override_active": False, "update_available": False, "local_repo_dirty": False}
-    bk = b.get("backup_321") or {}
-    if bk.get("head_sha"): bk["head_sha"] = bk["origin_sha"] = bk["gitlab_sha"] = dp.sha_alias(str(bk["head_sha"])); bk["short_sha"] = bk["head_sha"][:7]
+    if isinstance(cs := b.get("catalog_sync"), dict): rev = int(cs.get("bundled_revision") or 2); b["catalog_sync"] = {"status": "OK", "bundled_revision": rev, "effective_revision": rev, "upstream_revision": rev, "override_active": False, "update_available": False, "local_repo_dirty": False}
+    if (bk := b.get("backup_321") or {}) and bk.get("head_sha"): bk["head_sha"] = bk["origin_sha"] = bk["gitlab_sha"] = dp.sha_alias(str(bk["head_sha"])); bk["short_sha"] = bk["head_sha"][:7]
     for sl in (b.get("routing_telemetry") or {}).get("slots") or []:
         raw_pid = str(sl.get("project_id") or "")
         sl["conversation_id"], sl["project_id"], sl["workspace"] = dp.uuid_alias(str(sl.get("conversation_id") or "")), dp.uuid_alias(raw_pid), dp.alias_workspace_path(str(sl.get("workspace") or ""))
@@ -381,6 +374,7 @@ def depersonalize_stats_bundle(raw_bundle: dict[str, Any], dp: ShowcaseDepersona
     b["quota_and_pools"] = sanitize_demo_quota_and_pools(b.get("quota_and_pools"), b.get("model_usage_vs_target"))
     b["usage_calibrator"] = _sanitize_demo_calibrator(b.get("usage_calibrator"), b.get("billing_comparison"), b.get("kpis"))
     b["gemini_api_budget"] = _sanitize_demo_api_budget(b.get("gemini_api_budget"))
+    if b.get("hourly_horizons") is not None: b["hourly_horizons"] = _sanitize_hourly_horizons(b["hourly_horizons"], dp)
     return b
 def _build_showcase_projects(raw_projects: list[dict[str, Any]], all_workspaces: list[dict[str, Any]], dp: ShowcaseDepersonalizer) -> list[dict[str, Any]]:
     by_name: dict[str, dict[str, Any]] = {}
@@ -438,17 +432,24 @@ def _sanitize_demo_api_budget(raw_gb: Any) -> dict[str, Any]:
     gb = raw_gb if isinstance(raw_gb, dict) else {}
     wins = gb.get("windows") if isinstance(gb.get("windows"), dict) else {}
     clean_wins = {wk: {"limit_usd": round(float(w.get("limit_usd") or 0.0), 2), "spent_usd": round(float(w.get("spent_usd") or 0.0), 2), "headroom_usd": round(float(w.get("headroom_usd") or 0.0), 2), "headroom_ok": bool(w.get("headroom_ok")), "elapsed_pct": round(float(w.get("elapsed_pct") or 0.0), 1), "clock_mode": w["clock_mode"] if w.get("clock_mode") in {"synced_google", "rolling_fallback"} else "rolling_fallback"} for wk in ("5h", "7d") if isinstance((w := wins.get(wk)), dict)}
-    st = str(gb.get("state") or "")
-    return {"state": st if st in {"OK", "LOW HEADROOM", "Not Configured", "Active"} else ("OK" if gb.get("configured") else "Not Configured"), "configured": bool(gb.get("configured")), "windows": clean_wins}
-_SNAP_KEYS = ("period", "kpis", "quota_and_pools", "gemini_api_budget", "model_usage_vs_target", "model_rate_card", "subagent_role_breakdown", "subagent_list", "all_workspaces", "top_workspaces", "workspace_series", "velocity_series", "model_series", "subagent_series", "project_hierarchy", "heatmap_series", "wire_telemetry", "hourly_whiskers", "billing_comparison", "tier_billing", "home_billing", "usage_calibrator", "model_drift_status", "rework_summary", "error_summary", "run_advisor", "api_digest", "speed_first_pass", "difficulty_workload", "daily_cost_by_pool")
-def _trim_bundle_for_snapshot(b: dict[str, Any], ascii_tree_str: str) -> dict[str, Any]:
-    from build_github_showcase import sanitize_demo_quota_and_pools
-    out = {k: b.get(k) for k in _SNAP_KEYS}
+    return {"state": st if (st := str(gb.get("state") or "")) in {"OK", "LOW HEADROOM", "Not Configured", "Active"} else ("OK" if gb.get("configured") else "Not Configured"), "configured": bool(gb.get("configured")), "windows": clean_wins}
+def _sanitize_hourly_horizons(hh: Any, dp: ShowcaseDepersonalizer | None = None) -> dict[str, Any] | None:
+    """Project allowlisted hourly_horizons fields, scrub strings, keep canonical models, and round finite floats."""
+    if not isinstance(hh, dict): return None
+    _sc = (lambda s: _PROSE_TERM_RE.sub("Sync", _scrub_dyn_ws(dp.scrub_text(s), dp))) if dp is not None else (lambda s: _PROSE_TERM_RE.sub("Sync", scrub_extra_text_guards(s, ())))
+    def _rnd(v: Any) -> Any: return (round(v, 2) if math.isfinite(v) else None) if isinstance(v, float) else (_sc(v) if isinstance(v, str) else ([_rnd(x) for x in v] if isinstance(v, list) else ({k: _rnd(x) for k, x in v.items()} if isinstance(v, dict) else v)))
+    out: dict[str, Any] = {k: _rnd(hh[k]) for k in ("hours", "is_live", "has_last_7d", "has_last_5h", "now_hour", "has_6h_interpolated", "interpolated_6h_share_pct", "active_days_count", "active_days_by_hour") if k in hh}
+    if isinstance(t := hh.get("totals"), dict): out["totals"] = {tk: {sk: _rnd(tv[sk]) for sk in ("span_avg", "last_7d_avg", "last_5h", "p25", "p75") if sk in tv} for tk in ("tokens", "steps") if isinstance((tv := t.get(tk)), dict)}
+    if isinstance(bm := hh.get("by_model"), dict): canon = frozenset(get_canonical_model_keys()); out["by_model"] = {mk: {bk: _rnd(mv[bk]) for bk in ("label", "tokens_span_avg", "steps_span_avg") if bk in mv} for mk, mv in bm.items() if mk in canon and isinstance(mv, dict)}
+    if isinstance(dps := hh.get("dayparts"), list): out["dayparts"] = [{dk: _rnd(d[dk]) for dk in ("id", "label", "range", "hours", "tokens_span_avg", "steps_span_avg", "tok_per_step", "tokens_7d_avg", "steps_7d_avg", "tokens_7d_delta_pct", "steps_7d_delta_pct", "tokens_5h", "steps_5h") if dk in d} for d in dps if isinstance(d, dict)]
+    return out
+_SNAP_KEYS = ("period", "kpis", "quota_and_pools", "gemini_api_budget", "model_usage_vs_target", "model_rate_card", "subagent_role_breakdown", "subagent_list", "all_workspaces", "top_workspaces", "workspace_series", "velocity_series", "model_series", "subagent_series", "project_hierarchy", "heatmap_series", "wire_telemetry", "hourly_whiskers", "hourly_horizons", "billing_comparison", "tier_billing", "home_billing", "usage_calibrator", "model_drift_status", "rework_summary", "error_summary", "run_advisor", "api_digest", "speed_first_pass", "difficulty_workload", "daily_cost_by_pool")
+def _trim_bundle_for_snapshot(b: dict[str, Any], ascii_tree_str: str, dp: ShowcaseDepersonalizer | None = None) -> dict[str, Any]:
+    from build_github_showcase import sanitize_demo_quota_and_pools; out = {k: b.get(k) for k in _SNAP_KEYS}
     if out.get("tier_billing") is None and isinstance(out.get("billing_comparison"), dict): out["tier_billing"] = out["billing_comparison"]
-    out["quota_and_pools"], out["usage_calibrator"], out["gemini_api_budget"] = sanitize_demo_quota_and_pools(out.get("quota_and_pools"), out.get("model_usage_vs_target")), _sanitize_demo_calibrator(out.get("usage_calibrator"), out.get("billing_comparison"), out.get("kpis")), _sanitize_demo_api_budget(out.get("gemini_api_budget"))
+    out["quota_and_pools"], out["usage_calibrator"], out["gemini_api_budget"], out["hourly_horizons"] = sanitize_demo_quota_and_pools(out.get("quota_and_pools"), out.get("model_usage_vs_target")), _sanitize_demo_calibrator(out.get("usage_calibrator"), out.get("billing_comparison"), out.get("kpis")), _sanitize_demo_api_budget(out.get("gemini_api_budget")), _sanitize_hourly_horizons(out.get("hourly_horizons"), dp)
     if isinstance((sfp := out.get("speed_first_pass")), dict) and isinstance((runs := sfp.get("scatter_runs")), list) and isinstance((cols := sfp.get("scatter_cols")), list) and "mn" in cols:
-        mn_i = cols.index("mn")
-        keep = set([i for i, r in enumerate(runs) if isinstance(r, list) and len(r) > mn_i and not r[mn_i]][:3500] + [i for i, r in enumerate(runs) if isinstance(r, list) and len(r) > mn_i and r[mn_i]][:1500])
+        mn_i = cols.index("mn"); keep = set([i for i, r in enumerate(runs) if isinstance(r, list) and len(r) > mn_i and not r[mn_i]][:3500] + [i for i, r in enumerate(runs) if isinstance(r, list) and len(r) > mn_i and r[mn_i]][:1500])
         if len(keep) < len(runs): out["speed_first_pass"] = {**sfp, "scatter_runs": [r for i, r in enumerate(runs) if i in keep], "scatter_cap": min(int(sfp.get("scatter_cap") or 10000), len(keep))}
     if isinstance((wt := out.get("wire_telemetry")), dict) and isinstance((wc := wt.get("window_calls")), list) and len(wc) > 900: step = max(1, len(wc) // 900); out["wire_telemetry"] = {**wt, "window_calls": (twc := wc[::step][:900]), "recent_calls": [], "plotted_calls_count": len(twc), "truncated": True}
     out.update({"server": b.get("server", "agy-nexus-mcp"), "version": __version__, "routing_telemetry": {"active_slots": 3, "pinned_calls": 24, "auto_resolved_calls": 11}, "project_session_tree": {"ascii_tree": ascii_tree_str}, "backup_321": {k: v for k, v in (b.get("backup_321") or {}).items() if k in ("ok", "short_sha", "shas_match", "age", "bundle_size_kb", "status_label")}})
@@ -487,10 +488,9 @@ def main(argv: list[str] | None = None) -> None:
     def_ascii, qck_ascii, rich_ascii = render_ascii_default(dep_90), render_ascii_quick(dep_90), render_ascii_rich(dep_90)
     for ln in qck_ascii.splitlines(): assert len(ln) <= 40, f"quick line >40 chars ({len(ln)}): {ln}"
     export_specs = (("current_month", "month", "to_date", 0), ("last_month", "month", "to_date", -1), ("qtd", "quarter", "to_date", 0), ("ytd", "year", "to_date", 0), ("last_30d", "month", "rolling", 0), ("last_90d", "quarter", "rolling", 0), ("last_year", "year", "rolling", 0))
-    bundles = {pk: _trim_bundle_for_snapshot(depersonalize_stats_bundle(raw_90 if pk == "last_90d" else build_nexus_stats_bundle(**dirs, timeframe=tf, horizon_mode=hm, offset=off, style="default"), dp), tree_ascii) for pk, tf, hm, off in export_specs}
+    bundles = {pk: _trim_bundle_for_snapshot(depersonalize_stats_bundle(raw_90 if pk == "last_90d" else build_nexus_stats_bundle(**dirs, timeframe=tf, horizon_mode=hm, offset=off, style="default"), dp), tree_ascii, dp) for pk, tf, hm, off in export_specs}
     date_vars, ws_tree = _collect_shared_dates(bundles), build_depersonalized_workspace_tree(dp, dep_90)
-    from build_github_showcase import build_demo_sessions
-    demo_sessions, git_fixtures, _jd = build_demo_sessions(dp, ws_tree, bundles), build_demo_git_fixtures(dp, ws_tree, bundles), lambda v: json.dumps(v, separators=(",", ":"), ensure_ascii=False)
+    from build_github_showcase import build_demo_sessions; demo_sessions, git_fixtures, _jd = build_demo_sessions(dp, ws_tree, bundles), build_demo_git_fixtures(dp, ws_tree, bundles), lambda v: json.dumps(v, separators=(",", ":"), ensure_ascii=False)
     snap_lines = [f"// Auto-generated depersonalized live showcase snapshot (v{__version__})", "(() => {", "  const _z = (n, p) => { const a = new Array(n).fill(0); for (let i = 0; i < p.length; i += 2) a[p[i]] = p[i + 1]; return a; };", *[f"  const {var_n} = {_jd(list(dt_tup))};" for dt_tup, var_n in date_vars.items()], '  window.DEMO_SNAPSHOT = {', f'    version: "{__version__}",', *[f"    {k}: {_jd(v)}," for k, v in (("code_health", dep_90["code_health"]), ("workspace_tree", ws_tree), ("demo_sessions", demo_sessions), ("relay_room", build_demo_relay_snapshot(__version__)), ("demo_notices", build_demo_notices(__version__)), ("git_fixtures", git_fixtures))], '    bundles: {', *[f'      "{pk}": {_to_compact_js(bundles[pk], date_vars)},' for pk, _, _, _ in export_specs], "    }, }; })();", ""]
     snap_text = "\n".join(snap_lines)
     assert_no_export_leaks(snap_text, dp, collect_real_cids(AGY_BRAIN_DIR, AGY_DATA_DIR, AGY_DB_FILE), set(_WS_HASH_ALIASES) | set(_SCRUB_TOKEN_REPLACEMENTS))
