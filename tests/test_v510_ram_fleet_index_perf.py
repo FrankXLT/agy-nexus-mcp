@@ -405,9 +405,13 @@ def test_zero_sync_get_persistence_and_explicit_flush(tmp_path: Path, monkeypatc
     """GET stats/error slicing defers quota_history and error_scan_cache disk writes until explicit flush."""
     data_dir, brain_dir, cfg_dir, bg_dir, db_file = cfg.AGY_DATA_DIR, cfg.AGY_BRAIN_DIR, cfg.AGY_CONFIG_DIR, cfg.AGY_BG_DIR, cfg.AGY_DB_FILE
     _write_snapshot(bg_dir, google_5h=77.0, partner_5h=68.0, age_s=2.0, ls_alive=True)
+    now_loc = error_telemetry.datetime.now(DISPLAY_TZ)
+    day_start = now_loc.replace(hour=0, minute=0, second=0, microsecond=0)
+    ts_a = max(day_start, now_loc - timedelta(minutes=2)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ts_b = max(day_start, now_loc - timedelta(minutes=1)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     _write_transcript(brain_dir, "err-sess-1", [
-        {"type": "PLANNER_RESPONSE", "model": "gemini-4-hydrogen", "created_at": "2026-12-06T11:00:00Z", "content": "hi"},
-        {"type": "PLANNER_RESPONSE", "model": "gemini-4-hydrogen", "created_at": "2026-12-06T11:00:05Z", "error": "429 resource_exhausted"},
+        {"type": "PLANNER_RESPONSE", "model": "gemini-4-hydrogen", "created_at": ts_a, "content": "hi"},
+        {"type": "PLANNER_RESPONSE", "model": "gemini-4-hydrogen", "created_at": ts_b, "error": "429 resource_exhausted"},
     ])
 
     hist_calls = 0
@@ -432,7 +436,6 @@ def test_zero_sync_get_persistence_and_explicit_flush(tmp_path: Path, monkeypatc
     err_disk_path = bg_dir / "error_scan_cache.json"
     err_disk_path.unlink(missing_ok=True)
     ram_err: dict[str, Any] = {}
-    now_loc = error_telemetry.datetime.now(DISPLAY_TZ)
     err_sum = error_telemetry.build_error_summary(
         brain_dir=brain_dir, db_convs={}, quota_info=None, bg_dir=bg_dir,
         start_d=now_loc.date().replace(day=1), end_d=now_loc.date(), now_loc=now_loc, total_calls=2,

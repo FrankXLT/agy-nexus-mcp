@@ -420,19 +420,16 @@ assert.ok(lDots.every((d) => d.getAttribute("fill") === "var(--bg-surface)" && d
 cardEl.querySelectorAll("[data-speed-diff]").find((b) => b.getAttribute("data-speed-diff") === "combined").click();
 cardEl.querySelector("#v9SpeedPlotHost").querySelectorAll(".v9-speed-ring")[0].click();
 assert.ok(ctx.V9.SpeedCard.getState().soloKey);
-for (const pid of ["cache", "pace"]) {
-  const sel = cardEl.querySelector('[data-speed-preset-select="1"]');
-  assert.ok(sel, "missing preset select"); assert.deepStrictEqual(sel.options.map((o) => o.value), ["cache", "pace"]);
-  sel.value = pid; sel.dispatchEvent({ type: "change" }); assert.strictEqual(ctx.V9.SpeedCard.getState().preset, pid);
-  const ph = cardEl.querySelector("#v9SpeedPlotHost"), tGrp = ph.querySelector('.v9-speed-trend-grp[data-solo-trend="1"]');
-  const lines = tGrp ? tGrp.querySelectorAll(".v9-speed-trend-line") : [];
-  assert.ok(tGrp && lines.length >= 1, `missing trend line for ${pid}`);
-  assert.ok(ph.querySelectorAll(".v9-speed-dot.is-dim").length === 0 && ph.querySelectorAll(".v9-speed-ring").length === 0);
-  const rings = tGrp.querySelectorAll(".v9-speed-trend-ring");
-  assert.ok(rings.some((r) => r.classList.contains("is-span")) && rings.some((r) => r.classList.contains("is-7d")) && rings.some((r) => r.classList.contains("is-5h")));
-  const vb = ph.querySelector("svg").getAttribute("viewBox").split(" ").map(Number);
-  rings.forEach((r) => { const cx = Number(r.getAttribute("cx")), cy = Number(r.getAttribute("cy")); assert.ok(cx >= 48 && cx <= vb[2] - 20 && cy >= 30 && cy <= vb[3] - 42); });
-}
+assert.strictEqual(cardEl.querySelector('[data-speed-preset-select="1"]'), null);
+assert.strictEqual(ctx.V9.SpeedCard.getState().preset, "cache");
+const ph = cardEl.querySelector("#v9SpeedPlotHost"), tGrp = ph.querySelector('.v9-speed-trend-grp[data-solo-trend="1"]');
+const lines = tGrp ? tGrp.querySelectorAll(".v9-speed-trend-line") : [];
+assert.ok(tGrp && lines.length >= 1, "missing trend line for cache");
+assert.ok(ph.querySelectorAll(".v9-speed-dot.is-dim").length === 0 && ph.querySelectorAll(".v9-speed-ring").length === 0);
+const rings = tGrp.querySelectorAll(".v9-speed-trend-ring");
+assert.ok(rings.some((r) => r.classList.contains("is-span")) && rings.some((r) => r.classList.contains("is-7d")) && rings.some((r) => r.classList.contains("is-5h")));
+const vb = ph.querySelector("svg").getAttribute("viewBox").split(" ").map(Number);
+rings.forEach((r) => { const cx = Number(r.getAttribute("cx")), cy = Number(r.getAttribute("cy")); assert.ok(cx >= 48 && cx <= vb[2] - 20 && cy >= 30 && cy <= vb[3] - 42); });
 cardEl.querySelectorAll("tbody tr[data-speed-key]").find((tr) => tr.getAttribute("data-speed-key") === "p_03").click();
 const ph3 = cardEl.querySelector("#v9SpeedPlotHost"), p3Rings = ph3.querySelectorAll(".v9-speed-trend-ring");
 assert.ok(p3Rings.some((r) => r.classList.contains("is-span")) && p3Rings.some((r) => r.classList.contains("is-7d")) && !p3Rings.some((r) => r.classList.contains("is-5h")));

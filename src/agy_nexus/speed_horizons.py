@@ -85,7 +85,7 @@ def _horizon_slice(items: list[dict[str, Any]]) -> dict[str, Any]:
     dur_items = [x for x in items if _fin(x.get("_active_s"), 0.0) > 0.0]
     tot_dur_steps = sum(max(0, _sint(x.get("st"))) for x in dur_items)
     tot_active_s = sum(_fin(x.get("_active_s"), 0.0) for x in dur_items)
-    sec_per_step = _safe_round(tot_active_s / tot_dur_steps, 2) if (tot_dur_steps > 0 and math.isfinite(tot_active_s)) else None
+    sec_per_step = _safe_round(tot_active_s / tot_dur_steps, 3) if (tot_dur_steps > 0 and math.isfinite(tot_active_s)) else None
     dm_vals = [f for x in items if x.get("dm") is not None and math.isfinite(f := _fin(x.get("dm"), math.nan))]
     step_vals = [float(max(0, _sint(x.get("st")))) for x in items]
     toks = [t for x in items if (t := _sint(x.get("_tok"))) > 0]
@@ -167,7 +167,7 @@ def summarize_cohort(
         "median_dur_min": span["median_dur_min"],
         "median_clean_pct": _quantile(fp_vals, 0.5, 1), "median_survival_pct": _quantile(sv_q_vals, 0.5, 1),
         "median_rework_pct": _quantile(rw_pct_vals, 0.5, 1),
-        "p25_sps": _quantile(sps_vals, 0.25, 2), "p75_sps": _quantile(sps_vals, 0.75, 2),
+        "p25_sps": _quantile(sps_vals, 0.25, 3), "p75_sps": _quantile(sps_vals, 0.75, 3),
         "p25_dur_min": _quantile(dm_vals, 0.25, 2), "p75_dur_min": _quantile(dm_vals, 0.75, 2),
         "p25_steps": _quantile(step_vals, 0.25, 1), "p75_steps": _quantile(step_vals, 0.75, 1),
         "p25_clean_pct": _quantile(fp_vals, 0.25, 1), "p75_clean_pct": _quantile(fp_vals, 0.75, 1),
@@ -223,7 +223,7 @@ def bucket_scatter_runs(
         rk = g_key if group_mode == "role" else sorted(Counter(str(x["r"]) for x in items).items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
         rec: dict[str, Any] = {
             "r": rk, "m": mk, "ml": model_labels.get(mk, mk), "e": eff, "b": b_lbl, "ts": max_ts, "st": st,
-            "sps": _quantile([float(x["sps"]) for x in items if x.get("sps") is not None], 0.5, 2),
+            "sps": _quantile([float(x["sps"]) for x in items if x.get("sps") is not None], 0.5, 3),
             "dm": _quantile([float(x["dm"]) for x in items if x.get("dm") is not None], 0.5, 2),
             "rw": rw, "fp": fp, "sv": sv, "sf": gl_sum <= 0, "rl": rl, "fs": fs, "eo": eo,
             "ch": ch, "dep": bool(is_model_sunset(mk)), "n": n,
@@ -300,7 +300,7 @@ def pack_individual_scatter_runs(
         rows.append([
             _intern("r", str(x.get("r") or "")), _intern("m", str(x.get("m") or "")), str(x.get("e") or ""),
             _BUCKET_CODES.get(str(x.get("b") or ""), 2), _sint(x.get("ts")), max(0, _sint(x.get("st"))),
-            _safe_round(x.get("sps"), 2), _safe_round(x.get("dm"), 2), 1 if _sint(x.get("rw")) else 0,
+            _safe_round(x.get("sps"), 3), _safe_round(x.get("dm"), 2), 1 if _sint(x.get("rw")) else 0,
             None if no_rw else (0.0 if fp_v is None else fp_v), None if no_rw else (0.0 if sv_v is None else sv_v), 1 if x.get("sf") else 0,
             max(0, _sint(x.get("rl"))), max(0, _sint(x.get("fs"))), max(0, _sint(x.get("eo"))),
             _safe_round(x.get("ch"), 1), max(0, _sint(x.get("_tok") if x.get("_tok") is not None else x.get("tk"))),

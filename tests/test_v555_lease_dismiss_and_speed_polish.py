@@ -417,6 +417,7 @@ def test_five_model_speed_resolution_buckets_and_plot_vm(tmp_path: Path) -> None
     mk_t = lambda ds, ts_v, ef, eo=1, rl=0: {
         "date": ds, "ts": ts_v, "active_s": 40.0, "steps": 5, "model_key": "", "effort": ef,
         "edit_ops": eo, "rework_loops": rl, "failed_steps": 0, "gross_lines": 10, "surv_lines": 10 - rl * 2,
+        "in_tok": 1000, "cache_tok": 800, "tokens": 1200,
     }
     b0 = (int(now_ep) // 21600) * 21600 + 600
     conv_cache = {

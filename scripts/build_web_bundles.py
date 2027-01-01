@@ -11,7 +11,7 @@ WEB_DIR = REPO_ROOT / "web"
 V9_DIR = WEB_DIR / "v9"
 DIST_DIR = V9_DIR / "dist"
 MANIFEST_PATH = DIST_DIR / "bundle_manifest.json"
-APP_VERSION = "5.6.5"
+APP_VERSION = "5.6.6"
 
 BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("v9_auth_boot", "js", ("web/v9/v9_auth_boot.js",)),
@@ -23,24 +23,24 @@ BUNDLE_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("v9_studio_css", "css", (
         "web/v9/v9_layers.css", "web/v9/vendor/quiet-ui-tokens.css", "web/v9/vendor/quiet-evidence-bundle.css",
         "web/v9/v9_palettes.css", "web/v9/v9_shell.css", "web/v9/v9_cockpit.css", "web/v9/v9_profile_drawer.css", "web/v9/v9_profile_drawer_ext.css", "web/v9/v9_rail.css", "web/v9/v9_analytics.css", "web/v9/v9_wire_card.css", "web/v9/v9_cidr_radar.css", "web/v9/v9_workload_unified.css", "web/v9/v9_plot_help.css", "web/v9/v9_period_grid.css",
-        "web/v9/v9_quota_cards.css", "web/v9/v9_billing_client.css", "web/v9/v9_billing_unified.css", "web/v9/v9_efficiency_card.css", "web/v9/v9_speed_card.css", "web/v9/v9_billing_scatter.css", "web/v9/v9_live_quota.css", "web/v9/v9_workspace.css",
+        "web/v9/v9_quota_cards.css", "web/v9/v9_billing_client.css", "web/v9/v9_billing_unified.css", "web/v9/v9_efficiency_card.css", "web/v9/v9_speed_card.css", "web/v9/v9_speed_difficulty.css", "web/v9/v9_task_size.css", "web/v9/v9_billing_scatter.css", "web/v9/v9_live_quota.css", "web/v9/v9_workspace.css",
         "web/v9/v9_tables_and_rail.css", "web/v9/v9_tables_singleline.css", "web/v9/v9_errors_drawer.css",
         "web/v9/v9_catalog_banner.css", "web/v9/v9_settings.css", "web/v9/v9_passkeys.css",
-        "web/v9/v9_notifications.css", "web/v9/v9_overlay_shell.css", "web/v9/v9_workspace_notes.css", "web/v9/v9_git.css", "web/v9/v9_git_rail.css", "web/v9/v9_workbench_chrome.css", "web/v9/v9_corners.css", "web/v9/v9_bidirectional.css", "web/v9/v9_widescreen_plots.css",
+        "web/v9/v9_notifications.css", "web/v9/v9_overlay_shell.css", "web/v9/v9_workspace_notes.css", "web/v9/v9_git.css", "web/v9/v9_git_rail.css", "web/v9/v9_workbench_chrome.css", "web/v9/v9_corners.css", "web/v9/v9_bidirectional.css", "web/v9/v9_cadence_rhythm.css", "web/v9/v9_widescreen_plots.css",
     )),
     ("v9_studio_js", "js", (
         "web/v9/v9_ui_shared.js", "web/v9/v9_project_palette.js", "web/v9/v9_state.js", "web/v9/v9_bucket_rollup.js", "web/v9/v9_smart_loader.js", "web/v9/v9_analytics_state.js", "web/v9/v9_period_grid.js", "web/v9/v9_workspaces_state.js",
         "web/v9/v9_projects_modal.js", "web/v9/v9_pool_popover.js", "web/v9/v9_cockpit_nav.js",
         "web/v9/v9_table_sort.js", "web/v9/v9_spark_bars.js",
         "web/v9/v9_caliper_bars.js", "web/v9/v9_plot_trend_svgs.js", "web/v9/v9_plot_guide_data.js", "web/v9/v9_plot_guide_modal.js", "web/v9/v9_plot_help.js", "web/v9/v9_demo_loader.js", "web/v9/v9_demo_docs.js", "web/v9/v9_demo_quota.js",
-        "web/v9/v9_demo_speed.js", "web/v9/v9_demo_recent.js", "web/v9/v9_demo_git.js", "web/v9/v9_demo_adapter.js", "web/v9/v9_catalog_banner.js",
-        "web/v9/v9_billing_math.js", "web/v9/v9_bidirectional_plot.js", "web/v9/v9_opposing_caliper.js", "web/v9/v9_cadence_linear.js", "web/v9/v9_billing.js",
+        "web/v9/v9_demo_speed.js", "web/v9/v9_demo_recent.js", "web/v9/v9_demo_git.js", "web/v9/v9_demo_cadence.js", "web/v9/v9_demo_adapter.js", "web/v9/v9_catalog_banner.js",
+        "web/v9/v9_billing_math.js", "web/v9/v9_bidirectional_plot.js", "web/v9/v9_opposing_caliper.js", "web/v9/v9_cadence_rhythm.js", "web/v9/v9_cadence_linear.js", "web/v9/v9_billing.js",
         "web/v9/v9_billing_pool_chart.js", "web/v9/v9_billing_project_chart.js", "web/v9/v9_billing_client.js", "web/v9/v9_billing_unified.js", "web/v9/v9_pacer_math.js",
         "web/v9/v9_burndown.js", "web/v9/v9_quota_caret.js", "web/v9/v9_wire_time.js", "web/v9/v9_wire_card.js", "web/v9/v9_cidr_radar.js", "web/v9/v9_charts.js",
         "web/v9/v9_heatmap.js", "web/v9/v9_quota_cards.js", "web/v9/v9_launch_modal.js", "web/v9/v9_budget_limits.js",
         "web/v9/v9_issue_markup.js", "web/v9/v9_github_auth.js", "web/v9/v9_issue_tracker.js",
         "web/v9/v9_overlay_helpers.js", "web/v9/v9_profile_drawer.js", "web/v9/v9_settings.js", "web/v9/v9_about_modal.js", "web/v9/v9_errors_drawer.js",
-        "web/v9/v9_errors_card.js", "web/v9/v9_live_quota.js", "web/v9/v9_efficiency_card.js", "web/v9/v9_subagent_shared.js", "web/v9/v9_speed_log.js", "web/v9/v9_speed_trends.js", "web/v9/v9_speed_runs.js", "web/v9/v9_speed_plot.js", "web/v9/v9_speed_actions.js", "web/v9/v9_speed_card.js", "web/v9/v9_billing_scatter_plot.js", "web/v9/v9_billing_scatter.js",
+        "web/v9/v9_errors_card.js", "web/v9/v9_live_quota.js", "web/v9/v9_efficiency_card.js", "web/v9/v9_subagent_shared.js", "web/v9/v9_speed_log.js", "web/v9/v9_speed_difficulty.js", "web/v9/v9_speed_trends.js", "web/v9/v9_speed_runs.js", "web/v9/v9_speed_plot.js", "web/v9/v9_speed_actions.js", "web/v9/v9_speed_card.js", "web/v9/v9_task_size_buckets.js", "web/v9/v9_task_size_data.js", "web/v9/v9_task_size_lanes.js", "web/v9/v9_task_size_zones.js", "web/v9/v9_task_size_typical.js", "web/v9/v9_task_size_table.js", "web/v9/v9_task_size_card.js", "web/v9/v9_billing_scatter_plot.js", "web/v9/v9_billing_scatter.js",
         "web/v9/v9_project_view.js", "web/v9/v9_workload_tables.js", "web/v9/v9_analytics.js", "web/v9/v9_workload_diff.js", "web/v9/v9_workload_unified.js",
         "web/v9/v9_hierarchy.js", "web/v9/v9_markdown.js",
         "web/v9/v9_handoff_drawer.js", "web/v9/v9_handoffs_view.js", "web/v9/v9_relay_drawer.js", "web/v9/v9_workspace_notes.js", "web/v9/v9_upload.js", "web/v9/v9_workspace.js",

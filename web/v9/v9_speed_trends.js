@@ -207,7 +207,7 @@
       { key: "5h", label: "5h", raw: hz["5h"], requirePosRuns: true },
     ];
     const SL = getSL();
-    const isLogX = Boolean(SL?.isLogTokKey?.(xKey) || SL?.isLogUsdKey?.(xKey));
+    const isLogX = Boolean(SL?.isLogTokKey?.(xKey) || SL?.isLogUsdKey?.(xKey) || xKey === "tokens" || xKey === "tokens_per_run" || xKey === "tok" || xKey === "tk");
     const isLogY = Boolean(SL?.isLogSpsKey?.(yKey) || SL?.isLogUsdKey?.(yKey));
     const valid = [];
     defs.forEach((d) => {
@@ -246,20 +246,29 @@
     return out;
   }
 
+  function getTrendPuckRadius(pt) {
+    return String(pt?.label || "").length > 2 ? 12 : (pt?.key === "5h" ? 9.5 : 9);
+  }
+
   function pickLabelPos(pt, allPts, r, bounds) {
+    const pts = Array.isArray(allPts) ? allPts : [];
     let minDist = Infinity;
-    for (let i = 0; i < allPts.length; i += 1) {
-      if (allPts[i] === pt) continue;
-      const d = Math.hypot(allPts[i].px - pt.px, allPts[i].py - pt.py);
+    for (let i = 0; i < pts.length; i += 1) {
+      if (pts[i] === pt) continue;
+      const d = Math.hypot(pts[i].px - pt.px, pts[i].py - pt.py);
       if (d < minDist) minDist = d;
     }
-    if ((pt.label.length <= 2 && minDist >= 22) || (pt.label.length > 2 && r >= 12 && minDist >= 26)) {
+    const label = String(pt?.label || "");
+    if ((label.length <= 2 && minDist >= 22) || (label.length > 2 && r >= 12 && minDist >= 26)) {
       return { x: pt.px, y: pt.py, anchor: "middle", inside: true };
     }
     const off = r + 8.5;
-    const halfW = pt.label.length * 3.2;
-    const minX = bounds.x0 + 2, maxX = bounds.x1 - 2;
-    const minY = bounds.y0 + 6, maxY = bounds.y1 - 6;
+    if (!bounds || fin(bounds.x0) == null || fin(bounds.x1) == null || fin(bounds.y0) == null || fin(bounds.y1) == null) {
+      return { x: pt.px, y: pt.py - off, anchor: "middle", inside: false };
+    }
+    const halfW = label.length * 3.2;
+    const minX = Math.min(bounds.x0, bounds.x1) + 2, maxX = Math.max(bounds.x0, bounds.x1) - 2;
+    const minY = Math.min(bounds.y0, bounds.y1) + 6, maxY = Math.max(bounds.y0, bounds.y1) - 6;
     const cands = [
       { x: pt.px, y: pt.py - off, anchor: "middle" },
       { x: pt.px + off, y: pt.py, anchor: "start" },
@@ -272,9 +281,9 @@
       const right = c.anchor === "start" ? c.x + halfW * 2 : (c.anchor === "end" ? c.x : c.x + halfW);
       if (left < minX || right > maxX || c.y < minY || c.y > maxY) return;
       let score = Infinity;
-      for (let i = 0; i < allPts.length; i += 1) {
-        if (allPts[i] === pt) continue;
-        score = Math.min(score, Math.hypot(allPts[i].px - c.x, allPts[i].py - c.y));
+      for (let i = 0; i < pts.length; i += 1) {
+        if (pts[i] === pt) continue;
+        score = Math.min(score, Math.hypot(pts[i].px - c.x, pts[i].py - c.y));
       }
       if (score > bestScore) { bestScore = score; best = c; }
     });
@@ -289,21 +298,118 @@
     return Object.assign(best, { inside: false });
   }
 
-  function drawConnector(svgEl, grp, a, b, col) {
+  function drawTrendConnector(svgEl, grp, a, b, col, opts) {
+    if (!a || !b) return null;
+    const o = opts || {};
+    const ar = fin(a.r) ?? getTrendPuckRadius(a);
+    const br = fin(b.r) ?? getTrendPuckRadius(b);
+    const minGap = fin(o.minGap) ?? 4;
     const dx = b.px - a.px, dy = b.py - a.py, len = Math.hypot(dx, dy);
-    if (len <= a.r + b.r + 4) return;
+    if (!Number.isFinite(len) || len <= ar + br + minGap) return null;
     const ux = dx / len, uy = dy / len;
-    const sx = a.px + ux * (a.r + 1.2), sy = a.py + uy * (a.r + 1.2);
-    const ex = b.px - ux * (b.r + 1.4), ey = b.py - uy * (b.r + 1.4);
-    grp.appendChild(svgEl("line", {
-      x1: sx, y1: sy, x2: ex, y2: ey, stroke: col, "stroke-opacity": "0.52",
-      "stroke-width": "1.35", "stroke-dasharray": "2.2 2.2", class: "v9-speed-trend-line",
+    const sx = a.px + ux * (ar + 1.2), sy = a.py + uy * (ar + 1.2);
+    const ex = b.px - ux * (br + 1.4), ey = b.py - uy * (br + 1.4);
+    let target = grp;
+    if (o.segClass) {
+      const segAttrs = { class: o.segClass };
+      if (typeof o.onSegment === "function") {
+        segAttrs.tabindex = "0";
+        segAttrs.role = "button";
+        segAttrs["aria-label"] = typeof o.segAriaLabel === "function"
+          ? o.segAriaLabel(a, b)
+          : (o.segAriaLabel || `${a.label} to ${b.label} trend`);
+      }
+      target = svgEl("g", segAttrs);
+    }
+    if (o.contrastHalo) {
+      target.appendChild(svgEl("line", {
+        x1: sx, y1: sy, x2: ex, y2: ey, stroke: "var(--bg-surface)",
+        "stroke-width": "3.6", "stroke-linecap": "round", "stroke-opacity": "0.92",
+        fill: "none", class: o.haloClass || "v9-ts-trend-halo",
+      }));
+    }
+    target.appendChild(svgEl("line", {
+      x1: sx, y1: sy, x2: ex, y2: ey, stroke: col,
+      "stroke-opacity": o.lineOpacity != null ? String(o.lineOpacity) : "0.52",
+      "stroke-width": "1.35", "stroke-dasharray": "2.2 2.2",
+      class: o.lineClass || "v9-speed-trend-line",
     }));
     const bx = ex - ux * 5.2, by = ey - uy * 5.2, px = -uy * 2.6, py = ux * 2.6;
     const pts = `${ex.toFixed(1)},${ey.toFixed(1)} ${(bx + px).toFixed(1)},${(by + py).toFixed(1)} ${(bx - px).toFixed(1)},${(by - py).toFixed(1)}`;
-    grp.appendChild(svgEl("polygon", {
-      points: pts, fill: col, "fill-opacity": b.key === "5h" ? "0.95" : "0.72", class: "v9-speed-trend-arrow",
-    }));
+    const arrowAttrs = {
+      points: pts, fill: col,
+      "fill-opacity": o.arrowOpacity != null ? String(o.arrowOpacity) : (b.key === "5h" ? "0.95" : "0.72"),
+      class: o.arrowClass || "v9-speed-trend-arrow",
+    };
+    if (o.arrowStroke) {
+      arrowAttrs.stroke = o.arrowStroke;
+      arrowAttrs["stroke-width"] = "0.7";
+      arrowAttrs["stroke-linejoin"] = "round";
+    }
+    target.appendChild(svgEl("polygon", arrowAttrs));
+    const hitR = fin(o.hitRadius);
+    if (hitR != null && hitR > 0) {
+      target.appendChild(svgEl("line", {
+        x1: sx, y1: sy, x2: ex, y2: ey, stroke: "transparent",
+        "stroke-width": String(hitR * 2), "stroke-linecap": "round",
+        class: o.hitClass || "v9-ts-trend-hit",
+      }));
+    }
+    if (o.segClass) {
+      grp.appendChild(target);
+      if (typeof o.onSegment === "function") o.onSegment(target, a, b);
+      return target;
+    }
+    return grp;
+  }
+
+  function renderTrendPuck(svgEl, pt, ctx) {
+    const c = ctx || {};
+    const key = pt.key || "span";
+    const r = fin(pt.r) ?? getTrendPuckRadius(pt);
+    const col = c.col || "var(--accent-primary)";
+    const isDep = Boolean(c.isDep);
+    const ringAttrs = {
+      cx: pt.px, cy: pt.py, r: String(r), fill: "var(--bg-surface)", "fill-opacity": "0.98",
+      stroke: col,
+      "stroke-opacity": c.strokeOpacity != null ? String(c.strokeOpacity) : (key === "span" ? "0.72" : (key === "7d" ? "0.86" : "1")),
+      "stroke-width": c.strokeWidth != null ? String(c.strokeWidth) : (key === "5h" ? "2.2" : (key === "7d" ? "1.7" : "1.5")),
+      class: c.ringClass || ("v9-speed-trend-ring is-" + key + (isDep ? " is-dep" : "")),
+      "data-speed-horizon": key,
+    };
+    if ((key === "span" && !c.solidSpan) || c.dashed || c.isDep) {
+      ringAttrs["stroke-dasharray"] = typeof c.dashed === "string" ? c.dashed : "2.5 2";
+    }
+    const gAttrs = {
+      class: c.grpClass || ("v9-speed-trend-stop is-" + key + (isDep ? " is-dep" : "")),
+      tabindex: "0", role: "button",
+    };
+    if (c.dataAttrs && typeof c.dataAttrs === "object") {
+      Object.keys(c.dataAttrs).forEach((k) => {
+        if (c.dataAttrs[k] != null) gAttrs[k] = String(c.dataAttrs[k]);
+      });
+    }
+    if (c.ariaLabel != null && c.ariaLabel !== "") gAttrs["aria-label"] = String(c.ariaLabel);
+    if (pt.clamped && gAttrs["data-clamped"] == null) gAttrs["data-clamped"] = String(pt.clamped);
+    const sg = svgEl("g", gAttrs);
+    const hitR = fin(c.hitRadius);
+    if (hitR != null && hitR > 0) {
+      const hitAttrs = { cx: pt.px, cy: pt.py, r: String(Math.max(r, hitR)), fill: "transparent" };
+      if (c.hitClass) hitAttrs.class = c.hitClass;
+      sg.appendChild(svgEl("circle", hitAttrs));
+    }
+    sg.appendChild(svgEl("circle", ringAttrs));
+    const lp = c.insideOnly
+      ? { x: pt.px, y: pt.py, anchor: "middle", inside: true }
+      : pickLabelPos(pt, Array.isArray(c.allPts) ? c.allPts : [pt], r, c.bounds);
+    const lblBase = c.lblClass || ("v9-speed-trend-lbl is-" + key);
+    const txt = svgEl("text", {
+      x: lp.x, y: lp.y, "text-anchor": lp.anchor, "dominant-baseline": "central",
+      class: lblBase + (lp.inside ? " is-inside" : " is-outside"),
+    });
+    txt.textContent = String(pt.label == null ? "" : pt.label);
+    sg.appendChild(txt);
+    return sg;
   }
 
   function drawSoloHorizonTrend(svgEl, parentG, soloItem, ctx) {
@@ -315,38 +421,25 @@
     const minX = Math.min(ctx.x0, ctx.x1), maxX = Math.max(ctx.x0, ctx.x1);
     const minY = Math.min(ctx.y0, ctx.y1), maxY = Math.max(ctx.y0, ctx.y1);
     const pts = stops.map((s) => {
-      const rawX = ctx.sx(s.x), rawY = ctx.sy(s.y);
+      const rawX = ctx.sx?.(s.x), rawY = ctx.sy?.(s.y);
       if (rawX == null || !Number.isFinite(rawX) || rawY == null || !Number.isFinite(rawY)) return null;
       const px = Math.max(minX, Math.min(maxX, rawX));
       const py = Math.max(minY, Math.min(maxY, rawY));
-      const r = s.label.length > 2 ? 12 : (s.key === "5h" ? 9.5 : 9);
-      const clamped = rawY > maxY ? "low" : (rawY < minY ? "high" : (rawX < minX ? "low" : (rawX > maxX ? "high" : "")));
-      return Object.assign({}, s, { px, py, r, clamped });
+      const r = getTrendPuckRadius(s);
+      const xEdge = rawX < minX ? "low" : (rawX > maxX ? "high" : "");
+      const yEdge = rawY > maxY ? "low" : (rawY < minY ? "high" : "");
+      return Object.assign({}, s, { px, py, r, clamped: xEdge || yEdge || "" });
     }).filter(Boolean);
     if (!pts.length) return false;
-    for (let i = 0; i < pts.length - 1; i += 1) drawConnector(svgEl, grp, pts[i], pts[i + 1], col);
+    for (let i = 0; i < pts.length - 1; i += 1) drawTrendConnector(svgEl, grp, pts[i], pts[i + 1], col);
     pts.forEach((pt) => {
-      const ringAttrs = {
-        cx: pt.px, cy: pt.py, r: String(pt.r), fill: "var(--bg-surface)", "fill-opacity": "0.98",
-        stroke: col, "stroke-opacity": pt.key === "span" ? "0.72" : (pt.key === "7d" ? "0.86" : "1"),
-        "stroke-width": pt.key === "5h" ? "2.2" : (pt.key === "7d" ? "1.7" : "1.5"),
-        class: "v9-speed-trend-ring is-" + pt.key + (isDep ? " is-dep" : ""), "data-speed-horizon": pt.key,
-      };
-      if (pt.key === "span") ringAttrs["stroke-dasharray"] = "2.5 2";
       const runsLbl = pt.runs != null ? Math.round(pt.runs) + " runs" : "runs";
-      const sg = svgEl("g", {
-        class: "v9-speed-trend-stop is-" + pt.key + (isDep ? " is-dep" : ""), tabindex: "0", role: "button",
-        "data-solo": "1", "data-speed-horizon": pt.key, "aria-label": title + " " + pt.label + " horizon (" + runsLbl + ")",
+      const sg = renderTrendPuck(svgEl, pt, {
+        col, isDep, allPts: pts,
+        bounds: { x0: ctx.x0, x1: ctx.x1, y0: ctx.y0, y1: ctx.y1 },
+        dataAttrs: { "data-solo": "1", "data-speed-horizon": pt.key },
+        ariaLabel: title + " " + pt.label + " horizon (" + runsLbl + ")",
       });
-      if (pt.clamped) sg.setAttribute("data-clamped", pt.clamped);
-      sg.appendChild(svgEl("circle", ringAttrs));
-      const lp = pickLabelPos(pt, pts, pt.r, { x0: ctx.x0, x1: ctx.x1, y0: ctx.y0, y1: ctx.y1 });
-      const txt = svgEl("text", {
-        x: lp.x, y: lp.y, "text-anchor": lp.anchor, "dominant-baseline": "central",
-        class: "v9-speed-trend-lbl is-" + pt.key + (lp.inside ? " is-inside" : " is-outside"),
-      });
-      txt.textContent = pt.label;
-      sg.appendChild(txt);
       const id = "horizon:" + ctx.view + ":" + (ctx.soloKey || ek) + ":" + pt.key;
       const item = Object.assign({}, soloItem, pt.raw, { _horizon: pt.key, _horizonLabel: pt.label, _mergedKeys: pt.mergedKeys, _horizonRaw: pt.raw });
       const entry = {
@@ -365,6 +458,8 @@
 
   V9.SpeedTrends = {
     PROJ_SWATCH_LIGHT, PROJ_SWATCH_DARK, parseSoloKey, resolveProjectSwatch,
-    renderDifficultyDot, applyEffortRingStyle, resolveSpanTag, resolveSpanLetter, buildTrendStops, drawSoloHorizonTrend,
+    renderDifficultyDot, applyEffortRingStyle, resolveSpanTag, resolveSpanLetter,
+    buildTrendStops, getTrendPuckRadius, pickLabelPos, drawTrendConnector,
+    renderTrendPuck, drawSoloHorizonTrend,
   };
 })(typeof window !== "undefined" ? window : globalThis);

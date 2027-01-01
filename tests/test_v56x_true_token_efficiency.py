@@ -67,6 +67,7 @@ def test_v56x_backend_per_run_tokens_iqr_horizons_and_slices() -> None:
 def test_v56x_speed_log_plot_trends_card_and_help_node_vm() -> None:
     files = [
         str(V9_DIR / "v9_speed_log.js"),
+        str(V9_DIR / "v9_speed_difficulty.js"),
         str(V9_DIR / "v9_speed_trends.js"),
         str(V9_DIR / "v9_speed_runs.js"),
         str(V9_DIR / "v9_speed_plot.js"),
@@ -183,8 +184,8 @@ for (const [lbl, exp] of [["MTD", "M\u00b77d"], ["QTD", "Q\u00b77d"], ["YTD", "Y
   assert.strictEqual(mergedSps.length, 1);
   assert.strictEqual(mergedSps[0].label, exp);
 }}
-const zeroSpsItem = {{ runs: 10, tokens_per_run: 50000, sec_per_step: 0, horizons: {{ span: {{ runs: 10, tokens_per_run: 50000, sec_per_step: 0 }}, "5h": {{ runs: 2, tokens_per_run: 25000, sec_per_step: 1.5 }} }} }};
-assert.strictEqual(JSON.stringify(T.buildTrendStops(zeroSpsItem, "tokens", "sps", {{ period: {{ label: "MTD" }} }}).map((s) => s.label)), JSON.stringify(["5h"]));
+const zeroTokItem = {{ runs: 10, tokens_per_run: 0, cache_pct: 80, horizons: {{ span: {{ runs: 10, tokens_per_run: 0, cache_pct: 80 }}, "5h": {{ runs: 2, tokens_per_run: 25000, cache_pct: 70 }} }} }};
+assert.strictEqual(JSON.stringify(T.buildTrendStops(zeroTokItem, "tokens", "cache", {{ period: {{ label: "MTD" }} }}).map((s) => s.label)), JSON.stringify(["5h"]));
 
 const helpTxt = JSON.stringify(ctx.V9.PlotHelp.getContent("speed"));
 assert.ok(helpTxt.includes("Cache Hit Rate") && helpTxt.includes("Efficiency Map"));
@@ -205,26 +206,24 @@ assert.strictEqual(demoPayload.speed_first_pass.runs.length, 0);
 const tkIdx = demoPayload.speed_first_pass.scatter_cols.indexOf("tk");
 assert.ok(tkIdx >= 0 && demoPayload.speed_first_pass.scatter_runs.every((r) => r[tkIdx] > 0));
 
-// Contours toggle: default ON, renders contours only when Cache Efficiency + showContours !== false, persists v9_speed_show_contours
-const hostOn = makeEl("div"), hostOff = makeEl("div"), hostPace = makeEl("div");
-hostOn.clientWidth = 640; hostOff.clientWidth = 640; hostPace.clientWidth = 640;
+// Contours toggle: default ON on Cache Efficiency; hides when showContours=false
+const hostOn = makeEl("div"), hostOff = makeEl("div");
+hostOn.clientWidth = 640; hostOff.clientWidth = 640;
 const plotData = {{
   by_role: [
-    {{ key: "gemini-surgeon", label: "Gemini Surgeon", runs: 20, cache_pct: 82, clean_pct: 90, sps: 3.1, tokens_per_run: 50000 }},
-    {{ key: "test-auditor", label: "Test Auditor", runs: 15, cache_pct: 88, clean_pct: 95, sps: 2.0, tokens_per_run: 300000 }},
+    {{ key: "gemini-surgeon", label: "Gemini Surgeon", runs: 20, cache_pct: 82, clean_pct: 90, sps: 3.1, avg_steps: 24, tokens_per_run: 50000 }},
+    {{ key: "test-auditor", label: "Test Auditor", runs: 15, cache_pct: 88, clean_pct: 95, sps: 2.0, avg_steps: 65, tokens_per_run: 300000 }},
   ],
   runs: [
-    {{ r: "gemini-surgeon", b: "5h", ch: 82, fp: 90, sps: 3.1, tk: 50000 }},
-    {{ r: "test-auditor", b: "7d", ch: 88, fp: 95, sps: 2.0, tk: 300000 }},
+    {{ r: "gemini-surgeon", b: "5h", ch: 82, fp: 90, sps: 3.1, st: 24, tk: 50000 }},
+    {{ r: "test-auditor", b: "7d", ch: 88, fp: 95, sps: 2.0, st: 65, tk: 300000 }},
   ],
 }};
-const hasContourLayer = (h) => h.children.some((c) => c.tagName === "svg" && c.children.some((g) => g.attrs.class === "v9-speed-contour-layer"));
+const hasContourLayer = (h) => h.children.some((c) => c.tagName === "svg" && c.children.some((g) => g.attrs.class === "v9-speed-contour-layer" || g.attrs.class === "v9-speed-contours"));
 ctx.V9.SpeedPlot.renderPlot(hostOn, {{ data: plotData, view: "subagents", xKey: "tokens", yKey: "cache", preset: "cache", showContours: true }});
 ctx.V9.SpeedPlot.renderPlot(hostOff, {{ data: plotData, view: "subagents", xKey: "tokens", yKey: "cache", preset: "cache", showContours: false }});
-ctx.V9.SpeedPlot.renderPlot(hostPace, {{ data: plotData, view: "subagents", xKey: "tokens", yKey: "sps", preset: "pace", showContours: true }});
 assert.strictEqual(hasContourLayer(hostOn), true, "Contours must render by default on Cache Efficiency");
 assert.strictEqual(hasContourLayer(hostOff), false, "Contours must hide when showContours=false");
-assert.strictEqual(hasContourLayer(hostPace), false, "Contours must stay hidden on Execution Pace");
 const xTicksOf = (h) => {{
   const svg = h.children.find((c) => c.tagName === "svg");
   const tg = svg && svg.children.find((g) => g.attrs.class === "v9-speed-tick-layer");
@@ -239,17 +238,17 @@ const decData = {{
   model_runs: [{{ r: "gemini-surgeon", m: "carbon", b: "5h", ch: null, fp: 90, sps: 3.0, tk: 20000000 }}, {{ r: "test-auditor", m: "carbon", b: "7d", ch: 85, fp: 95, sps: 0, tk: 1000 }}],
   runs: [{{ r: "gemini-surgeon", b: "5h", ch: null, fp: 90, sps: 3.0, tk: 20000000 }}, {{ r: "test-auditor", b: "7d", ch: 85, fp: 95, sps: 0, tk: 1000 }}],
 }};
-const hostDecC = makeEl("div"), hostDecP = makeEl("div"); hostDecC.clientWidth = 760; hostDecP.clientWidth = 760;
-ctx.V9.SpeedPlot.renderPlot(hostDecC, {{ data: decData, view: "subagents", xKey: "tokens", yKey: "cache", preset: "cache", showContours: true }});
-ctx.V9.SpeedPlot.renderPlot(hostDecP, {{ data: decData, view: "subagents", xKey: "tokens", yKey: "sps", preset: "pace", showContours: true }});
-const xtC = xTicksOf(hostDecC), xtP = xTicksOf(hostDecP);
-assert.ok(xtC.length >= 2 && JSON.stringify(xtC) === JSON.stringify(xtP), "X ticks must stay identical across presets despite null Y values: " + JSON.stringify({{ xtC, xtP }}));
+const hostDecS = makeEl("div"), hostDecM = makeEl("div"); hostDecS.clientWidth = 760; hostDecM.clientWidth = 760;
+ctx.V9.SpeedPlot.renderPlot(hostDecS, {{ data: decData, view: "subagents", xKey: "tokens", yKey: "cache", preset: "cache", showContours: true }});
+ctx.V9.SpeedPlot.renderPlot(hostDecM, {{ data: decData, view: "models", xKey: "tokens", yKey: "cache", preset: "cache", showContours: true }});
+const xtS = xTicksOf(hostDecS), xtM = xTicksOf(hostDecM);
+assert.ok(xtS.length >= 2 && JSON.stringify(xtS) === JSON.stringify(xtM), "X ticks must stay identical across views despite null Y values: " + JSON.stringify({{ xtS, xtM }}));
 assert.strictEqual(ctx.V9.SpeedCard.getState().preset, "cache", "Default preset must be cache");
 assert.strictEqual(ctx.V9.SpeedCard.getState().showContours, true, "Default showContours must be true");
 
-// Persisted OFF in localStorage v9_speed_show_contours survives reload; retired presets migrate to "cache"; "spread" sanitizes to "scatter"
-for (const retired of ["first_pass", "survival", "rework"]) {{
-  const lsStore = {{ v9_speed_show_contours: "0", agy_v9_speed_card: JSON.stringify({{ overlay: "spread", preset: retired }}) }};
+// Persisted OFF in localStorage v9_speed_show_contours survives reload; all legacy presets force to "cache"; "spread" sanitizes to "scatter"
+for (const legacy of ["pace", "execution_pace", "task_difficulty", "difficulty", "first_pass", "survival", "rework"]) {{
+  const lsStore = {{ v9_speed_show_contours: "0", agy_v9_speed_card: JSON.stringify({{ overlay: "spread", preset: legacy }}) }};
   const card2 = makeEl("article");
   const ctx2 = Object.assign({{}}, ctx, {{
     localStorage: {{ getItem: (k) => (k in lsStore ? lsStore[k] : null), setItem: (k, v) => {{ lsStore[k] = String(v); }} }},
@@ -258,19 +257,26 @@ for (const retired of ["first_pass", "survival", "rework"]) {{
   ctx2.window = ctx2; ctx2.globalThis = ctx2; ctx2.AgyV9 = {{}}; ctx2.V9 = ctx2.AgyV9;
   vm.createContext(ctx2);
   vm.runInContext(fs.readFileSync({json.dumps(str(V9_DIR / "v9_speed_card.js"))}, "utf8"), ctx2);
-  assert.strictEqual(ctx2.V9.SpeedCard.getState().preset, "cache", "Retired preset must auto-migrate to cache: " + retired);
+  assert.strictEqual(ctx2.V9.SpeedCard.getState().preset, "cache", "Legacy preset must migrate to cache: " + legacy);
+  assert.strictEqual(ctx2.V9.SpeedCard.getState().effectivePreset, "cache", "effectivePreset must be cache: " + legacy);
+  assert.strictEqual(JSON.parse(lsStore.agy_v9_speed_card).preset, "cache", "localStorage preset must rewrite to cache: " + legacy);
   assert.strictEqual(ctx2.V9.SpeedCard.getState().showContours, false, "Reload must restore v9_speed_show_contours=0");
   assert.strictEqual(ctx2.V9.SpeedCard.getState().overlay, "scatter", "Saved spread must sanitize to scatter");
-  if (retired === "first_pass") {{
+  if (legacy === "first_pass") {{
+    const plotHost2 = makeEl("div");
+    card2.querySelector = (s) => (s === "#v9SpeedPlotHost" ? plotHost2 : null);
     ctx2.V9.SpeedCard.render({{ speed_first_pass: Object.assign({{ total_runs: 35 }}, plotData) }});
     assert.strictEqual(ctx2.V9.SpeedCard.getState().effectivePreset, "cache", "effectivePreset must be cache when cache data exists");
-    assert.ok(card2.innerHTML.includes('value="cache" selected') && card2.innerHTML.includes('value="pace"') && !card2.innerHTML.includes('value="first_pass"'));
+    assert.ok(!card2.innerHTML.includes("data-speed-preset-select") && !card2.innerHTML.includes('value="first_pass"'));
     assert.ok(card2.innerHTML.includes('data-speed-overlay="scatter"') && card2.innerHTML.includes('>Runs<'));
     assert.ok(card2.innerHTML.includes('data-speed-overlay="off"') && card2.innerHTML.includes('>Off<'));
     assert.ok(!card2.innerHTML.includes('data-speed-overlay="spread"') && !card2.innerHTML.includes('>Spread<'));
     ctx2.V9.SpeedCard.render({{ speed_first_pass: Object.assign({{ total_runs: 35, has_cache_data: false }}, plotData) }});
-    assert.strictEqual(ctx2.V9.SpeedCard.getState().effectivePreset, "pace", "effectivePreset must fall back to pace when has_cache_data=false");
-    assert.ok(card2.innerHTML.includes('value="pace" selected') && !card2.innerHTML.includes('value="cache"'));
+    assert.strictEqual(ctx2.V9.SpeedCard.getState().effectivePreset, "cache", "effectivePreset stays cache when has_cache_data=false");
+    assert.ok(!card2.innerHTML.includes("data-speed-preset-select") && plotHost2.innerHTML.includes("No cache hit data in this window."));
+    const hostEmpty = makeEl("div"); hostEmpty.clientWidth = 640;
+    ctx.V9.SpeedPlot.renderPlot(hostEmpty, {{ data: Object.assign({{ has_cache_data: false }}, plotData), view: "subagents" }});
+    assert.ok(hostEmpty.children.some((c) => c.className === "v9-speed-empty" && c.textContent === "No cache hit data in this window."));
   }}
 }}
 console.log("VM_OK");
@@ -313,6 +319,8 @@ def test_v56x_registration_budgets_and_demo_snapshot_tokens() -> None:
         SRC_DIR / "agy_nexus" / "speed_horizons.py",
         SRC_DIR / "agy_nexus" / "speed_telemetry.py",
         V9_DIR / "v9_speed_log.js",
+        V9_DIR / "v9_speed_difficulty.js",
+        V9_DIR / "v9_speed_difficulty.css",
         V9_DIR / "v9_speed_runs.js",
         V9_DIR / "v9_speed_plot.js",
         V9_DIR / "v9_speed_trends.js",
@@ -326,7 +334,8 @@ def test_v56x_registration_budgets_and_demo_snapshot_tokens() -> None:
         if p.suffix in {".js", ".css"}:
             txt = "\n".join(lines)
             assert "!important" not in txt, f"!important found in {p.name}"
-            if p.name in {"v9_speed_log.js", "v9_speed_runs.js", "v9_speed_plot.js", "v9_speed_trends.js"}:
+            assert "Operator" not in txt, f"Operator found in {p.name}"
+            if p.name in {"v9_speed_log.js", "v9_speed_difficulty.js", "v9_speed_runs.js", "v9_speed_plot.js", "v9_speed_trends.js"}:
                 assert "innerHTML" not in txt, f"innerHTML found in {p.name}"
 
     snap_js = (

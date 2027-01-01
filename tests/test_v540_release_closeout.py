@@ -1,4 +1,4 @@
-"""tests/test_v540_release_closeout.py — Release 5.4.0 standing-fallback claim, 1g mem limit, and version parity tests."""
+"""tests/test_v540_release_closeout.py — Release 5.4.0 standing-fallback claim, 2g mem limit, and version parity tests."""
 from __future__ import annotations
 
 import functools
@@ -217,30 +217,31 @@ def test_v540_standing_fallback_write_upgrade_fail_closed(sandbox: dict[str, Any
     assert expired_resp["ok"] is False and "EXPIRED" in str(expired_resp.get("code") or expired_resp.get("status") or "").upper()
 
 
-def test_v540_docker_compose_1g_memory_headroom() -> None:
-    """Verify Nexus service container memory limit is raised to 1g in docker-compose.yml."""
+def test_v540_docker_compose_2g_memory_headroom() -> None:
+    """Verify Nexus service container memory limit is raised to 2g in docker-compose.yml."""
     compose = (REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
-    assert "mem_limit: 1g" in compose
+    assert "mem_limit: 2g" in compose
     assert "mem_limit: 512m" not in compose
+    assert "mem_limit: 1g" not in compose
 
 
 def test_v540_release_metadata_showcase_and_sw_parity() -> None:
     """Verify v5.4.0 version alignment across package, changelog, roadmap, web shell, and showcase."""
     import agy_nexus
 
-    assert agy_nexus.__version__ == "5.6.5"
-    assert 'version = "5.6.5"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert agy_nexus.__version__ == "5.6.6"
+    assert 'version = "5.6.6"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     srv = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
-    assert srv["version"] == "5.6.5" and srv["packages"][0]["identifier"].endswith(":5.6.5")
+    assert srv["version"] == "5.6.6" and srv["packages"][0]["identifier"].endswith(":5.6.6")
     ch = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "## [5.6.5]" in ch and "## [5.6.1]" in ch and "## [5.6.0]" in ch and "## [5.5.3]" in ch and "## [5.5.2]" in ch and "## [5.4.3]" in ch and "## [5.4.1]" in ch and "## [5.4.0]" in ch and ch.index("## [5.6.5]") < ch.index("## [5.6.1]") < ch.index("## [5.6.0]") < ch.index("## [5.5.3]") < ch.index("## [5.5.2]") < ch.index("## [5.4.3]") < ch.index("## [5.4.1]") < ch.index("## [5.4.0]") < ch.index("## [5.3.2]")
+    assert "## [5.6.6]" in ch and "## [5.6.1]" in ch and "## [5.6.0]" in ch and "## [5.5.3]" in ch and "## [5.5.2]" in ch and "## [5.4.3]" in ch and "## [5.4.1]" in ch and "## [5.4.0]" in ch and ch.index("## [5.6.6]") < ch.index("## [5.6.1]") < ch.index("## [5.6.0]") < ch.index("## [5.5.3]") < ch.index("## [5.5.2]") < ch.index("## [5.4.3]") < ch.index("## [5.4.1]") < ch.index("## [5.4.0]") < ch.index("## [5.3.2]")
     rm = (REPO_ROOT / "docs" / "ROADMAP.md").read_text(encoding="utf-8")
     shipped = rm.split("## [Shipped]", 1)[1].split("## [Planned]", 1)[0]
     assert "### NEXUS-5.6.5" in shipped and "### NEXUS-5.6.1" in shipped and "### NEXUS-5.6.0" in shipped and "### NEXUS-5.5.3" in shipped and "### NEXUS-5.5.2" in shipped and "### NEXUS-5.4.3" in shipped and "### NEXUS-5.4.1" in shipped and "### NEXUS-5.4.0" in shipped
     if "## [Planned]" in rm:
         planned = rm.split("## [Planned]", 1)[1]
         assert "### NEXUS-5.6.5" not in planned and "### NEXUS-5.6.1" not in planned and "### NEXUS-5.6.0" not in planned and "### NEXUS-5.5.3" not in planned and "### NEXUS-5.5.2" not in planned and "### NEXUS-5.4.3" not in planned and "### NEXUS-5.4.1" not in planned and "### NEXUS-5.4.0" not in planned
-    assert 'CACHE_NAME = "agy-nexus-v5.6.5"' in (WEB_DIR / "sw.js").read_text(encoding="utf-8")
+    assert 'CACHE_NAME = "agy-nexus-v5.6.6"' in (WEB_DIR / "sw.js").read_text(encoding="utf-8")
     for rel in ("index.html", "v9/index.html", "site/index.html", "site/docs.html", "demo_snapshot.js"):
         txt = (WEB_DIR / rel).read_text(encoding="utf-8")
-        assert "5.6.5" in txt, f"Missing 5.6.5 in web/{rel}"
+        assert "5.6.6" in txt, f"Missing 5.6.6 in web/{rel}"

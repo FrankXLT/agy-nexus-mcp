@@ -2,7 +2,7 @@
 """Cohesive depersonalization and demo git fixtures for Wave 1D showcase export."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import re
 from typing import Any
@@ -16,6 +16,20 @@ _HOME_RE = re.compile(r"/(?:home|Users)/[A-Za-z0-9._-]+/")
 
 def _iso_ago(hours: float) -> str:
     return (datetime.now(timezone.utc) - timedelta(hours=float(hours))).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def resolve_showcase_anchor_date(today: date | None = None, *, min_days: int = 4) -> str:
+    """Return prior month-end ISO date during early-month days (< min_days), else ''."""
+    if today is None:
+        try:
+            from agy_nexus.telemetry_scanner import DISPLAY_TZ
+            tz = DISPLAY_TZ
+        except ImportError:
+            tz = timezone.utc
+        today = datetime.now(tz).date()
+    if today.day < max(1, int(min_days)):
+        return (today.replace(day=1) - timedelta(days=1)).isoformat()
+    return ""
 
 
 def _scrub(text: Any, dp: Any) -> str:

@@ -332,7 +332,7 @@ console.log(JSON.stringify({
     assert ide_s["markLine"]["data"][0]["label"]["formatter"] == "20 KB Gemini cap"
 
     for ax in (res["allYAxis"], res["nexusYAxis"], res["bigGemYAxis"]):
-        assert ax["type"] == "log" and ax["min"] == 0.5 and ax["max"] >= 50 and ax["name"] == "KB (log)"
+        assert ax["type"] == "log" and ax["min"] == 0.1 and ax["max"] >= 50 and ax["name"] == "KB (log)"
     assert res["bigGemYAxis"]["max"] >= 180
     assert res["nexusRows"] == 2 and res["praxisRows"] == 1 and res["allResetRows"] == 3
     assert res["firstAfterMsSort"] == "agy-nexus:alpha"
@@ -398,9 +398,10 @@ function probe(gab) {
   const direct = V9.ApiBudget?.resolveBudgetPill ? V9.ApiBudget.resolveBudgetPill(gab, { spent: gab.windows["5h"].spent_usd }, { spent: gab.windows["7d"].spent_usd }) : null;
   return { state: pill.getAttribute("data-gov-state"), label: pill.textContent, direct };
 }
-const monthlyZero = probe({ state: "CAP_REACHED", spend_cap_reached: true, spend_cap_latch: { scope: "monthly", reset_time: "2027-01-01T08:00:00Z" }, windows: { "5h": { limit_usd: 10, spent_usd: 0 }, "7d": { limit_usd: 50, spent_usd: 0 } } });
-const monthlyNonZero = probe({ state: "CAP_REACHED", spend_cap_reached: true, spend_cap_latch: { scope: "monthly", reset_time: "2027-01-01T08:00:00Z" }, windows: { "5h": { limit_usd: 10, spent_usd: 2.5 }, "7d": { limit_usd: 50, spent_usd: 2.5 } } });
-const scope5hZero = probe({ state: "CAP_REACHED", spend_cap_reached: true, spend_cap_latch: { scope: "5h", reset_time: "2027-01-01T08:00:00Z" }, windows: { "5h": { limit_usd: 10, spent_usd: 0 }, "7d": { limit_usd: 50, spent_usd: 0 } } });
+const futureReset = new Date(Date.now() + 7 * 86400000).toISOString();
+const monthlyZero = probe({ state: "CAP_REACHED", spend_cap_reached: true, spend_cap_latch: { scope: "monthly", reset_time: futureReset }, windows: { "5h": { limit_usd: 10, spent_usd: 0 }, "7d": { limit_usd: 50, spent_usd: 0 } } });
+const monthlyNonZero = probe({ state: "CAP_REACHED", spend_cap_reached: true, spend_cap_latch: { scope: "monthly", reset_time: futureReset }, windows: { "5h": { limit_usd: 10, spent_usd: 2.5 }, "7d": { limit_usd: 50, spent_usd: 2.5 } } });
+const scope5hZero = probe({ state: "CAP_REACHED", spend_cap_reached: true, spend_cap_latch: { scope: "5h", reset_time: futureReset }, windows: { "5h": { limit_usd: 10, spent_usd: 0 }, "7d": { limit_usd: 50, spent_usd: 0 } } });
 console.log(JSON.stringify({ monthlyZero, monthlyNonZero, scope5hZero }));
 """)
 

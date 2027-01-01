@@ -201,7 +201,7 @@ console.log(JSON.stringify({ hm, hasPar: initHtml.includes("preserveAspectRatio"
 
 
 def test_d2_top_edge_contour_labels_and_speed_heights() -> None:
-    """D2: Top-edge contour labels at y=39 < y0=46, Pace contour-free topPad=30 log-SPS Y, narrow/wide & height tiers."""
+    """D2: Top-edge contour labels at y=39 < y0=46, Cache Hit Rate fallback for legacy pace opts, topPad=30 when contours hidden, narrow/wide & height tiers."""
     out = _run_node(r"""
 loadV9("v9_ui_shared.js"); loadV9("v9_state.js"); loadV9("v9_speed_log.js"); loadV9("v9_speed_plot.js");
 const V9 = window.AgyV9, host = seed("div", "v9SpeedPlotHost", document.body);
@@ -220,16 +220,15 @@ const renderAt = (w, extra = {}) => {
   const grids = svg.querySelectorAll(".v9-speed-grid-line").map((n) => Number(n.getAttribute("y1")));
   return { h: Number(svg.getAttribute("height")), yCap, lbls, yTicks, topGridY: Math.min(...grids) };
 };
-const wide = renderAt(960), narrow = renderAt(420), hiddenC = renderAt(960, { showContours: false }), pace = renderAt(960, { yKey: "sps", preset: "pace" });
+const wide = renderAt(960), narrow = renderAt(420), hiddenC = renderAt(960, { showContours: false }), paceLegacy = renderAt(960, { yKey: "sps", preset: "pace" });
 const heights = [420, 700, 960, 1300, 1600].map((w) => renderAt(w).h);
-const dom = V9.SpeedLog.computeLogDomain([20000, 800000]), spsDom = V9.SpeedLog.computeSpsLogDomain([0.6, 25]);
-const expSpsTicks = spsDom.ticks.map((t) => V9.SpeedLog.fmtSpsTick(t));
+const dom = V9.SpeedLog.computeLogDomain([20000, 800000]);
 const parseTok = (txt) => { const m = /^([0-9.]+)(k|M)?\b/.exec(txt); return m ? Number(m[1]) * (m[2] === "M" ? 1e6 : (m[2] === "k" ? 1e3 : 1)) : 0; };
 const expectedXs = wide.lbls.map((l) => Number(dom.sx(10 * parseTok(l.txt), 48, 940).toFixed(1)));
-console.log(JSON.stringify({ wide, narrow, hiddenC, pace, expSpsTicks, heights, expectedXs }));
+console.log(JSON.stringify({ wide, narrow, hiddenC, paceLegacy, heights, expectedXs }));
 """)
-    wide, narrow, hiddenC, pace = out["wide"], out["narrow"], out["hiddenC"], out["pace"]
-    assert wide["topGridY"] == 46 and wide["yCap"][0]["y"] == 12 and len(wide["lbls"]) >= 2
+    wide, narrow, hiddenC, paceLegacy = out["wide"], out["narrow"], out["hiddenC"], out["paceLegacy"]
+    assert wide["topGridY"] == 46 and wide["yCap"][0]["y"] == 12 and wide["yCap"][0]["txt"] == "Cache Hit Rate %" and len(wide["lbls"]) >= 2
     assert all(l["y"] == 39 and l["y"] < wide["topGridY"] and "uncached eq" in l["txt"] for l in wide["lbls"])
     for lbl, ex in zip(wide["lbls"], out["expectedXs"]):
         assert lbl["x"] == (936 if lbl["anchor"] == "end" else ex)
@@ -237,8 +236,7 @@ console.log(JSON.stringify({ wide, narrow, hiddenC, pace, expSpsTicks, heights, 
     assert all(b["x"] - a["x"] > 24 for a, b in zip(sorted_lbls, sorted_lbls[1:]))
     assert len(narrow["lbls"]) >= 1 and all(l["y"] == 39 and l["txt"].endswith(" eq") and "uncached eq" not in l["txt"] for l in narrow["lbls"])
     assert hiddenC["lbls"] == [] and hiddenC["topGridY"] == 30 and out["heights"] == [250, 310, 400, 460, 520]
-    assert pace["lbls"] == [] and pace["topGridY"] == 30 and pace["yCap"][0]["txt"] == "Seconds per Step (log scale)"
-    assert pace["yTicks"] == out["expSpsTicks"] and len(pace["yTicks"]) >= 4
+    assert paceLegacy["topGridY"] == 46 and paceLegacy["yCap"][0]["txt"] == "Cache Hit Rate %" and len(paceLegacy["lbls"]) >= 2 and paceLegacy["yTicks"] == wide["yTicks"]
 
 
 def test_d3_dedicated_errors_column_tables_unified_and_python_enrichment() -> None:
@@ -360,7 +358,7 @@ console.log(JSON.stringify({ stickyTh, hasScope: Boolean(scopeBtn), hasWs: Boole
 
 
 def test_d6_rich_popovers_plot_guide_deeplink_and_asset_registrations() -> None:
-    """D6: 10 PlotGuideData cards, zero-innerHTML modal, 420px popover + Settings deep-link, anchor scroll & registrations."""
+    """D6: 11 PlotGuideData cards (with task_size), zero-innerHTML modal, 420px popover + Settings deep-link, anchor scroll & registrations."""
     assert "innerHTML" not in (V9_DIR / "v9_plot_guide_modal.js").read_text(encoding="utf-8")
     assert "inline-size: min(420px, calc(100vw - 24px));" in _extract_css_block((V9_DIR / "v9_plot_help.css").read_text(encoding="utf-8"), ".v9-plot-help-pop {")
 
@@ -384,14 +382,22 @@ V9.PlotHelp.open("errors", helpBtn);
 const linkTxt = pop.querySelector(".v9-plot-help-guide-link")?.textContent || "";
 pop.querySelector(".v9-plot-help-guide-link").click(); flushRaf();
 const paceEntry = V9.PlotGuideData.resolveEntry("speed", "pace");
+const taskSizeEntry = V9.PlotGuideData.resolveEntry("task_size", "");
+const wireEntry = V9.PlotGuideData.resolveEntry("wire", "");
 const formulas = Object.fromEntries(["quota", "billing", "speed", "wire"].map((k) => [k, Boolean(V9.PlotGuideData.resolveEntry(k, k === "speed" ? "cache" : "").formula?.expr)]));
-console.log(JSON.stringify({ order: V9.PlotGuideData.ORDER, helpKeys: V9.PlotHelp.CARD_KEYS, cardIds, highlightedBefore, highlightedAfter, popMaxW, speedFormula, linkTxt, drawerOpen: dlg.open, supHidden: supPanel.hidden, scrollAfterAnchor: drawerBody.scrollTop, scrolled: Boolean(errCard._scrolledIntoView), formulas, paceVariant: { label: paceEntry.variantLabel, formula: paceEntry.formula } }));
+console.log(JSON.stringify({ order: V9.PlotGuideData.ORDER, helpKeys: V9.PlotHelp.CARD_KEYS, cardIds, highlightedBefore, highlightedAfter, popMaxW, speedFormula, linkTxt, drawerOpen: dlg.open, supHidden: supPanel.hidden, scrollAfterAnchor: drawerBody.scrollTop, scrolled: Boolean(errCard._scrolledIntoView), formulas, paceVariant: { activeVariant: paceEntry.activeVariant, label: paceEntry.variantLabel, formula: paceEntry.formula }, taskSizeTitle: taskSizeEntry?.title || "", wireJson: JSON.stringify(wireEntry) }));
 """)
-    assert out["order"] == out["helpKeys"] and len(out["order"]) == 10 and "cidr_radar" in out["order"] and "errors" in out["order"] and "billing_scatter" in out["order"]
+    assert out["order"] == out["helpKeys"] and len(out["order"]) == 11 and "cidr_radar" in out["order"] and "errors" in out["order"] and "billing_scatter" in out["order"]
+    assert out["order"].index("task_size") == out["order"].index("speed") + 1 and out["order"].index("wire") == out["order"].index("task_size") + 1
     assert out["cardIds"] == [f"plot-guide-{k}" for k in out["order"]] and out["highlightedBefore"] and not out["highlightedAfter"]
     assert out["popMaxW"] == "min(420px, calc(100vw - 24px))" and "Tokens" in out["speedFormula"] and out["linkTxt"] == "Open Full Plot Guide in Settings \u2192"
     assert out["drawerOpen"] and not out["supHidden"] and out["scrollAfterAnchor"] == 180 and out["scrolled"] and all(out["formulas"].values())
-    assert out["paceVariant"] == {"label": "Execution Pace", "formula": None}
+    assert out["paceVariant"] == {
+        "activeVariant": "cache",
+        "label": "Cache Hit Rate",
+        "formula": {"label": "Uncached Equivalent", "expr": "Tokens \u00d7 (1 \u2212 0.9 \u00d7 CacheRate)"},
+    }
+    assert out["taskSizeTitle"] == "Step Scale & Pace Deviation" and "1ms / 0.2ms" in out["wireJson"]
 
     bundles_src = (REPO_ROOT / "scripts" / "build_web_bundles.py").read_text(encoding="utf-8")
     selftest_src = (REPO_ROOT / "src" / "agy_nexus" / "selftest_runner.py").read_text(encoding="utf-8")

@@ -15,7 +15,8 @@
   const VALID_TABS = new Set(["models", "subagents", "projects"]), VALID_DIFF = new Set(["combined", "split"]);
   let lastRerenderFn = null, lastBundle = null, lastActions = null, resizeRaf = 0, booted = false;
   const bidirPrefs = { mode: "by_model", showAvg: true, hideDeprecated: false };
-  const cadencePrefs = { mode: "model", showBands: true, focusDaypart: null };
+  const cadencePrefs = { mode: "rhythm", showBands: true, focusDaypart: null };
+  const normCadMode = (m) => (m === "model" || m === "combined" || m === "rhythm" ? m : "rhythm");
   const tierLegendNodes = new Map();
   const getBidirPrefs = () => ({ ...bidirPrefs }), getCadencePrefs = () => ({ ...cadencePrefs });
   const getWD = () => V9.WorkloadDiff || root.V9?.WorkloadDiff || null;
@@ -425,8 +426,8 @@
       if (c) modelColorMap[k] = c;
     });
     const rerun = () => { const cur = lastBundle || V9.state?.bundle || b; syncCadenceCard(cur); refreshActiveChart(cur); };
-    CL.renderControls?.(ctrlHost, { ...cadencePrefs, isLive: hh.is_live, hasLast7d: hh.has_last_7d, hasLast5h: hh.has_last_5h }, { onMode: (m) => { cadencePrefs.mode = m === "combined" ? "combined" : "model"; rerun(); }, onShowBands: (on) => { cadencePrefs.showBands = Boolean(on); rerun(); }, onResetFocus: () => { cadencePrefs.focusDaypart = null; rerun(); } });
-    CL.renderDaypartRibbon?.(ribbonHost, hh, cadencePrefs.focusDaypart, (dp) => { cadencePrefs.focusDaypart = dp || null; rerun(); }, { modelColorMap });
+    CL.renderControls?.(ctrlHost, { ...cadencePrefs, mode: normCadMode(cadencePrefs.mode), isLive: hh.is_live, hasLast7d: hh.has_last_7d, hasLast5h: hh.has_last_5h, bundle: b }, { onMode: (m) => { cadencePrefs.mode = normCadMode(m); rerun(); }, onShowBands: (on) => { cadencePrefs.showBands = Boolean(on); rerun(); }, onResetFocus: () => { cadencePrefs.focusDaypart = null; rerun(); } });
+    CL.renderDaypartRibbon?.(ribbonHost, hh, cadencePrefs.focusDaypart, (dp) => { cadencePrefs.focusDaypart = dp || null; rerun(); }, { modelColorMap, bundle: b });
   }
   function resizeActiveChart() {
     if (resizeRaf && typeof cancelAnimationFrame === "function") { cancelAnimationFrame(resizeRaf); resizeRaf = 0; }

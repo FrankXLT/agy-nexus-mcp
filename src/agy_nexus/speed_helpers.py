@@ -224,7 +224,7 @@ def finalize_turn_state(cur_turn: dict[str, Any]) -> dict[str, Any]:
     start_ts, active_s = (_fin(out.get("start_ts"), 0.0) or ts_val), _fin(out.get("active_s"), 0.0)
     if active_s <= 0.0 and ts_val > start_ts:
         active_s = min(_MAX_GAP_S, ts_val - start_ts)
-    out["active_s"], out["start_ts"], out["ts"] = round(max(0.0, active_s), 2), start_ts, ts_val
+    out["active_s"], out["start_ts"], out["ts"] = round(max(0.0, active_s), 3), start_ts, ts_val
     out["model_key"] = max(m_votes.items(), key=lambda kv: (kv[1], kv[0]))[0] if m_votes else str(out.get("model_key") or "")
     out["effort"] = max(e_votes.items(), key=lambda kv: (kv[1], kv[0]))[0] if e_votes else str(out.get("effort") or "")
     for k in ("steps", "edit_ops", "rework_loops", "failed_steps", "gross_lines", "surv_lines", "in_tok", "tokens"):

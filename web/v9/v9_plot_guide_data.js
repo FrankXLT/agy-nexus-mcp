@@ -7,7 +7,7 @@
   if (!root.V9) root.V9 = V9;
 
   const DOC_ANCHOR = "#guide-to-overwatch-plot-types";
-  const ORDER = Object.freeze(["heatmap", "quota", "workload", "billing", "billing_scatter", "speed", "wire", "cidr_radar", "errors", "cadence"]);
+  const ORDER = Object.freeze(["heatmap", "quota", "workload", "billing", "billing_scatter", "speed", "task_size", "wire", "cidr_radar", "errors", "cadence"]);
 
   const ENTRIES = Object.freeze({
     heatmap: {
@@ -211,46 +211,57 @@
       shortLabel: "Efficiency",
       title: "Efficiency Map",
       family: "Analytics",
-      defaultTab: "Cache Efficiency",
+      defaultTab: "Cache Hit Rate",
       whatItAnswers: [
-        { lead: "Two Efficiency Views (1 dot = 1 run)", text: "Plots every run across your active timeframe (independent of Workload bar width) in two modes: Cache Efficiency (0%\u2013100% Cache Hit Rate vs. Tokens per run) and Execution Pace (0.5s\u201360s Seconds per Step vs. Tokens per run), keeping scales locked across all tabs." },
-        { lead: "Center Rings, Solo Trails & Table", text: "Combined view stamps a center ring (Y, Q, M, W, D, or L/M/H in split view). Focusing a row hides all other dots (0 extra dots) and traces Y/Q/M/W/D \u2192 7d \u2192 5h. Sortable table columns below show First-Pass Clean, Rework, Runs, Avg Steps, Cache %, Sec / Step, and Median Run." },
+        { lead: "Cache Hit Rate vs. Tokens (1 dot = 1 run)", text: "Plots every run across your active timeframe (independent of Workload bar width) with 0%\u2013100% Cache Hit Rate vertically against logarithmic Tokens per run horizontally across Models | Subagents | Projects, keeping scales locked across all tabs." },
+        { lead: "Effort Rings, Opacity Tiers & Solo Trails", text: "Combined view stamps a center ring (Y, Q, M, W, D, or L-M-H effort rings in split view) with Runs | Off age-faded opacity tiers. Focusing a row hides all other dots (0 extra dots) and traces its Y/Q/M/W/D \u2192 7d \u2192 5h path beside sortable Cache %, Runs, and Token columns." },
       ],
       healthyZone: [
-        { lead: "Cache Efficiency & Uncached Equivalent", text: "Dashed Uncached Equivalent curves along the top edge mark equal full-price token burn (cached tokens count as 10%, uncached as 100%). Down and left means leaner runs; pairs with the CACHE % highlight and Contours toggle." },
-        { lead: "Execution Pace", text: "A clean contour-free view pairing Seconds per Step (0.5s\u201360s) against Tokens per run with the SEC / STEP column highlighted. Down and left means fast steps with low token use." },
+        { lead: "Dashed Uncached Equivalent Contours", text: "Dashed Uncached Equivalent contours along the top edge mark equal full-price token burn (cached tokens count as 10%, uncached as 100%). Down and left means leaner runs; pairs with the CACHE % column highlight and Contours toggle." },
       ],
       formula: { label: "Uncached Equivalent", expr: "Tokens \u00d7 (1 \u2212 0.9 \u00d7 CacheRate)" },
       quickControls: [
-        "Switch between Cache Efficiency (default, CACHE % highlight + Contours toggle) and Execution Pace (contour-free, SEC / STEP highlight).",
-        "Use Runs | Off beside Combined | L-M-H to show or hide individual run dots around center rings.",
-        "Click any chip, row, or ring to focus it (0 extra dots) and follow its Y/Q/M/W/D \u2192 7d \u2192 5h trend trail.",
+        "Switch Models | Subagents | Projects, or toggle Contours under the plot to show or hide the dashed Uncached Equivalent curves (saved across reloads).",
+        "Use Runs | Off beside Combined | L-M-H to show or hide individual run opacity tiers around center rings.",
+        "Click any chip, row, or ring to focus it (0 extra dots) and follow its Y/Q/M/W/D \u2192 7d \u2192 5h trajectory trail.",
       ],
       docAnchor: DOC_ANCHOR,
       variants: {
         cache: {
-          label: "Cache Efficiency",
-          defaultTab: "Cache Efficiency",
-          whatItAnswers: [{ lead: "Cache Hit Rate vs. Tokens (1 dot = 1 run)", text: "Default view plotting locked 0%\u2013100% Cache Hit Rate against log-scaled Tokens per run across your active timeframe, highlighting the CACHE % table column." }],
-          healthyZone: [{ lead: "Dashed Uncached Equivalent Curves", text: "Top-edge dashed Uncached Equivalent curves show equal full-price token burn (cached = 10%, uncached = 100%; down-left is leaner). First-Pass Clean, Rework, Runs, Avg Steps, Cache %, Sec / Step, and Median Run stay sortable below." }],
+          label: "Cache Hit Rate",
+          defaultTab: "Cache Hit Rate",
+          whatItAnswers: [{ lead: "Cache Hit Rate vs. Tokens (1 dot = 1 run)", text: "Plots locked 0%\u2013100% Cache Hit Rate vertically against logarithmic Tokens horizontally across Models | Subagents | Projects, highlighting the CACHE % table column." }],
+          healthyZone: [{ lead: "Dashed Uncached Equivalent Curves", text: "Top-edge dashed Uncached Equivalent curves show equal full-price token burn (cached = 10%, uncached = 100%; down-left is leaner)." }],
           formula: { label: "Uncached Equivalent", expr: "Tokens \u00d7 (1 \u2212 0.9 \u00d7 CacheRate)" },
           quickControls: [
             "Toggle Contours under the plot to show or hide the dashed Uncached Equivalent curves (saved across reloads).",
             "Use Runs | Off beside Combined | L-M-H, or focus any row for 0 extra dots and its Y/Q/M/W/D \u2192 7d \u2192 5h trail.",
           ],
         },
-        pace: {
-          label: "Execution Pace",
-          defaultTab: "Execution Pace",
-          whatItAnswers: [{ lead: "Seconds per Step vs. Tokens (1 dot = 1 run)", text: "Contour-free view plotting log-scaled Seconds per Step (0.5s\u201360s) against log-scaled Tokens per run on locked scales across Models, Subagents, Projects, and focused rows, highlighting SEC / STEP." }],
-          healthyZone: [{ lead: "Fast & Lean Corner", text: "Clusters toward the bottom-left show quick step timing with lean token burn; First-Pass Clean, Rework, Runs, Avg Steps, Cache %, Sec / Step, and Median Run remain sortable in the table below." }],
-          formula: null,
-          quickControls: [
-            "Check the highlighted SEC / STEP column in the table alongside First-Pass Clean, Rework, Runs, Avg Steps, Cache %, and Median Run.",
-            "Use Runs | Off or focus any row for 0 extra dots and its locked Y/Q/M/W/D \u2192 7d \u2192 5h trail.",
-          ],
-        },
       },
+    },
+    task_size: {
+      cardKey: "task_size",
+      anchorId: "plot-guide-task_size",
+      shortLabel: "Step Scale",
+      title: "Step Scale & Pace Deviation",
+      family: "Analytics",
+      defaultTab: "Swimlane Scatter",
+      whatItAnswers: [
+        { lead: "Swimlane Pace-Deviation Scatter", text: "Plots each run on a shared logarithmic Steps per Run X-axis (1\u2013500+ with a faint 35-step guide) across one horizontal lane per Model, Subagent, Project, or Session on Y." },
+        { lead: "Synced Booktabs Table", text: "Pairs the swimlanes with a synced Booktabs summary table (Runs desc, Base Pace, Pace Spread, Rework, Median Run, and collapsible Other Roles)." },
+      ],
+      healthyZone: [
+        { lead: "Ratio vs. Seconds Centerline", text: "Each timed run plots vertically around its lane's dashed median pace centerline: Ratio mode (\u00bd\u00d7 fast below, 1\u00d7 centerline, 2\u00d7 slow drag above) or Seconds mode (\u00b1\u0394s/st). Archived runs without step timers appear as hollow centerline dots." },
+        { lead: "Envelope, Trajectories & Rework Rings", text: "Envelope draws each lane's P25\u2013P75 box; Trajectories overlay labeled circular pucks (Y/Q/M/W/D/S dashed baseline ring, 7d solid medium ring, 5h bold high-contrast ring) connected by rim-to-rim dashed arrows with contrast halos, matching Efficiency Map. Single-stop lanes show a lone labeled span-center puck, and turning off Trajectories shows the single labeled span center puck (Y/Q/M/W/D/S in Combined mode or L/M/H tier badge in L-M-H mode). Rework Rings add coral outlines to mechanical rework loops." },
+      ],
+      formula: null,
+      quickControls: [
+        "Switch Models | Subagents | Projects/Sessions, Combined | L-M-H, and Ratio | Seconds.",
+        "Toggle Envelope (P25\u2013P75 box), Trajectories (Y/Q/M/W/D/S \u2192 7d \u2192 5h circular pucks, or single labeled span center puck / L/M/H tier badge when off), Rework Rings (coral outlines on mechanical rework loops), Limits (Subagents), and Deprecated (N) (Models).",
+        "Use the Booktabs table (Runs desc, Base Pace, Pace Spread, Rework, Median Run, collapsible Other Roles) synced to swimlanes; the footer legend mirrors span center, L-M-H, and the dynamic span-letter \u2192 7d \u2192 5h trajectory key.",
+      ],
+      docAnchor: DOC_ANCHOR,
     },
     wire: {
       cardKey: "wire",
@@ -261,8 +272,8 @@
       defaultTab: "20 KB Gemini cap",
       whatItAnswers: [
         { lead: "Scatter | Over Time Switcher", text: "Use the top-right Scatter | Over Time switcher to flip between individual tool-call dots (Scatter) and period-synced trend views backed by exact 100%-window time buckets (Over Time)." },
-        { lead: "Logarithmic KB (log) Y-Axis & 20 KB Gemini Cap", text: "Across both Scatter and Over Time \u2192 Payload KB vs. 20 KB Cap, a logarithmic KB (log) Y-axis spreads payloads from 0.5 KB to 300+ KB cleanly while keeping the dashed 20 KB Gemini cap line centered across the plot. Hover tooltips and table cells always show exact un-clamped KB values." },
-        { lead: "Recency Fade & Option A 1-to-1 Keyed Trajectories", text: "In Scatter (1 dot = 1 call by wait time vs. payload KB), dots fade across 3 recency tiers (0\u20135h at 95%, 5h\u20137d at 45%, older at 16%). At rest, only the emerald (agy-nexus) and steel-blue (agy-praxis) server-level M \u2192 7d \u2192 5h trajectories appear; tapping 1 or more table rows switches to per-sub-tool trajectories whose colors match each selected row's left dot swatch and accent bar 1-to-1." },
+        { lead: "Logarithmic KB (log) Y-Axis & 20 KB Gemini Cap", text: "Across both Scatter and Over Time \u2192 Payload KB vs. 20 KB Cap, a logarithmic KB (log) Y-axis spreads payloads from a 0.1 KB (100-byte) exact byte-ratio vertical floor (0.1, 0.5, 2, 5, 20, 50, 100, 300 KB) computed from exact bytes / 1024 (preferring raw bytes over pre-rounded KB) while keeping the dashed 20 KB Gemini Web cap line intact across the plot. Hover tooltips and table cells always show exact un-clamped KB values." },
+        { lead: "Adaptive 1ms / 0.2ms Log Latency X-Axis & 1-to-1 Trajectories", text: "In Scatter (1 dot = 1 call by wait time on an adaptive 1ms / 0.2ms log-X horizontal floor: 0.2ms automatically when the active window contains any positive call below 0.95ms, collapsing to 1ms when all calls are 0.95ms or higher so no empty left space appears, with 0.01ms fractional latency precision on new calls and zero fake jitter on legacy whole-integer rows vs. payload KB on the 0.1 KB exact byte-ratio vertical floor), dots fade across 3 recency tiers (0\u20135h at 95%, 5h\u20137d at 45%, older at 16%). At rest, only the emerald (agy-nexus) and steel-blue (agy-praxis) server-level M \u2192 7d \u2192 5h drift trajectories (sharing the adaptive 1ms / 0.2ms and 0.1 KB bounds) appear; tapping 1 or more table rows switches to per-sub-tool trajectories whose colors match each selected row's left dot swatch and accent bar 1-to-1." },
         { lead: "Three Over Time Presets", text: "Over Time offers three period-synced presets on exact 100%-window buckets: Volume & Over-Cap Bars (stacked bars + dashed P95 KB or P95 ms overlay), Payload KB vs. 20 KB Cap (KB (log) wall-clock dots + P50/P95 trend lines vs. the 20 KB Gemini cap), and Latency P50 / P95 (response-time P50/P95 trend lines + optional dots)." },
       ],
       healthyZone: [
@@ -326,23 +337,24 @@
     cadence: {
       cardKey: "cadence",
       anchorId: "plot-guide-cadence",
-      shortLabel: "Hourly",
-      title: "Activity by Hour of Day",
+      shortLabel: "Rhythm",
+      title: "Manual vs. Automated Rhythm",
       family: "Analytics",
-      defaultTab: "00h\u201323h Bidirectional",
+      defaultTab: "Manual vs. Automated \u00b7 00h\u201323h",
       whatItAnswers: [
-        { lead: "Linear 00h\u201323h Bidirectional Clock", text: "Plots Tokens \u2191 above 0 (0.90 opacity) and Steps \u2193 below 0 (0.65 opacity, positive ticks) on independent linear-only scales across 00h\u201323h, with both visible together." },
-        { lead: "Span Avg vs. 7d Horizon & Live 5h Markers", text: "Compares Span Avg stacked bars against the Last 7d Avg dashed horizon trace. Live windows plot violet Last 5h markers strictly on active hours (zero hollow violet circles on y = 0) and a Now cursor; an optional P25\u2013P75 typical band appears when n >= 4 active days exist, while historical windows beyond 6h show a 6h archive notice." },
+        { lead: "Manual vs. Automated (Default) | By Model", text: "Switches between Manual vs. Automated (default) and By Model across 00h\u201323h, plotting Tokens \u2191 above 0 (0.90 opacity) and Steps \u2193 below 0 (0.65 opacity, positive tick labels) on independent linear scales." },
+        { lead: "Interactive IDE vs. Unattended Automated Runs", text: "Separates interactive IDE work from unattended automated runs (headless auto-waves, background API jobs, and scheduled digests or timers). When a window has 0% automated activity, the chart settles into a calm single-hue Manual baseline." },
+        { lead: "Live Cursor, 5h Reset Pin & Horizon Overlays", text: "Tracks the live Now cursor alongside a dashed 5h Reset vertical pin (with subtle pre-reset shading when usage is ahead today), a 7d Avg dashed trace, an optional P25\u2013P75 typical band when 4 or more active days are present, and active-only violet Last 5h markers (omitted on idle hours). Older windows beyond 6h show a 6h archive notice." },
       ],
       healthyZone: [
-        { lead: "4-Row Daypart Booktabs Table", text: "The 4-Row Daypart Booktabs Table summarizes Overnight 00\u201305h, Morning 06\u201311h, Afternoon 12\u201317h, and Evening 18\u201323h with a live Now tag, Avg Tok/hr, Avg Steps/hr, and a slim 6px Tok / Step caliper rail (50% mid-tick, ] endcap, right-aligned monospace Window Tok / Step value, \u25bc 5h caret, \u25b3 7d caret, optional muted previous-window carets with dashed drift tethers, and vertical \u2502 pin = 24-hour average Tok / Step guide). Progressive columns expand from 4 core columns at 390px to >= 740px unfolded foldable (restoring 7d Avg \u0394 or Quiet pill and violet Last 5h) and >= 1024px (adding Peak Hr and Top Model); tap row to solo." },
-        { lead: "5h Markers vs. 7d Horizon", text: "Violet Last 5h markers (zero hollow violet circles on y = 0) rising above the Last 7d Avg dashed trace or positive 7d Avg \u0394 values during Overnight 00\u201305h highlight unexpected bursts or retry loops." },
+        { lead: "4-Row Daypart Booktabs Summary", text: "Summarizes Overnight 00\u201305h, Morning 06\u201311h, Afternoon 12\u201317h, and Evening 18\u201323h with an Automated % share bar, live Now and 5h Reset badges, Avg Tok/hr, Avg Steps/hr, and a Tok / Step caliper rail with 5h/7d carets. Progressive columns expand at >= 740px (7d Avg \u0394 or Quiet pill and Last 5h) and >= 1024px (Peak Hr and Top Model)." },
+        { lead: "Spotting Off-Hours Drift", text: "Watch for active-only violet Last 5h markers climbing above the 7d Avg dashed trace or heavy Automated % shares during Overnight 00\u201305h, which can highlight runaway headless waves or retry loops before your 5h Reset arrives." },
       ],
       formula: null,
       quickControls: [
-        "Click any row in the 4-Row Daypart Booktabs Table (Overnight 00\u201305h, Morning 06\u201311h, Afternoon 12\u201317h, Evening 18\u201323h) to focus its 6-hour slice, and click the All 24 Hours reset button to restore the full day.",
-        "Toggle the optional P25\u2013P75 typical band (available at n >= 4 active days) or hover/tap any 00h\u201323h bar for Span Avg, Last 7d Avg, and Last 5h splits.",
-        "Combine with a Project Scope or Period filter; windows older than 6h display the 6h archive notice without live 5h markers, Now tag, or Now cursor.",
+        "Switch Manual vs. Automated (default) | By Model above the chart to compare interactive vs. unattended rhythm or per-model hourly slices.",
+        "Click any row in the 4-row Daypart Booktabs summary (Overnight, Morning, Afternoon, Evening) to focus a 6h window, and click All 24 Hours to reset.",
+        "Toggle the optional P25\u2013P75 typical band (available with 4+ active days) or hover any 00h\u201323h bar for Span Avg, 7d Avg, and Last 5h details.",
       ],
       docAnchor: DOC_ANCHOR,
     },
@@ -368,7 +380,6 @@
       if (s === "cost_tokens" || s === "cost" || s === "tokens" || s.includes("token")) return "cost_tokens";
       return "cost_tokens";
     } else if (cardKey === "speed") {
-      if (s.includes("pace") || s.includes("sps") || s.includes("sec")) return "pace";
       return "cache";
     }
     return s;

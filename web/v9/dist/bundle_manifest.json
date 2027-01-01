@@ -3,14 +3,14 @@
     "v9_auth_boot": {
       "bytes": 20858,
       "ext": "js",
-      "filename": "v9_auth_boot.cfd08ad3.min.js",
-      "hash": "cfd08ad3",
-      "rel_path": "v9/dist/v9_auth_boot.cfd08ad3.min.js",
-      "sha256": "cfd08ad3c7f170a888f5ba0940930ff9d64c791cf2aa0905b24c7ffb91a9bc2c",
+      "filename": "v9_auth_boot.f4eb1650.min.js",
+      "hash": "f4eb1650",
+      "rel_path": "v9/dist/v9_auth_boot.f4eb1650.min.js",
+      "sha256": "f4eb165089c553f80a785b4bfd3cf31ca190c514af6b51b194b675ad0eb432cb",
       "sources": [
         "web/v9/v9_auth_boot.js"
       ],
-      "web_path": "/web/v9/dist/v9_auth_boot.cfd08ad3.min.js"
+      "web_path": "/web/v9/dist/v9_auth_boot.f4eb1650.min.js"
     },
     "v9_gallery_tools": {
       "bytes": 29398,
@@ -26,12 +26,12 @@
       "web_path": "/web/v9/dist/v9_gallery_tools.cc494492.min.js"
     },
     "v9_studio_css": {
-      "bytes": 915715,
+      "bytes": 952470,
       "ext": "css",
-      "filename": "v9_studio_css.f76e0b0c.min.css",
-      "hash": "f76e0b0c",
-      "rel_path": "v9/dist/v9_studio_css.f76e0b0c.min.css",
-      "sha256": "f76e0b0cab0c7199b136831bb14bc754e27240c5a084b3723153e73739636012",
+      "filename": "v9_studio_css.9057119a.min.css",
+      "hash": "9057119a",
+      "rel_path": "v9/dist/v9_studio_css.9057119a.min.css",
+      "sha256": "9057119aebccf194ac4ea793d1a9252b3b96ba70d8d4b1c69b9e44ba4b2dcb2f",
       "sources": [
         "web/v9/v9_layers.css",
         "web/v9/vendor/quiet-ui-tokens.css",
@@ -53,6 +53,8 @@
         "web/v9/v9_billing_unified.css",
         "web/v9/v9_efficiency_card.css",
         "web/v9/v9_speed_card.css",
+        "web/v9/v9_speed_difficulty.css",
+        "web/v9/v9_task_size.css",
         "web/v9/v9_billing_scatter.css",
         "web/v9/v9_live_quota.css",
         "web/v9/v9_workspace.css",
@@ -70,17 +72,18 @@
         "web/v9/v9_workbench_chrome.css",
         "web/v9/v9_corners.css",
         "web/v9/v9_bidirectional.css",
+        "web/v9/v9_cadence_rhythm.css",
         "web/v9/v9_widescreen_plots.css"
       ],
-      "web_path": "/web/v9/dist/v9_studio_css.f76e0b0c.min.css"
+      "web_path": "/web/v9/dist/v9_studio_css.9057119a.min.css"
     },
     "v9_studio_js": {
-      "bytes": 2823480,
+      "bytes": 3028343,
       "ext": "js",
-      "filename": "v9_studio_js.6967e997.min.js",
-      "hash": "6967e997",
-      "rel_path": "v9/dist/v9_studio_js.6967e997.min.js",
-      "sha256": "6967e997a056d304559d389d4d6e95109dd0bf3da589a432644e1d00185aa144",
+      "filename": "v9_studio_js.133a29b5.min.js",
+      "hash": "133a29b5",
+      "rel_path": "v9/dist/v9_studio_js.133a29b5.min.js",
+      "sha256": "133a29b5278e78266f5dd55a436365bfc1283d5abb4c211f01a34082032c574d",
       "sources": [
         "web/v9/v9_ui_shared.js",
         "web/v9/v9_project_palette.js",
@@ -106,11 +109,13 @@
         "web/v9/v9_demo_speed.js",
         "web/v9/v9_demo_recent.js",
         "web/v9/v9_demo_git.js",
+        "web/v9/v9_demo_cadence.js",
         "web/v9/v9_demo_adapter.js",
         "web/v9/v9_catalog_banner.js",
         "web/v9/v9_billing_math.js",
         "web/v9/v9_bidirectional_plot.js",
         "web/v9/v9_opposing_caliper.js",
+        "web/v9/v9_cadence_rhythm.js",
         "web/v9/v9_cadence_linear.js",
         "web/v9/v9_billing.js",
         "web/v9/v9_billing_pool_chart.js",
@@ -141,11 +146,19 @@
         "web/v9/v9_efficiency_card.js",
         "web/v9/v9_subagent_shared.js",
         "web/v9/v9_speed_log.js",
+        "web/v9/v9_speed_difficulty.js",
         "web/v9/v9_speed_trends.js",
         "web/v9/v9_speed_runs.js",
         "web/v9/v9_speed_plot.js",
         "web/v9/v9_speed_actions.js",
         "web/v9/v9_speed_card.js",
+        "web/v9/v9_task_size_buckets.js",
+        "web/v9/v9_task_size_data.js",
+        "web/v9/v9_task_size_lanes.js",
+        "web/v9/v9_task_size_zones.js",
+        "web/v9/v9_task_size_typical.js",
+        "web/v9/v9_task_size_table.js",
+        "web/v9/v9_task_size_card.js",
         "web/v9/v9_billing_scatter_plot.js",
         "web/v9/v9_billing_scatter.js",
         "web/v9/v9_project_view.js",
@@ -175,7 +188,7 @@
         "web/v9/v9_git_view.js",
         "web/v9/v9_app.js"
       ],
-      "web_path": "/web/v9/dist/v9_studio_js.6967e997.min.js"
+      "web_path": "/web/v9/dist/v9_studio_js.133a29b5.min.js"
     },
     "v9_vendor": {
       "bytes": 1160820,
@@ -194,5 +207,5 @@
     }
   },
   "partial": false,
-  "version": "5.6.5"
+  "version": "5.6.6"
 }

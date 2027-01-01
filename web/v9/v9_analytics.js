@@ -371,7 +371,7 @@
     wireHydrateSeq += 1; wireHydratingBundle = null; lastWireBundle = null;
     hydrationState.bundle = null; hydrationState.io?.disconnect?.(); hydrationState.io = null; hydrationState.ioCtor = null;
     hydrationState.nodes.forEach(clr); hydrationState.nodes.clear();
-    if (typeof document !== "undefined") document.querySelectorAll?.("[data-v9-below-fold]")?.forEach(clr); V9.SpeedCard?.reset?.(); V9.CidrRadar?.reset?.(); V9.PlotHelp?.close?.(false); V9.WorkloadUnified?.reset?.();
+    if (typeof document !== "undefined") document.querySelectorAll?.("[data-v9-below-fold]")?.forEach(clr); V9.SpeedCard?.reset?.(); V9.TaskSizeCard?.reset?.(); V9.CidrRadar?.reset?.(); V9.PlotHelp?.close?.(false); V9.WorkloadUnified?.reset?.();
   }
   function scheduleBelowFoldGroup(spec, viewB, io) {
     const el = spec.getEl();
@@ -398,10 +398,11 @@
   function hydrateBelowFoldSections(viewB, actions) {
     hydrationState.bundle = viewB; bindHydrationListeners();
     const io = getBelowFoldObserver(), get = (id) => document.getElementById(id), av = get("v9AnalyticsView");
-    const speedCard = get("v9SpeedCard"), secPair = get("v9SecondaryPair"), cadCard = get("v9CadenceCard"), wireCard = get("v9WireCard"), cidrRadarCard = get("v9CidrRadarCard"), healthCard = get("v9HealthCard"), errCard = get("v9ErrorsCard");
+    const speedCard = get("v9SpeedCard"), taskSizeCard = get("v9TaskSizeCard"), secPair = get("v9SecondaryPair"), cadCard = get("v9CadenceCard"), wireCard = get("v9WireCard"), cidrRadarCard = get("v9CidrRadarCard"), healthCard = get("v9HealthCard"), errCard = get("v9ErrorsCard");
     if (typeof V9.ProfileDrawer?.renderHealthDrawer === "function") V9.ProfileDrawer.renderHealthDrawer(viewB);
     const groups = [
       ...(speedCard ? [{ getEl: () => speedCard, nodes: () => [speedCard], hasChart: false, isCleared: () => Boolean(speedCard.innerHTML === ""), hydrate: (b) => V9.SpeedCard?.render?.(b, actions || {}) }] : []),
+      ...(taskSizeCard ? [{ getEl: () => taskSizeCard, nodes: () => [taskSizeCard], hasChart: false, isCleared: () => Boolean(taskSizeCard.innerHTML === ""), hydrate: (b) => V9.TaskSizeCard?.render?.(b, actions || {}) }] : []),
       { getEl: () => errCard, nodes: () => [errCard], hasChart: true, forceSync: (b) => !b || !b.error_summary, preShow: (el) => el?.classList?.remove?.("hidden"), isCleared: () => Boolean(errCard && errCard.innerHTML === ""), hydrate: (b) => V9.ErrorsCard?.render?.(b) },
       ...(secPair ? [{ getEl: () => secPair, nodes: () => [secPair, cadCard, get("v9BillingCard")], hasChart: true, isCleared: () => Boolean(get("v9BillingBody")?.innerHTML === ""), hydrate: (b) => { V9.Billing?.renderBillingCard?.(b); renderActivityByHourSection(b); } }]
         : [{ getEl: () => cadCard, nodes: () => [cadCard], hasChart: true, isCleared: () => Boolean(get("v9CadenceChart")?.innerHTML === ""), hydrate: (b) => renderActivityByHourSection(b) }]),
@@ -460,6 +461,7 @@
     V9.ProjectView?.renderProjectsOrSessionsCard?.(b, actions || {});
     V9.WorkloadUnified?.sync?.(b, rerenderFn, actions || {});
     if (!document.getElementById("v9SpeedCard")) V9.SpeedCard?.render?.(b, actions || {});
+    if (!document.getElementById("v9TaskSizeCard")) V9.TaskSizeCard?.render?.(b, actions || {});
     syncCadenceTags(b); renderActivityByHourSection(b);
     V9.QuotaCaret?.bindCaretToggle?.(() => V9.Charts?.renderAllCharts?.((V9.state && V9.state.bundle) || b));
     hydrateBelowFoldSections(b, actions);

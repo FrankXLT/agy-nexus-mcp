@@ -20,12 +20,7 @@
     projects: { title: "Efficiency Map", shortTitle: "Efficiency Map", unit1: "project", unitN: "projects", col1: "Project", attr1: "project", ctxHdr: "Top Roles", empty: "No project dispatch runs in this window." },
     sessions: { title: "Efficiency Map", shortTitle: "Efficiency Map", unit1: "session", unitN: "sessions", col1: "Session", attr1: "session", ctxHdr: "Models", empty: "No session dispatch runs in this window." },
   });
-  const PRESETS = Object.freeze([
-    { id: "cache", label: "Cache Efficiency", yKey: "cache", xKey: "tokens", highlightCol: "cache_pct" },
-    { id: "pace", label: "Execution Pace", yKey: "sps", xKey: "tokens", highlightCol: "sps" },
-  ]);
-  const PRESET_MAP = Object.freeze(Object.fromEntries(PRESETS.map((p) => [p.id, p])));
-  const VALID_PRESETS = new Set(PRESETS.map((p) => p.id));
+  const CACHE_PRESET = Object.freeze({ id: "cache", label: "Cache Efficiency", yKey: "cache", xKey: "tokens", highlightCols: ["cache_pct"], desc: "Cache % vs Tokens per Run (log) with uncached equivalent contours" });
   const ESC_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
   const VALID_COL_RE = /^(#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+(?:\s*,\s*(?:#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+\)|rgba?\([0-9.,\s%]+\)|hsla?\([0-9.,\s%]+\)))?\)|rgba?\([0-9.,\s%]+\)|hsla?\([0-9.,\s%]+\))$/;
   const CARET_5H_SVG = '<svg width="8" height="6" viewBox="0 0 8 6" aria-hidden="true"><path d="M4 5.5L0.5 0.5H7.5L4 5.5Z" fill="currentColor"/></svg>';
@@ -34,14 +29,12 @@
   const esc = (s) => (typeof V9.escHtml === "function" ? V9.escHtml(s) : String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ESC_MAP[c]));
   const safeCol = (c) => (typeof c === "string" && VALID_COL_RE.test(c.trim()) ? c.trim() : "var(--accent-primary)");
   const clamp = (lo, hi, v) => Math.max(lo, Math.min(hi, Number.isFinite(v) ? v : lo));
-  const finOrNull = (v) => (v != null && v !== "" && typeof v !== "boolean" && Number.isFinite(Number(v)) ? Number(v) : null);
+  const finOrNull = (v) => (v != null && typeof v !== "boolean" && (typeof v !== "string" || v.trim() !== "") && Number.isFinite(Number(v)) ? Number(v) : null);
   const fmtNum = (v) => (typeof V9.fmtNum === "function" ? V9.fmtNum(v) : String(Math.round(Number(v || 0))));
   const toPos = (v) => clamp(0, 100, ((Number(v) - 75) / 25) * 100);
   const normKey = (v) => String(v == null ? "" : v).trim().toLowerCase().replace(/[\s.-]+/g, "_");
   const baseKeyOf = (v) => String(v == null ? "" : v).split("::")[0];
-  const getPreset = (id) => PRESET_MAP[id] || PRESETS[0];
   const isCacheAvailable = (data) => !(data && data.has_cache_data === false);
-  const getEffectivePreset = (data) => (state.preset === "cache" && !isCacheAvailable(data) ? "pace" : state.preset);
 
   const defaultState = () => ({ view: "subagents", overlay: "scatter", preset: "cache", difficulty: "combined", showDeprecated: false, showContours: true, soloKey: "", popoverId: "" });
   const parseBoolFlag = (v) => { if (v === false || v === 0) return false; if (typeof v === "string") { const s = v.trim().toLowerCase(); if (s === "0" || s === "false") return false; } return true; };
@@ -50,13 +43,23 @@
     if (!raw || typeof raw !== "object") return d;
     return {
       view: VALID_VIEWS.has(raw.view) ? raw.view : d.view, overlay: VALID_OVERLAYS.has(raw.overlay) ? raw.overlay : d.overlay,
-      preset: VALID_PRESETS.has(raw.preset) ? raw.preset : d.preset, difficulty: VALID_DIFFS.has(raw.difficulty) ? raw.difficulty : d.difficulty,
+      preset: "cache", difficulty: VALID_DIFFS.has(raw.difficulty) ? raw.difficulty : d.difficulty,
       showDeprecated: Boolean(raw.showDeprecated), showContours: parseBoolFlag(raw.showContours), soloKey: typeof raw.soloKey === "string" ? raw.soloKey : "", popoverId: typeof raw.popoverId === "string" ? raw.popoverId : "",
     };
   }
   function loadState() {
     let base = defaultState(), cRaw = null;
-    try { const raw = typeof localStorage !== "undefined" ? localStorage.getItem(STORAGE_KEY) : null; if (raw) base = sanitizeState(JSON.parse(raw)); } catch (_err) {}
+    try {
+      const raw = typeof localStorage !== "undefined" ? localStorage.getItem(STORAGE_KEY) : null;
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        base = sanitizeState(parsed);
+        if (parsed && typeof parsed === "object" && parsed.preset !== "cache") {
+          const { view, overlay, preset, difficulty, showDeprecated, showContours } = base;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({ view, overlay, preset, difficulty, showDeprecated, showContours }));
+        }
+      }
+    } catch (_err) {}
     try { cRaw = typeof localStorage !== "undefined" ? localStorage.getItem(CONTOURS_KEY) : null; } catch (_err) {}
     return Object.assign(base, cRaw != null ? { showContours: parseBoolFlag(cRaw) } : null, { soloKey: "", popoverId: "" });
   }
@@ -66,7 +69,7 @@
   const localSortMap = { speed_subagents: { key: "runs", dir: "desc" }, speed_models: { key: "runs", dir: "desc" }, speed_projects: { key: "runs", dir: "desc" }, speed_sessions: { key: "runs", dir: "desc" } };
   const getCardEl = () => (typeof document !== "undefined" && document.getElementById ? document.getElementById("v9SpeedCard") : null);
   const persistState = () => { try { if (typeof localStorage !== "undefined") { const { view, overlay, preset, difficulty, showDeprecated, showContours } = state; localStorage.setItem(STORAGE_KEY, JSON.stringify({ view, overlay, preset, difficulty, showDeprecated, showContours })); localStorage.setItem(CONTOURS_KEY, showContours ? "1" : "0"); } } catch (_err) {} };
-  const getState = () => Object.assign({}, state, { effectivePreset: getEffectivePreset(lastBundle?.speed_first_pass) });
+  const getState = () => Object.assign({}, state, { preset: "cache", effectivePreset: "cache" });
   function updateState(patch) {
     if (!patch || typeof patch !== "object") return state;
     state = sanitizeState(Object.assign({}, state, patch)); persistState(); return state;
@@ -299,7 +302,7 @@
 
   function renderCleanCellHtml(row, color) {
     if (row.clean_pct == null || !Number.isFinite(Number(row.clean_pct))) return `<div class="v9-fp-bar is-empty" title="No editable runs in window"><span class="v9-fp-track" aria-hidden="true"><span class="v9-fp-rail"><span class="v9-fp-guide-94" style="inset-inline-start:76.0%"></span><span class="v9-fp-endcap"></span></span></span><span class="v9-fp-val v9-mono-num">\u2014</span></div>`;
-    const cleanPos = toPos(row.clean_pct), tipParts = [`First-Pass Clean: ${row.clean_pct.toFixed(1)}%`];
+    const cleanPos = toPos(row.clean_pct), tipParts = [`Clean Rate: ${row.clean_pct.toFixed(1)}%`];
     let leaders = "", carets = "";
     if (row.clean_5h_pct != null) {
       const p5 = toPos(row.clean_5h_pct), lo = Math.min(cleanPos, p5), hi = Math.max(cleanPos, p5);
@@ -323,34 +326,33 @@
   }
   const formatAvgSteps = (val) => (V9.SubagentShared?.formatAvgSteps ? V9.SubagentShared.formatAvgSteps(val, fmtNum) : (val == null ? "\u2014" : (val >= 100 ? fmtNum(val) : (Number.isInteger(val) ? String(val) : val.toFixed(1)))));
 
-  function buildBridgeBarHtml(data, depCount, effView, effDiff, tierCount, effPreset) {
-    const cacheOk = isCacheAvailable(data);
-    const presetOpts = PRESETS.filter((p) => p.id !== "cache" || cacheOk).map((p) => `<option value="${esc(p.id)}"${p.id === effPreset ? " selected" : ""}>${esc(p.label)}</option>`).join("");
-    const presetSel = `<span class="v9-bridge-select-wrap"><select class="v9-bridge-select" data-speed-preset-select="1" aria-label="Plot purpose">${presetOpts}</select><svg class="v9-bridge-select-chev" width="10" height="6" viewBox="0 0 10 6" fill="none" aria-hidden="true"><path d="M1.5 1.25L5 4.75L8.5 1.25" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
+  function buildBridgeBarHtml(depCount, effView, effDiff, tierCount) {
     const ovBtn = (k, lbl) => `<button type="button" class="v9-seg-btn v9-speed-seg-btn${state.overlay === k ? " active" : ""}" data-speed-overlay="${k}" aria-pressed="${state.overlay === k}">${esc(lbl)}</button>`;
     const ovSeg = `<div class="v9-caret-seg v9-speed-overlay-seg" role="group" aria-label="Plot overlay">${ovBtn("scatter", "Runs")}${ovBtn("off", "Off")}</div>`;
     const diffBtn = (k, lbl) => `<button type="button" class="v9-seg-btn v9-speed-seg-btn${effDiff === k ? " active" : ""}" data-speed-diff="${k}" aria-pressed="${effDiff === k}">${esc(lbl)}</button>`;
     const diffSeg = tierCount >= 2 ? `<div class="v9-caret-seg v9-speed-diff-seg" role="group" aria-label="Difficulty breakout">${diffBtn("combined", "Combined")}${diffBtn("split", "L-M-H")}</div>` : "";
     const cOn = state.showContours !== false;
-    const contourBtn = effPreset === "cache" ? `<button type="button" class="v9-ghost-btn v9-ghost-btn-sm v9-speed-contour-toggle${cOn ? " is-on" : ""}" data-speed-contours-toggle="1" aria-pressed="${cOn ? "true" : "false"}" title="Show or hide dashed Uncached Equivalent contour curves and labels"><span class="v9-speed-leg-contour" aria-hidden="true"></span>Contours</button>` : "";
+    const cTitle = "Show or hide dashed Uncached Equivalent contour curves and labels";
+    const contourBtn = `<button type="button" class="v9-ghost-btn v9-ghost-btn-sm v9-speed-contour-toggle${cOn ? " is-on" : ""}" data-speed-contours-toggle="1" aria-pressed="${cOn ? "true" : "false"}" title="${esc(cTitle)}"><span class="v9-speed-leg-contour" aria-hidden="true"></span>Contours</button>`;
     const depTitle = `${state.showDeprecated ? "Hide" : "Show"} ${depCount} deprecated ${depCount === 1 ? "model" : "models"}`;
-    const depBtn = effView === "models" && depCount > 0 ? `<button type="button" class="v9-ghost-btn v9-ghost-btn-sm v9-speed-dep-btn${state.showDeprecated ? " active is-active" : ""}" data-speed-dep-toggle="1" aria-pressed="${state.showDeprecated}" title="${esc(depTitle)}">Deprecated (${depCount})</button>` : "";
+    const depBtn = effView === "models" && depCount > 0 ? `<button type="button" class="v9-ghost-btn v9-ghost-btn-sm v9-speed-dep-toggle${state.showDeprecated ? " active is-active" : ""}" data-speed-dep-toggle="1" aria-pressed="${state.showDeprecated}" title="${esc(depTitle)}">Deprecated (${depCount})</button>` : "";
     const resetBtn = state.soloKey ? '<button type="button" class="v9-ghost-btn v9-ghost-btn-sm v9-speed-reset-btn" data-speed-reset="1">Show All</button>' : "";
     const glyphLeg = effDiff === "split" && state.overlay === "scatter"
       ? '<span class="v9-speed-diff-legend" aria-label="Difficulty dot markers"><span class="v9-speed-leg-item"><span class="v9-speed-diff-glyph is-h" aria-hidden="true"></span>H</span><span class="v9-speed-leg-item"><span class="v9-speed-diff-glyph is-m" aria-hidden="true"></span>M</span><span class="v9-speed-leg-item"><span class="v9-speed-diff-glyph is-l" aria-hidden="true"></span>L</span></span>' : "";
-    return `<div class="v9-speed-bridge-bar" role="toolbar" aria-label="Plot controls" aria-controls="v9SpeedPlotHost">${presetSel}${ovSeg}${diffSeg}${contourBtn}${depBtn}${resetBtn}${glyphLeg}</div>`;
+    return `<div class="v9-speed-bridge-bar" role="toolbar" aria-label="Plot controls" aria-controls="v9SpeedPlotHost">${ovSeg}${diffSeg}${contourBtn}${depBtn}${resetBtn}${glyphLeg}</div>`;
   }
   function aggregateOtherSpeedRows(otherRows) {
     const wAvg = (k) => { let num = 0, den = 0; otherRows.forEach((r) => { if (r[k] != null) { const w = Math.max(1, r.runs); num += r[k] * w; den += w; } }); return den > 0 ? num / den : null; };
     const rework = otherRows.some((r) => r.rework_runs != null) ? otherRows.reduce((s, r) => s + (r.rework_runs || 0), 0) : null, mdls = new Set(otherRows.map((r) => r.contextText).filter((t) => t && t !== "\u2014"));
     return { runs: otherRows.reduce((s, r) => s + r.runs, 0), rework_runs: rework, clean_pct: wAvg("clean_pct"), clean_5h_pct: wAvg("clean_5h_pct"), clean_7d_pct: wAvg("clean_7d_pct"), cache_pct: wAvg("cache_pct"), avg_steps: wAvg("avg_steps"), sps: wAvg("sps"), dur_min: wAvg("dur_min"), contextText: mdls.size === 1 ? Array.from(mdls)[0] : "\u2014" };
   }
-  function renderTableHtml(rows, tableId, effView, effPreset, preSplit) {
-    const meta = VIEW_META[effView] || VIEW_META.subagents, pCol = getPreset(effPreset || state.preset).highlightCol, SA = effView === "projects" ? V9.SpeedActions : null, showAct = Boolean(SA?.headerHtml && SA?.cellHtml), colCls = (base, key) => (pCol === key ? `${base} is-preset-col` : base);
-    const cols = [["label", meta.col1, meta.attr1, { type: "text" }], ["clean_pct", "First-Pass Clean", "clean_pct", { cls: colCls("v9-speed-col-clean", "clean_pct") }], ["cache_pct", "Cache %", "cache_pct", { cls: colCls("num", "cache_pct") }], ["runs", "Runs", "runs", { cls: colCls("num", "runs") }], ["rework_runs", "Rework", "rework_runs", { cls: colCls("num", "rework_runs") }], ["avg_steps", "Avg Steps", "avg_steps", { cls: colCls("num", "avg_steps") }], ["context", meta.ctxHdr, "context", { type: "text" }], ["sps", "Sec / Step", "sps", { cls: colCls("num", "sps") }], ["dur_min", "Median Run", "dur_min", { cls: colCls("num", "dur_min") }]];
+  function renderTableHtml(rows, tableId, effView, preSplit) {
+    const meta = VIEW_META[effView] || VIEW_META.subagents, pCols = new Set(CACHE_PRESET.highlightCols), SA = effView === "projects" ? V9.SpeedActions : null, showAct = Boolean(SA?.headerHtml && SA?.cellHtml), colCls = (base, key) => (pCols.has(key) ? `${base} is-preset-col` : base);
+    const cols = [["label", meta.col1, meta.attr1, { type: "text" }], ["clean_pct", "Clean %", "clean_pct", { cls: colCls("v9-speed-col-clean", "clean_pct") }], ["cache_pct", "Cache %", "cache_pct", { cls: colCls("num", "cache_pct") }], ["runs", "Runs", "runs", { cls: colCls("num", "runs") }], ["rework_runs", "Rework", "rework_runs", { cls: colCls("num", "rework_runs") }], ["avg_steps", "Avg Steps", "avg_steps", { cls: colCls("num", "avg_steps") }], ["context", meta.ctxHdr, "context", { type: "text" }], ["sps", "Sec / Step", "sps", { cls: colCls("num", "sps") }], ["dur_min", "Median Run", "dur_min", { cls: colCls("num", "dur_min") }]];
     const headHtml = cols.map(([k, l, a, o]) => thHtml(tableId, k, l, a, o)).join("") + (showAct ? SA.headerHtml() : "");
     const normMdl = V9.UiShared?.normalizeModelLabel ? (v, fb) => V9.UiShared.normalizeModelLabel(v) || fb : undefined;
-    const renderCells = (row, col, ctxTip, ctxHtml, withAct) => `<td data-col="clean_pct" class="${colCls("v9-speed-col-clean v9-cell-nowrap", "clean_pct")}">${renderCleanCellHtml(row, col)}</td><td data-col="cache_pct" class="${colCls("num v9-mono-num v9-cell-nowrap", "cache_pct")}">${esc(row.cache_pct != null ? `${row.cache_pct.toFixed(1)}%` : "\u2014")}</td><td data-col="runs" class="${colCls("num v9-mono-num v9-cell-nowrap", "runs")}">${fmtNum(row.runs)}</td><td data-col="rework_runs" class="${colCls("num v9-mono-num v9-cell-nowrap", "rework_runs")}">${row.rework_runs == null ? "\u2014" : fmtNum(row.rework_runs)}</td><td data-col="avg_steps" class="${colCls("num v9-mono-num v9-cell-nowrap", "avg_steps")}">${esc(formatAvgSteps(row.avg_steps))}</td><td data-col="context" class="v9-cell-nowrap v9-speed-context-cell" title="${esc(ctxTip)}">${ctxHtml}</td><td data-col="sps" class="${colCls("num v9-mono-num v9-cell-nowrap", "sps")}">${esc(row.sps != null ? `${row.sps.toFixed(1)}s` : "\u2014")}</td><td data-col="dur_min" class="${colCls("num v9-mono-num v9-cell-nowrap", "dur_min")}">${esc(formatDurationMin(row.dur_min))}</td>${withAct ? SA.cellHtml(row, esc) : ""}`;
+    const fmtSps = (v) => (v == null ? "\u2014" : (V9.SpeedDifficulty && V9.SpeedDifficulty.formatSpsVal ? V9.SpeedDifficulty.formatSpsVal(v) : `${v.toFixed(3)}s`)), noTip = (r, v) => (r.runs > 0 && v == null ? ' title="Archived pre-timing record (no wall-clock timestamps)"' : "");
+    const renderCells = (row, col, ctxTip, ctxHtml, withAct) => `<td data-col="clean_pct" class="${colCls("v9-speed-col-clean v9-cell-nowrap", "clean_pct")}">${renderCleanCellHtml(row, col)}</td><td data-col="cache_pct" class="${colCls("num v9-mono-num v9-cell-nowrap", "cache_pct")}">${esc(row.cache_pct != null ? `${row.cache_pct.toFixed(1)}%` : "\u2014")}</td><td data-col="runs" class="${colCls("num v9-mono-num v9-cell-nowrap", "runs")}">${fmtNum(row.runs)}</td><td data-col="rework_runs" class="${colCls("num v9-mono-num v9-cell-nowrap", "rework_runs")}">${row.rework_runs == null ? "\u2014" : fmtNum(row.rework_runs)}</td><td data-col="avg_steps" class="${colCls("num v9-mono-num v9-cell-nowrap", "avg_steps")}">${esc(formatAvgSteps(row.avg_steps))}</td><td data-col="context" class="v9-cell-nowrap v9-speed-context-cell" title="${esc(ctxTip)}">${ctxHtml}</td><td data-col="sps" class="${colCls("num v9-mono-num v9-cell-nowrap", "sps")}"${noTip(row, row.sps)}>${esc(fmtSps(row.sps))}</td><td data-col="dur_min" class="${colCls("num v9-mono-num v9-cell-nowrap", "dur_min")}"${noTip(row, row.dur_min)}>${esc(formatDurationMin(row.dur_min))}</td>${withAct ? SA.cellHtml(row, esc) : ""}`;
     const renderRow = (row, extraCls = "") => {
       const col = safeCol(getColor(row.entityKey || row.key, effView, row)), isSolo = Boolean(state.soloKey && (state.soloKey === row.key || (!state.soloKey.includes("::") && state.soloKey === row.entityKey)));
       const rowCls = ["v9-row-click", "va-row-compact", extraCls, isSolo ? "is-solo" : (state.soloKey ? "is-dim" : ""), row.deprecated ? "is-deprecated" : ""].filter(Boolean).join(" ");
@@ -370,14 +372,15 @@
         if (otherRolesExpanded) bodyHtml += otherRows.map((row) => renderRow(row, "v9-expand-subrow v9-sub-unreg-child")).join("");
       }
     } else bodyHtml = `<tr class="v9-empty-row"><td colspan="${showAct ? 10 : 9}" class="v9-cell-sub">${esc(meta.empty)}</td></tr>`;
-    return `<div class="va-table-wrap v9-table-scroll v9-speed-table-wrap" tabindex="0" role="region" aria-label="Speed and first-pass success breakdown"><table class="v9-table booktabs v9-speed-table" data-v9-table="${esc(tableId)}"><thead><tr>${headHtml}</tr></thead><tbody>${bodyHtml}</tbody></table></div>`;
+    return `<div class="va-table-wrap v9-table-scroll v9-speed-table-wrap" tabindex="0" role="region" aria-label="Efficiency Map breakdown"><table class="v9-table booktabs v9-speed-table" data-v9-table="${esc(tableId)}"><thead><tr>${headHtml}</tr></thead><tbody>${bodyHtml}</tbody></table></div>`;
   }
-  function renderFooterLegendHtml(bucketLabel, showDepNote, effPreset, _showContours, isIndividual, spanLetter, capNote) {
+  function renderFooterLegendHtml(bucketLabel, showDepNote, _showContours, isIndividual, spanLetter, capNote) {
     const bl = normalizeBucketLabel(bucketLabel), sl = spanLetter || "S";
     const modeHtml = isIndividual ? `<span class="v9-speed-leg-sep" aria-hidden="true">\u00b7</span><span class="v9-speed-leg-item">1 dot = 1 run</span>${capNote || ""}` : (bl ? `<span class="v9-speed-leg-sep" aria-hidden="true">\u00b7</span><span class="v9-speed-leg-item">${esc(bl)} slices</span>` : "");
-    const eqHtml = effPreset === "cache" ? '<span class="v9-speed-leg-sep" aria-hidden="true">\u00b7</span><span class="v9-speed-leg-item v9-speed-leg-contour-note"><span class="v9-speed-leg-contour" aria-hidden="true"></span>Uncached equivalent contours: equal full-price token burn (cached = 10%, uncached = 100%; down-left = leaner)</span>' : "";
+    const eqNote = "Uncached equivalent contours: equal full-price token burn (cached = 10%, uncached = 100%; down-left = leaner)";
+    const eqHtml = `<span class="v9-speed-leg-sep" aria-hidden="true">\u00b7</span><span class="v9-speed-leg-item v9-speed-leg-contour-note"><span class="v9-speed-leg-contour" aria-hidden="true"></span>${eqNote}</span>`;
     const depHtml = showDepNote ? '<span class="v9-speed-leg-sep" aria-hidden="true">\u00b7</span><span class="v9-speed-leg-item"><span class="v9-speed-dep-badge" aria-hidden="true">dep</span>dashed = deprecated</span>' : "";
-    return `<div class="v9-speed-foot-legend" role="note" aria-label="Speed and first-pass legend"><span class="v9-speed-leg-item"><span class="v9-speed-leg-dot is-5h" aria-hidden="true"></span>0\u20135h (95%)</span><span class="v9-speed-leg-item"><span class="v9-speed-leg-dot is-7d" aria-hidden="true"></span>5h\u20137d (45%)</span><span class="v9-speed-leg-item"><span class="v9-speed-leg-dot is-old" aria-hidden="true"></span>older (16%)</span>${modeHtml}${eqHtml}<span class="v9-speed-leg-sep" aria-hidden="true">\u00b7</span><span class="v9-speed-leg-item"><span class="v9-speed-leg-ring is-span" title="Full-span center (${esc(sl)})">${esc(sl)}</span>span center</span><span class="v9-speed-leg-item"><span class="v9-speed-leg-ring is-low" title="Low effort median">L</span><span class="v9-speed-leg-ring is-med" title="Medium effort median">M</span><span class="v9-speed-leg-ring is-high" title="High effort median">H</span>L-M-H</span><span class="v9-speed-leg-sep" aria-hidden="true">\u00b7</span><span class="v9-speed-leg-item v9-speed-leg-trend" title="Solo trend vector from ${esc(sl)} to 7d to 5h"><span class="v9-speed-trend-ring is-span" aria-hidden="true"></span><span class="v9-speed-trend-line" aria-hidden="true"></span><span class="v9-speed-trend-ring is-7d" aria-hidden="true"></span><span class="v9-speed-trend-arrow" aria-hidden="true"></span><span class="v9-speed-trend-ring is-5h" aria-hidden="true"></span><span class="v9-speed-trend-lbl">${esc(sl)} -&gt; 7d -&gt; 5h</span></span><span class="v9-speed-leg-sep" aria-hidden="true">\u00b7</span><span class="v9-speed-leg-item"><span class="v9-speed-leg-guide" aria-hidden="true"></span>94% guide</span><span class="v9-speed-leg-item"><span class="v9-lg-sw is-cal5h" aria-hidden="true">${CARET_5H_SVG}</span>5h caret</span><span class="v9-speed-leg-item"><span class="v9-lg-sw is-cal7d" aria-hidden="true">${CARET_7D_SVG}</span>7d caret</span>${depHtml}<span class="v9-lg-hint">Tap row or ring to solo</span></div>`;
+    return `<div class="v9-speed-foot-legend" role="note" aria-label="Efficiency Map legend"><span class="v9-speed-leg-item"><span class="v9-speed-leg-dot is-5h" aria-hidden="true"></span>0\u20135h (95%)</span><span class="v9-speed-leg-item"><span class="v9-speed-leg-dot is-7d" aria-hidden="true"></span>5h\u20137d (45%)</span><span class="v9-speed-leg-item"><span class="v9-speed-leg-dot is-old" aria-hidden="true"></span>older (16%)</span>${modeHtml}${eqHtml}<span class="v9-speed-leg-sep" aria-hidden="true">\u00b7</span><span class="v9-speed-leg-item"><span class="v9-speed-leg-ring is-span" title="Full-span center (${esc(sl)})">${esc(sl)}</span>span center</span><span class="v9-speed-leg-item"><span class="v9-speed-leg-ring is-low" title="Low effort median">L</span><span class="v9-speed-leg-ring is-med" title="Medium effort median">M</span><span class="v9-speed-leg-ring is-high" title="High effort median">H</span>L-M-H</span><span class="v9-speed-leg-sep" aria-hidden="true">\u00b7</span><span class="v9-speed-leg-item v9-speed-leg-trend" title="Solo trend vector from ${esc(sl)} to 7d to 5h"><span class="v9-speed-trend-ring is-span" aria-hidden="true"></span><span class="v9-speed-trend-line" aria-hidden="true"></span><span class="v9-speed-trend-ring is-7d" aria-hidden="true"></span><span class="v9-speed-trend-arrow" aria-hidden="true"></span><span class="v9-speed-trend-ring is-5h" aria-hidden="true"></span><span class="v9-speed-trend-lbl">${esc(sl)} -&gt; 7d -&gt; 5h</span></span><span class="v9-speed-leg-sep" aria-hidden="true">\u00b7</span><span class="v9-speed-leg-item"><span class="v9-speed-leg-guide" aria-hidden="true"></span>94% guide</span><span class="v9-speed-leg-item"><span class="v9-lg-sw is-cal5h" aria-hidden="true">${CARET_5H_SVG}</span>5h caret</span><span class="v9-speed-leg-item"><span class="v9-lg-sw is-cal7d" aria-hidden="true">${CARET_7D_SVG}</span>7d caret</span>${depHtml}<span class="v9-lg-hint">Tap row or ring to solo</span></div>`;
   }
   function rerenderActive(focusSpec) {
     render((V9.state && V9.state.bundle) || lastBundle, lastActions);
@@ -395,7 +398,6 @@
     const onAll = (sel, evName, fn) => cardEl.querySelectorAll(sel).forEach((el) => el.addEventListener(evName, (ev) => fn(el, ev)));
     onAll("[data-speed-view]", "click", (b) => { const n = b.getAttribute("data-speed-view"); if (VALID_VIEWS.has(n) && n !== state.view) { updateState({ view: n, popoverId: "" }); rerenderActive(`[data-speed-view="${n}"]`); } });
     onAll("[data-speed-overlay]", "click", (b) => { const n = b.getAttribute("data-speed-overlay"); if (VALID_OVERLAYS.has(n) && n !== state.overlay) { updateState({ overlay: n, popoverId: "" }); rerenderActive(`[data-speed-overlay="${n}"]`); } });
-    onAll("[data-speed-preset-select]", "change", (s) => { const n = s.value; if (VALID_PRESETS.has(n) && n !== state.preset) { updateState({ preset: n, popoverId: "" }); rerenderActive("[data-speed-preset-select]"); } });
     onAll("[data-speed-diff]", "click", (b) => { const n = b.getAttribute("data-speed-diff"); if (VALID_DIFFS.has(n) && n !== state.difficulty) { updateState({ difficulty: n, soloKey: n === "combined" ? baseKeyOf(state.soloKey) : "", popoverId: "" }); rerenderActive(`[data-speed-diff="${n}"]`); } });
     onAll("[data-speed-dep-toggle]", "click", () => { updateState({ showDeprecated: !state.showDeprecated, popoverId: "" }); rerenderActive('[data-speed-dep-toggle="1"]'); });
     onAll("[data-speed-contours-toggle]", "click", () => { updateState({ showContours: !state.showContours }); rerenderActive('[data-speed-contours-toggle="1"]'); });
@@ -410,11 +412,15 @@
   }
   const disposePlotHost = (cardEl) => { if (cardEl) V9.SpeedPlot?.dispose?.(cardEl.querySelector?.("#v9SpeedPlotHost")); };
   const attachPlotHelp = (cardEl) => { V9.PlotHelp?.attach?.("speed", cardEl.querySelector ? cardEl.querySelector("#v9SpeedTitle") : document.getElementById("v9SpeedTitle")); };
-  function drawPlot(plotHost, plotData, bundle, rows, effView, effDiff, activePreset) {
+  function drawPlot(plotHost, plotData, bundle, rows, effView, effDiff) {
     if (!plotHost) return;
+    if (!isCacheAvailable(plotData)) {
+      plotHost.innerHTML = '<div class="v9-speed-empty" role="status">No cache hit data in this window.</div>';
+      return;
+    }
     V9.SpeedPlot?.renderPlot?.(plotHost, {
       data: plotData, bundle, rows, view: effView, overlay: state.overlay, difficulty: effDiff, plotCohortKeys: undefined, otherRolesExpanded,
-      xKey: activePreset.xKey, yKey: activePreset.yKey, preset: activePreset.id, soloKey: state.soloKey, activePopoverId: state.popoverId, showContours: state.showContours,
+      xKey: CACHE_PRESET.xKey, yKey: CACHE_PRESET.yKey, preset: CACHE_PRESET.id, soloKey: state.soloKey, activePopoverId: state.popoverId, showContours: state.showContours,
       formatDuration: formatDurationMin, getColor, onSolo: (k) => toggleSolo(String(k || ""), false), onRingSolo: (k) => toggleSolo(String(k || ""), false),
       onOpenPopover: (id) => { updateState({ popoverId: String(id || "") }); }, onClosePopover: () => { updateState({ popoverId: "" }); },
     });
@@ -441,7 +447,6 @@
     const isModelView = effView === "models", baseRows = state.showDeprecated || !isModelView ? allBaseRows : allBaseRows.filter((r) => !r.deprecated);
     activeProjectRows = effView === "projects" ? baseRows : []; activeEntityColorMap = buildSessionColorMap(baseRows, effView);
     const tierCount = countEffortTiers(data, effView, activeDepCtx, activeDepRoleMap), effDiff = state.difficulty === "split" && tierCount >= 2 ? "split" : "combined";
-    const effPreset = getEffectivePreset(data), activePreset = getPreset(effPreset);
     const displayRows = effDiff === "split" ? buildSplitRows(data, effView, allBaseRows, baseRows, activeDepCtx) : baseRows;
     if (state.soloKey && !displayRows.some((r) => r.key === state.soloKey || r.entityKey === state.soloKey)) updateState({ soloKey: "" });
     const tableId = `speed_${effView}`; ensureSpeedSort(tableId);
@@ -457,11 +462,11 @@
     const roleSplit = SS?.splitOtherRoles && SS?.buildOtherRolesRowHtml ? SS.splitOtherRoles(sorted) : { primaryRows: sorted, otherRows: [] };
     const needsHydration = needsScatterHydration(rawData, effView), loadingText = needsHydration ? `Loading ${effView} scatter...` : "";
     disposePlotHost(cardEl);
-    cardEl.innerHTML = `${buildHeaderHtml(viewTotalRuns, sorted.length, effView, scoped, effDiff, roleSplit.otherRows.length, loadingText)}<div id="v9SpeedPlotHost" class="v9-speed-plot-shell"></div>${buildBridgeBarHtml(data, depBtnCount, effView, effDiff, tierCount, effPreset)}${renderTableHtml(sorted, tableId, effView, effPreset, roleSplit)}${renderFooterLegendHtml(data.bucket_label, state.showDeprecated && depBtnCount > 0, effPreset, state.showContours, isInd, spanLetter, capNote)}`;
+    cardEl.innerHTML = `${buildHeaderHtml(viewTotalRuns, sorted.length, effView, scoped, effDiff, roleSplit.otherRows.length, loadingText)}<div id="v9SpeedPlotHost" class="v9-speed-plot-shell"></div>${buildBridgeBarHtml(depBtnCount, effView, effDiff, tierCount)}${renderTableHtml(sorted, tableId, effView, roleSplit)}${renderFooterLegendHtml(data.bucket_label, state.showDeprecated && depBtnCount > 0, state.showContours, isInd, spanLetter, capNote)}`;
     attachPlotHelp(cardEl);
     const plotHost = cardEl.querySelector ? cardEl.querySelector("#v9SpeedPlotHost") : document.getElementById("v9SpeedPlotHost");
-    drawPlot(plotHost, plotData, bundle, sorted, effView, effDiff, activePreset);
-    lastPlotCtx = { bundle, rawData, effView, rows: sorted, effDiff, activePreset };
+    drawPlot(plotHost, plotData, bundle, sorted, effView, effDiff);
+    lastPlotCtx = { bundle, rawData, effView, rows: sorted, effDiff };
     bindCardEvents(cardEl, tableId, sorted.length, effView, effActions);
     if (needsHydration) requestScatterHydration(effView, cardEl, rawData);
   }
@@ -480,7 +485,7 @@
     }
     const data = applyCohortSlice(bundle.speed_first_pass, effView), plotData = buildPlotData(data, activeDepCtx, activeDepRoleMap, effView);
     disposePlotHost(cardEl);
-    drawPlot(plotHost, plotData, bundle, lastPlotCtx.rows, effView, lastPlotCtx.effDiff, lastPlotCtx.activePreset);
+    drawPlot(plotHost, plotData, bundle, lastPlotCtx.rows, effView, lastPlotCtx.effDiff);
   }
   function reset() {
     lastBundle = null; lastActions = null; lastPlotCtx = null; otherRolesExpanded = false; pendingHydrations.clear();

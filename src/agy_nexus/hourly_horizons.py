@@ -226,11 +226,92 @@ def _build_by_model(
     return out
 
 
-def _build_dayparts(tok_totals: dict[str, Any], stp_totals: dict[str, Any]) -> list[dict[str, Any]]:
+def _summarize_auto_mode(
+    day_hours: dict[str, dict[int, tuple[int, int]]],
+    s1_auto_steps: dict[str, int] | None,
+    s1_auto_toks: dict[str, int] | None,
+    s_iso: str,
+    e_iso: str,
+    tok_totals: dict[str, Any],
+    stp_totals: dict[str, Any],
+    tok_nz_days: list[int],
+    stp_nz_days: list[int],
+) -> tuple[bool, float, dict[str, dict[str, Any]], list[float], list[float]]:
+    """Compute clamped automated vs manual 24h averages using the exact totals denominators."""
+    auto_hours, _ = _collect_slot_grid(s1_auto_steps, s1_auto_toks, s_iso, e_iso)
+    clamped_st_by_h = [0] * 24
+    clamped_tk_by_h = [0] * 24
+    tot_st_sum = 0
+    tot_tk_sum = 0
+    for ds, hrs in day_hours.items():
+        a_hrs = auto_hours.get(ds) or {}
+        for h, (t_st, t_tk) in hrs.items():
+            tot_st_sum += t_st
+            tot_tk_sum += t_tk
+            if h in a_hrs:
+                a_st, a_tk = a_hrs[h]
+                clamped_st_by_h[h] += min(a_st, t_st)
+                clamped_tk_by_h[h] += min(a_tk, t_tk)
+
+    auto_tok_sum = sum(clamped_tk_by_h)
+    auto_stp_sum = sum(clamped_st_by_h)
+    has_automated = auto_tok_sum > 0 or auto_stp_sum > 0
+    if tot_tk_sum > 0:
+        automated_pct = round((auto_tok_sum / tot_tk_sum) * 100.0, 1)
+    elif tot_st_sum > 0:
+        automated_pct = round((auto_stp_sum / tot_st_sum) * 100.0, 1)
+    else:
+        automated_pct = 0.0
+
+    tot_tok_span = tok_totals["span_avg"]
+    tot_stp_span = stp_totals["span_avg"]
+    auto_tok_avg: list[float] = []
+    man_tok_avg: list[float] = []
+    auto_stp_avg: list[float] = []
+    man_stp_avg: list[float] = []
+    for h in range(24):
+        d_tk = tok_nz_days[h]
+        t_tk_avg = float(tot_tok_span[h])
+        a_tk_avg = min(t_tk_avg, round(clamped_tk_by_h[h] / d_tk, 1)) if d_tk > 0 else 0.0
+        auto_tok_avg.append(a_tk_avg)
+        man_tok_avg.append(round(max(0.0, t_tk_avg - a_tk_avg), 1))
+
+        d_st = stp_nz_days[h]
+        t_st_avg = float(tot_stp_span[h])
+        a_st_avg = min(t_st_avg, round(clamped_st_by_h[h] / d_st, 1)) if d_st > 0 else 0.0
+        auto_stp_avg.append(a_st_avg)
+        man_stp_avg.append(round(max(0.0, t_st_avg - a_st_avg), 1))
+
+    by_mode = {
+        "manual": {
+            "label": "Manual / Interactive",
+            "tokens_span_avg": man_tok_avg,
+            "steps_span_avg": man_stp_avg,
+        },
+        "automated": {
+            "label": "Automated",
+            "tokens_span_avg": auto_tok_avg,
+            "steps_span_avg": auto_stp_avg,
+        },
+    }
+    return has_automated, automated_pct, by_mode, auto_tok_avg, auto_stp_avg
+
+
+def _build_dayparts(
+    tok_totals: dict[str, Any],
+    stp_totals: dict[str, Any],
+    *,
+    auto_tok_avg: list[float] | None = None,
+    auto_stp_avg: list[float] | None = None,
+    is_live: bool = False,
+    next_5h_reset: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     """Aggregate 24h totals into 4 canonical 6h daypart summaries."""
     tok_span, stp_span = tok_totals["span_avg"], stp_totals["span_avg"]
     tok_7d, stp_7d = tok_totals["last_7d_avg"], stp_totals["last_7d_avg"]
     tok_5h, stp_5h = tok_totals["last_5h"], stp_totals["last_5h"]
+    a_tk_arr = auto_tok_avg or [0.0] * 24
+    a_st_arr = auto_stp_avg or [0.0] * 24
     dayparts: list[dict[str, Any]] = []
     for dp_id, label, rng, lo, hi in DAYPART_SPECS:
         t_sp = round(sum(tok_span[lo : hi + 1]), 1)
@@ -243,6 +324,15 @@ def _build_dayparts(tok_totals: dict[str, Any], stp_totals: dict[str, Any]) -> l
         s_5h = sum(s_5h_vals) if s_5h_vals else None
         if (t_5h or 0) <= 0 and (s_5h or 0) <= 0:
             t_5h = s_5h = None
+        dp_auto_tok = min(t_sp, round(sum(a_tk_arr[lo : hi + 1]), 1))
+        dp_man_tok = round(max(0.0, t_sp - dp_auto_tok), 1)
+        dp_auto_stp = min(s_sp, round(sum(a_st_arr[lo : hi + 1]), 1))
+        if t_sp > 0:
+            dp_auto_pct = round((dp_auto_tok / t_sp) * 100.0, 1)
+        elif s_sp > 0:
+            dp_auto_pct = round((dp_auto_stp / s_sp) * 100.0, 1)
+        else:
+            dp_auto_pct = 0.0
         dayparts.append({
             "id": dp_id,
             "label": label,
@@ -257,6 +347,11 @@ def _build_dayparts(tok_totals: dict[str, Any], stp_totals: dict[str, Any]) -> l
             "steps_7d_delta_pct": round(((s_7d - s_sp) / s_sp) * 100.0, 1) if (s_sp > 0 and s_7d is not None) else None,
             "tokens_5h": t_5h,
             "steps_5h": s_5h,
+            "automated_tokens_span_avg": dp_auto_tok,
+            "manual_tokens_span_avg": dp_man_tok,
+            "automated_steps_span_avg": dp_auto_stp,
+            "automated_pct": dp_auto_pct,
+            "is_reset": bool(is_live and isinstance(next_5h_reset, dict) and next_5h_reset.get("daypart_id") == dp_id),
         })
     return dayparts
 
@@ -308,8 +403,11 @@ def compute_hourly_horizons(
     model_labels: dict[str, str] | None = None,
     active_days_count: int | None = None,
     is_live_window: bool | None = None,
+    s1_auto_steps: dict[str, int] | None = None,
+    s1_auto_toks: dict[str, int] | None = None,
+    next_5h_reset: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Compute 24h hourly horizons with span avg, p25/p75 IQR, live 7d/5h overlays, model breakdown & dayparts."""
+    """Compute 24h hourly horizons with span avg, p25/p75 IQR, live 7d/5h overlays, mode/model breakdowns & dayparts."""
     s_iso, e_iso = start_d.strftime("%Y-%m-%d"), end_d.strftime("%Y-%m-%d")
     is_live = bool(is_live_window) if is_live_window is not None else (start_d <= today_d <= end_d)
     eff_now_hour = int(now_hour)
@@ -344,9 +442,13 @@ def compute_hourly_horizons(
     stp_totals, stp_nz_days = _summarize_metric(
         day_hours, 0, active_days_by_hour, is_live=is_live, has_7d=has_last_7d, live_7d_hours=live_7d_hours, last_5h_vals=l5_steps,
     )
+    has_automated, automated_pct, by_mode, auto_tok_avg, auto_stp_avg = _summarize_auto_mode(
+        day_hours, s1_auto_steps, s1_auto_toks, s_iso, e_iso, tok_totals, stp_totals, tok_nz_days, stp_nz_days,
+    )
     by_model = _build_by_model(
         s1_mod_steps, s1_mod_toks, s_iso, e_iso, tok_nz_days, stp_nz_days, model_labels,
     )
+    eff_reset = dict(next_5h_reset) if (is_live and isinstance(next_5h_reset, dict)) else None
     return {
         "hours": [f"{h:02d}h" for h in range(24)],
         "is_live": is_live,
@@ -357,7 +459,18 @@ def compute_hourly_horizons(
         "interpolated_6h_share_pct": interp_share_pct,
         "active_days_count": eff_active_days,
         "active_days_by_hour": active_days_by_hour,
+        "has_automated": has_automated,
+        "automated_pct": automated_pct,
+        "next_5h_reset": eff_reset,
         "totals": {"tokens": tok_totals, "steps": stp_totals},
+        "by_mode": by_mode,
         "by_model": by_model,
-        "dayparts": _build_dayparts(tok_totals, stp_totals),
+        "dayparts": _build_dayparts(
+            tok_totals,
+            stp_totals,
+            auto_tok_avg=auto_tok_avg,
+            auto_stp_avg=auto_stp_avg,
+            is_live=is_live,
+            next_5h_reset=eff_reset,
+        ),
     }

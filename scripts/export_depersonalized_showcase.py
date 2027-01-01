@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""scripts/export_depersonalized_showcase.py — Export Live Telemetry to Public v5.6.5 Showcases.
+"""scripts/export_depersonalized_showcase.py — Export Live Telemetry to Public v5.6.6 Showcases.
 Applies deterministic SHA-256 aliasing, writes `web/demo_snapshot.js`, and updates README.md ASCII blocks."""
 from __future__ import annotations
 import argparse, copy, hashlib, hmac, json, math, os, re, sys
@@ -7,19 +7,11 @@ from pathlib import Path
 from typing import Any
 REPO_ROOT = Path(__file__).resolve().parent.parent
 for _p in (str(REPO_ROOT / "src"), str(REPO_ROOT / "scripts")): sys.path.insert(0, _p) if _p not in sys.path else None
-from agy_nexus import __version__
-from agy_nexus.ascii_default import render_ascii_default, render_ascii_quick
-from agy_nexus.ascii_rich import render_ascii_rich
-from agy_nexus.bucket_api import build_workspace_tree_payload
-from agy_nexus.code_health import get_code_health_summary
-from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_DB_FILE
-from agy_nexus.git_remote import PUBLIC_REPOS, sanitize_remote_url
-from agy_nexus.model_pricing import get_canonical_model_keys
-from agy_nexus.relay_schema import build_demo_relay_snapshot
-from agy_nexus.session_tree import build_project_session_tree, render_ascii_session_tree
-from agy_nexus.stats import build_nexus_stats_bundle
+from agy_nexus import __version__; from agy_nexus.ascii_default import render_ascii_default, render_ascii_quick; from agy_nexus.ascii_rich import render_ascii_rich
+from agy_nexus.bucket_api import build_workspace_tree_payload; from agy_nexus.code_health import get_code_health_summary; from agy_nexus.config import AGY_BG_DIR, AGY_BRAIN_DIR, AGY_CONFIG_DIR, AGY_DATA_DIR, AGY_DB_FILE; from agy_nexus.git_remote import PUBLIC_REPOS, sanitize_remote_url
+from agy_nexus.model_pricing import get_canonical_model_keys; from agy_nexus.relay_schema import build_demo_relay_snapshot; from agy_nexus.session_tree import build_project_session_tree, render_ascii_session_tree; from agy_nexus.stats import build_nexus_stats_bundle
 from showcase_digest_scrub import build_demo_notices, collect_short_id_map, depersonalize_api_digest, depersonalize_error_summary_probes, depersonalize_run_advisor
-from showcase_cidr_scrub import assert_no_cidr_leaks, scrub_bundle_cidr_radar; from showcase_git_fixtures import build_demo_git_fixtures, depersonalize_git_summary
+from showcase_cidr_scrub import assert_no_cidr_leaks, scrub_bundle_cidr_radar; from showcase_git_fixtures import build_demo_git_fixtures, depersonalize_git_summary, resolve_showcase_anchor_date
 from showcase_privacy_ext import DOMAIN_TITLES as _DOMAIN_TITLES, REALISTIC_PROJECT_POOL, assert_no_export_leaks, collect_real_cids, depersonalize_daily_cost_by_pool, depersonalize_difficulty_workload, depersonalize_speed_first_pass, load_all_secret_values, normalize_handoff_branch, pick_realistic_alias, repo_slug_from_ws, scrub_extra_text_guards
 SHOWCASE_SALT = b"agy-nexus-v323-public-showcase"
 _PUBLIC_MCP_SERVERS: frozenset[str] = frozenset({"chrome-devtools", "puppeteer", "searxng", "playwright", "serena", "gitlab", "agy-praxis-mcp", "agy-nexus-mcp", "n8n", "npm", "portainer", "nginx-proxy-manager", "uptime-kuma", "mqtt", "snmp", "firewalla", "netutils", "github", "filesystem", "fetch", "sqlite", "postgres", "memory", "sequential-thinking", "context7", "gemini-api_gemini-api-docs"})
@@ -434,14 +426,21 @@ def _sanitize_demo_api_budget(raw_gb: Any) -> dict[str, Any]:
     clean_wins = {wk: {"limit_usd": round(float(w.get("limit_usd") or 0.0), 2), "spent_usd": round(float(w.get("spent_usd") or 0.0), 2), "headroom_usd": round(float(w.get("headroom_usd") or 0.0), 2), "headroom_ok": bool(w.get("headroom_ok")), "elapsed_pct": round(float(w.get("elapsed_pct") or 0.0), 1), "clock_mode": w["clock_mode"] if w.get("clock_mode") in {"synced_google", "rolling_fallback"} else "rolling_fallback"} for wk in ("5h", "7d") if isinstance((w := wins.get(wk)), dict)}
     return {"state": st if (st := str(gb.get("state") or "")) in {"OK", "LOW HEADROOM", "Not Configured", "Active"} else ("OK" if gb.get("configured") else "Not Configured"), "configured": bool(gb.get("configured")), "windows": clean_wins}
 def _sanitize_hourly_horizons(hh: Any, dp: ShowcaseDepersonalizer | None = None) -> dict[str, Any] | None:
-    """Project allowlisted hourly_horizons fields, scrub strings, keep canonical models, and round finite floats."""
+    """Project allowlisted hourly_horizons fields, scrub strings, keep canonical models/modes, and omit next_5h_reset."""
     if not isinstance(hh, dict): return None
     _sc = (lambda s: _PROSE_TERM_RE.sub("Sync", _scrub_dyn_ws(dp.scrub_text(s), dp))) if dp is not None else (lambda s: _PROSE_TERM_RE.sub("Sync", scrub_extra_text_guards(s, ())))
     def _rnd(v: Any) -> Any: return (round(v, 2) if math.isfinite(v) else None) if isinstance(v, float) else (_sc(v) if isinstance(v, str) else ([_rnd(x) for x in v] if isinstance(v, list) else ({k: _rnd(x) for k, x in v.items()} if isinstance(v, dict) else v)))
+    def _pct(v: Any) -> float | None: return round(min(100.0, max(0.0, float(v))), 2) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+    def _arr24(v: Any) -> list[float | int]: return [(round(x, 2) if isinstance(x, float) else x) if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else 0.0 for x in v[:24]] + [0.0] * max(0, 24 - len(v))
     out: dict[str, Any] = {k: _rnd(hh[k]) for k in ("hours", "is_live", "has_last_7d", "has_last_5h", "now_hour", "has_6h_interpolated", "interpolated_6h_share_pct", "active_days_count", "active_days_by_hour") if k in hh}
+    if "has_automated" in hh: out["has_automated"] = bool(hh["has_automated"])
+    if "automated_pct" in hh: out["automated_pct"] = _pct(hh["automated_pct"])
     if isinstance(t := hh.get("totals"), dict): out["totals"] = {tk: {sk: _rnd(tv[sk]) for sk in ("span_avg", "last_7d_avg", "last_5h", "p25", "p75") if sk in tv} for tk in ("tokens", "steps") if isinstance((tv := t.get(tk)), dict)}
     if isinstance(bm := hh.get("by_model"), dict): canon = frozenset(get_canonical_model_keys()); out["by_model"] = {mk: {bk: _rnd(mv[bk]) for bk in ("label", "tokens_span_avg", "steps_span_avg") if bk in mv} for mk, mv in bm.items() if mk in canon and isinstance(mv, dict)}
-    if isinstance(dps := hh.get("dayparts"), list): out["dayparts"] = [{dk: _rnd(d[dk]) for dk in ("id", "label", "range", "hours", "tokens_span_avg", "steps_span_avg", "tok_per_step", "tokens_7d_avg", "steps_7d_avg", "tokens_7d_delta_pct", "steps_7d_delta_pct", "tokens_5h", "steps_5h") if dk in d} for d in dps if isinstance(d, dict)]
+    if isinstance(bmd := hh.get("by_mode"), dict):
+        out["by_mode"] = {mk: {**({"label": lbl} if "label" in mv else {}), **{ak: _arr24(mv[ak]) for ak in ("tokens_span_avg", "steps_span_avg") if isinstance(mv.get(ak), list)}} for mk, lbl in (("manual", "Manual / Interactive"), ("automated", "Automated")) if isinstance((mv := bmd.get(mk)), dict)}
+    if isinstance(dps := hh.get("dayparts"), list): out["dayparts"] = [{**{dk: (_pct(d[dk]) if dk == "automated_pct" else _rnd(d[dk])) for dk in ("id", "label", "range", "hours", "tokens_span_avg", "steps_span_avg", "tok_per_step", "tokens_7d_avg", "steps_7d_avg", "tokens_7d_delta_pct", "steps_7d_delta_pct", "tokens_5h", "steps_5h", "automated_tokens_span_avg", "manual_tokens_span_avg", "automated_steps_span_avg", "automated_pct") if dk in d}, "is_reset": False} for d in dps if isinstance(d, dict)]
+    out.pop("next_5h_reset", None)  # Never leak live UTC reset_epoch or reset_time into showcase snapshot.
     return out
 _SNAP_KEYS = ("period", "kpis", "quota_and_pools", "gemini_api_budget", "model_usage_vs_target", "model_rate_card", "subagent_role_breakdown", "subagent_list", "all_workspaces", "top_workspaces", "workspace_series", "velocity_series", "model_series", "subagent_series", "project_hierarchy", "heatmap_series", "wire_telemetry", "hourly_whiskers", "hourly_horizons", "billing_comparison", "tier_billing", "home_billing", "usage_calibrator", "model_drift_status", "rework_summary", "error_summary", "run_advisor", "api_digest", "speed_first_pass", "difficulty_workload", "daily_cost_by_pool", "doorway_cidr_radar")
 def _trim_bundle_for_snapshot(b: dict[str, Any], ascii_tree_str: str, dp: ShowcaseDepersonalizer | None = None) -> dict[str, Any]:
@@ -481,14 +480,14 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Export depersonalized telemetry showcase snapshot.")
     parser.add_argument("--skip-readme", action="store_true", help="Write web/demo_snapshot.js without updating README.md.")
     args = parser.parse_args(argv if argv is not None else (sys.argv[1:] if __name__ == "__main__" else []))
-    dp, dirs = ShowcaseDepersonalizer(), {"data_dir": AGY_DATA_DIR, "brain_dir": AGY_BRAIN_DIR, "db_file": AGY_DB_FILE, "config_dir": AGY_CONFIG_DIR, "bg_dir": AGY_BG_DIR}
-    raw_90 = build_nexus_stats_bundle(**dirs, period="last_90d", style="default")
+    dp, dirs = ShowcaseDepersonalizer(), {"data_dir": AGY_DATA_DIR, "brain_dir": AGY_BRAIN_DIR, "db_file": AGY_DB_FILE, "config_dir": AGY_CONFIG_DIR, "bg_dir": AGY_BG_DIR}; b_kw = {**dirs, **({"anchor_date": _anc} if (_anc := resolve_showcase_anchor_date()) else {})}
+    raw_90 = build_nexus_stats_bundle(**b_kw, period="last_90d", style="default")
     collect_short_id_map(raw_90, dp, brain_dir=AGY_BRAIN_DIR, db_file=AGY_DB_FILE, data_dir=AGY_DATA_DIR)
     dep_90, tree_ascii = depersonalize_stats_bundle(raw_90, dp), _build_showcase_session_tree_ascii(dp)
     def_ascii, qck_ascii, rich_ascii = render_ascii_default(dep_90), render_ascii_quick(dep_90), render_ascii_rich(dep_90)
     for ln in qck_ascii.splitlines(): assert len(ln) <= 40, f"quick line >40 chars ({len(ln)}): {ln}"
     export_specs = (("current_month", "month", "to_date", 0), ("last_month", "month", "to_date", -1), ("qtd", "quarter", "to_date", 0), ("ytd", "year", "to_date", 0), ("last_30d", "month", "rolling", 0), ("last_90d", "quarter", "rolling", 0), ("last_year", "year", "rolling", 0))
-    bundles = {pk: _trim_bundle_for_snapshot(depersonalize_stats_bundle(raw_90 if pk == "last_90d" else build_nexus_stats_bundle(**dirs, timeframe=tf, horizon_mode=hm, offset=off, style="default"), dp), tree_ascii, dp) for pk, tf, hm, off in export_specs}
+    bundles = {pk: _trim_bundle_for_snapshot(depersonalize_stats_bundle(raw_90 if pk == "last_90d" else build_nexus_stats_bundle(**b_kw, timeframe=tf, horizon_mode=hm, offset=off, style="default"), dp), tree_ascii, dp) for pk, tf, hm, off in export_specs}
     date_vars, ws_tree = _collect_shared_dates(bundles), build_depersonalized_workspace_tree(dp, dep_90)
     from build_github_showcase import build_demo_sessions; demo_sessions, git_fixtures, _jd = build_demo_sessions(dp, ws_tree, bundles), build_demo_git_fixtures(dp, ws_tree, bundles), lambda v: json.dumps(v, separators=(",", ":"), ensure_ascii=False)
     snap_lines = [f"// Auto-generated depersonalized live showcase snapshot (v{__version__})", "(() => {", "  const _z = (n, p) => { const a = new Array(n).fill(0); for (let i = 0; i < p.length; i += 2) a[p[i]] = p[i + 1]; return a; };", *[f"  const {var_n} = {_jd(list(dt_tup))};" for dt_tup, var_n in date_vars.items()], '  window.DEMO_SNAPSHOT = {', f'    version: "{__version__}",', *[f"    {k}: {_jd(v)}," for k, v in (("code_health", dep_90["code_health"]), ("workspace_tree", ws_tree), ("demo_sessions", demo_sessions), ("relay_room", build_demo_relay_snapshot(__version__)), ("demo_notices", build_demo_notices(__version__)), ("git_fixtures", git_fixtures))], '    bundles: {', *[f'      "{pk}": {_to_compact_js(bundles[pk], date_vars)},' for pk, _, _, _ in export_specs], "    }, }; })();", ""]

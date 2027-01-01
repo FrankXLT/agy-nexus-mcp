@@ -302,19 +302,21 @@ assert.ok(mCard.querySelector(".v9-bidir-controls").querySelector('[data-value="
 
 const spData = {
   total_runs: 5, model_total_runs: 5, has_cache_data: false,
-  by_model: [{ key: "hydrogen", label: "Hydrogen", runs: 5, clean_pct: 95, sec_per_step: 2.0, tokens: 5000, effort: "M", deprecated: false }],
-  by_role: [{ key: "repo-scout", label: "Repo Scout", runs: 5, clean_pct: 95, sec_per_step: 2.0, tokens: 5000, effort: "L", deprecated: false }],
-  by_project: [{ key: "p1", label: "Project 1", runs: 5, clean_pct: 95, sec_per_step: 2.0, tokens: 5000, effort: "M", deprecated: true }],
-  effort_medians: { models: [{ key: "hydrogen", effort: "M", runs: 5, clean_pct: 95, sec_per_step: 2.0, tokens: 5000 }], projects: [{ key: "p1", effort: "M", runs: 5, clean_pct: 95, sec_per_step: 2.0, tokens: 5000 }] },
-  runs: [{ r: "repo-scout", m: "hydrogen", e: "M", b: "5h", sps: 2.0, tk: 5000, fp: 95 }],
+  by_model: [{ key: "hydrogen", label: "Hydrogen", runs: 5, clean_pct: 95, cache_pct: 82, sec_per_step: 2.0, avg_steps: 10, tokens: 5000, effort: "M", deprecated: false }],
+  by_role: [{ key: "repo-scout", label: "Repo Scout", runs: 5, clean_pct: 95, cache_pct: 82, sec_per_step: 2.0, avg_steps: 10, tokens: 5000, effort: "L", deprecated: false }],
+  by_project: [{ key: "p1", label: "Project 1", runs: 5, clean_pct: 95, cache_pct: 82, sec_per_step: 2.0, avg_steps: 10, tokens: 5000, effort: "M", deprecated: true }],
+  effort_medians: { models: [{ key: "hydrogen", effort: "M", runs: 5, clean_pct: 95, cache_pct: 82, sec_per_step: 2.0, avg_steps: 10, tokens: 5000 }], projects: [{ key: "p1", effort: "M", runs: 5, clean_pct: 95, cache_pct: 82, sec_per_step: 2.0, avg_steps: 10, tokens: 5000 }] },
+  runs: [{ r: "repo-scout", m: "hydrogen", e: "M", b: "5h", st: 10, sps: 2.0, tk: 5000, fp: 95, ch: 82 }],
 };
 ctx.V9.SpeedCard.render({ speed_first_pass: spData });
 const spHtml = speedCard.innerHTML;
-assert.ok(!spHtml.includes('value="cache"') && spHtml.includes('value="pace" selected') && spHtml.includes(">Runs</button>") && spHtml.includes(">Off</button>"));
+assert.ok(!spHtml.includes("data-speed-preset-select") && !/<select\b/i.test(spHtml));
+assert.ok(spHtml.includes("Efficiency Map") && spHtml.includes('data-col="cache_pct"') && spHtml.includes("Uncached equivalent contours"));
+assert.ok(spHtml.includes(">Runs</button>") && spHtml.includes(">Off</button>"));
 assert.strictEqual(JSON.parse(store.agy_v9_speed_card).preset, "cache");
 assert.ok(!spHtml.includes("v9-speed-diff-seg") && !spHtml.includes("data-speed-dep-toggle") && !spHtml.includes("data-speed-reset"));
 
-const spDep = Object.assign({}, spData, { by_model: [spData.by_model[0], { key: "argon", label: "Argon", runs: 2, clean_pct: 90, sec_per_step: 3.0, tokens: 6000, effort: "H", deprecated: true }] });
+const spDep = Object.assign({}, spData, { has_cache_data: true, by_model: [spData.by_model[0], { key: "argon", label: "Argon", runs: 2, clean_pct: 90, cache_pct: 78, sec_per_step: 3.0, avg_steps: 12, tokens: 6000, effort: "H", deprecated: true }] });
 ctx.V9.SpeedCard.render({ speed_first_pass: spDep });
 assert.ok(speedCard.innerHTML.includes("data-speed-dep-toggle"));
 speedCard.querySelector = (s) => (s === "#v9SpeedPlotHost" ? plotHost : null);
@@ -327,8 +329,8 @@ plotHost.querySelector(".v9-speed-ring").click();
 assert.ok(ctx.V9.SpeedCard.getState().soloKey && speedCard.innerHTML.includes("data-speed-reset"), "Show All shown after solo");
 
 ctx.V9.SpeedPlot.renderPlot(plotHost, {
-  data: { by_model: [{ key: "hydrogen", label: "Hydrogen", runs: 10, clean_pct: 100, sec_per_step: 2.0, horizons: { span: { runs: 10, clean_pct: 100, sec_per_step: 2.0 }, "7d": null, "5h": null } }], model_runs: [{ m: "hydrogen", e: "H", b: "5h", sps: 2.0, fp: 100 }], effort_medians: { models: [{ key: "hydrogen", effort: "H", runs: 10, clean_pct: 100, sec_per_step: 2.0 }] } },
-  view: "models", overlay: "scatter", xKey: "sps", yKey: "clean", soloKey: "hydrogen",
+  data: { by_model: [{ key: "hydrogen", label: "Hydrogen", runs: 10, clean_pct: 100, cache_pct: 80, tokens: 5000, sec_per_step: 2.0, horizons: { span: { runs: 10, clean_pct: 100, cache_pct: 80, tokens: 5000, sec_per_step: 2.0 }, "7d": null, "5h": null } }], model_runs: [{ m: "hydrogen", e: "H", b: "5h", sps: 2.0, fp: 100, tk: 5000, ch: 80 }], effort_medians: { models: [{ key: "hydrogen", effort: "H", runs: 10, clean_pct: 100, cache_pct: 80, tokens: 5000, sec_per_step: 2.0 }] } },
+  view: "models", overlay: "scatter", xKey: "tokens", yKey: "cache", soloKey: "hydrogen",
 });
 const svg = plotHost.querySelector("svg"), vb = svg.getAttribute("viewBox").split(" ").map(Number);
 const caps = svg.querySelectorAll(".v9-speed-axis-cap"), gridLines = svg.querySelectorAll(".v9-speed-grid-line"), tickLbls = svg.querySelectorAll(".v9-speed-tick-lbl");
@@ -350,7 +352,7 @@ def test_top10_recency_palette_parity_across_cards(tmp_path: Path) -> None:
     probe = _vm_prelude(("v9_ui_shared.js", "v9_project_palette.js", "v9_speed_runs.js", "v9_speed_trends.js", "v9_speed_plot.js", "v9_speed_card.js")) + r"""
 const oldHeavy = Array.from({ length: 4 }, (_, i) => ({ project_id: "old_" + i, project_name: "Old " + i, window_steps: 9000 - i, last_updated_ts: 1000 + i }));
 const newLight = Array.from({ length: 10 }, (_, i) => ({ project_id: "new_" + i, project_name: "New " + i, window_steps: 20 + i, last_updated_ts: 2000 + i }));
-const byProject = [...oldHeavy, ...newLight].map((p) => ({ key: p.project_id, project_id: p.project_id, label: p.project_name, runs: p.window_steps > 100 ? 90 : 2, clean_pct: 92, sec_per_step: 2.5, last_updated_ts: p.last_updated_ts }));
+const byProject = [...oldHeavy, ...newLight].map((p) => ({ key: p.project_id, project_id: p.project_id, label: p.project_name, runs: p.window_steps > 100 ? 90 : 2, clean_pct: 92, cache_pct: 85, tokens: 4000, median_tokens: 4000, sec_per_step: 2.5, last_updated_ts: p.last_updated_ts }));
 const bundle = {
   project_hierarchy: { top_projects: [...oldHeavy, ...newLight.slice(0, 6)], other_projects: newLight.slice(6) },
   speed_first_pass: { total_runs: 400, by_project: byProject, project_runs: [], effort_medians: { projects: [] } },
@@ -365,7 +367,7 @@ oldHeavy.forEach((p) => {
   const rgb = [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
   assert.ok(Math.max(...rgb) - Math.min(...rgb) <= 16 && !palLight.includes(c));
 });
-ctx.V9.SpeedPlot.renderPlot(plotHost, { data: bundle.speed_first_pass, bundle, view: "projects", overlay: "off", xKey: "sps", yKey: "clean" });
+ctx.V9.SpeedPlot.renderPlot(plotHost, { data: bundle.speed_first_pass, bundle, view: "projects", overlay: "off", xKey: "tokens", yKey: "cache" });
 const rings = plotHost.querySelectorAll(".v9-speed-ring");
 assert.strictEqual(rings.length, 14);
 rings.forEach((g) => {
@@ -436,7 +438,7 @@ ctx.V9.WorkloadUnified.setTab("models"); ctx.V9.WorkloadUnified.setDifficulty("c
 const cModComb = ctx.V9.PlotHelp.getContent("workload");
 assert.ok(cModComb.answers !== cSubSplit.answers && cModComb.guides.includes("Combined"));
 const cSpd = ctx.V9.PlotHelp.getContent("speed");
-assert.ok(/cache efficiency/i.test(cSpd.title) && cSpd.answers.includes("L-M-H effort tiers") && cSpd.guides.includes("Locked Scales"));
+assert.ok(/efficiency map.*cache hit rate/i.test(cSpd.title) && cSpd.answers.includes("L-M-H effort tiers") && cSpd.guides.includes("Uncached Equivalent") && cSpd.guides.includes("Locked Scales"));
 
 for (const [w, h] of [[390, 844], [860, 1080], [1440, 900]]) {
   vw = w; vh = h;

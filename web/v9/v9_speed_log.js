@@ -14,21 +14,21 @@
     1000, 2000, 5000, 10000, 20000, 50000, 100000,
     200000, 500000, 1000000, 2000000, 5000000, 10000000,
   ]);
-  const SPS_TICKS = Object.freeze([0.25, 0.5, 1, 2, 5, 10, 20, 60, 120, 180, 300, 600]);
+  const SPS_TICKS = Object.freeze([0.2, 0.25, 0.5, 1, 2, 5, 10, 20, 60, 120, 180, 300, 600]);
   const SPS_EXT_TICKS = Object.freeze([1200, 1800, 3600]);
   const USD_TICKS = Object.freeze([0.0001, 0.0003, 0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1, 3, 10, 30, 100, 300, 1000]);
   const RATE_CONTOUR_CANDIDATES = Object.freeze([0.1, 0.25, 1, 5, 15, 50, 150]);
   const LABEL_GAP = 10;
   const CONTOUR_STEPS = 28;
   const MIN_LOG_LO = 2;
-  const MIN_SPS_LOG = Math.log10(0.25);
+  const MIN_SPS_LOG = Math.log10(0.2);
   const MAX_SPS_LOG = Math.log10(180);
   const MIN_USD_LOG = -4;
   const DEFAULT_DOMAIN = Object.freeze([1000, 100000]);
-  const DEFAULT_SPS_DOMAIN = Object.freeze([0.5, 20]);
+  const DEFAULT_SPS_DOMAIN = Object.freeze([0.2, 20]);
   const DEFAULT_USD_DOMAIN = Object.freeze([0.001, 1]);
 
-  const fin = (v) => (v != null && v !== "" && typeof v !== "boolean" && Number.isFinite(Number(v)) ? Number(v) : null);
+  const fin = (v) => (v != null && typeof v !== "boolean" && (typeof v !== "string" || v.trim() !== "") && Number.isFinite(Number(v)) ? Number(v) : null);
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
   const clamp01 = (v) => { const n = fin(v); return n == null ? 0 : clamp(n, 0, 1); };
   const isLogTokKey = (k) => LOG_TOK_KEYS.has(String(k || "").trim().toLowerCase());
@@ -139,9 +139,9 @@
 
   function fmtSpsTick(v) {
     const n = fin(v);
-    if (n == null) return "--";
+    if (n == null || n < 0) return "--";
     return n < 1
-      ? n.toFixed(2).replace(/0$/, "") + "s"
+      ? (n.toFixed(3).replace(/\.?0+$/, "") || "0") + "s"
       : (n >= 10 || Math.abs(n % 1) < 0.05 ? Math.round(n) + "s" : n.toFixed(1) + "s");
   }
 
