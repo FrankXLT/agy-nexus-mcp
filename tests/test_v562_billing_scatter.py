@@ -235,11 +235,11 @@ V9.SpeedPlot.renderPlot(host, {
     by_role: [{ key: "r1", label: "R1", runs: 2, tokens: 10000, sps: 2, cache: 50 }, { key: "r2", label: "R2", runs: 2, tokens: 20000, sps: 10, cache: 80 }],
     runs: [{ id: "a", r: "r1", tokens: 10000, sps: 2, cache: 50, b: "5h", e: "H" }, { id: "b", r: "r2", tokens: 20000, sps: 10, cache: 80, b: "5h", e: "M" }],
     effort_medians: { subagents: [
-      { key: "r1", effort: "H", runs: 1, tokens: 12000, sps: 500, cache: 60 },
-      { key: "r2", effort: "L", runs: 1, tokens: 15000, sps: 0.05, cache: 60 },
+      { key: "r1", effort: "H", runs: 1, tokens: 12000, sps: 500, cache: 120 },
+      { key: "r2", effort: "L", runs: 1, tokens: 15000, sps: 0.05, cache: -5 },
     ] },
   },
-  view: "subagents", xKey: "tokens", yKey: "sps", preset: "pace", difficulty: "split",
+  view: "subagents", xKey: "tokens", yKey: "cache", preset: "cache", difficulty: "split",
 });
 const clamped = host.querySelectorAll(".v9-speed-ring[data-clamped]").map((n) => n.getAttribute("data-clamped"));
 eq(clamped.sort(), ["high", "low"]);

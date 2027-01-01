@@ -17,15 +17,15 @@
   const fmtBytes = (b) => { if (typeof V9.fmtBytes === "function") return V9.fmtBytes(b); const v = Number(b || 0); return v >= 1048576 ? `${(v / 1048576).toFixed(1)} MB` : (v >= 1024 ? `${(v / 1024).toFixed(1)} KB` : `${Math.round(v)} B`); };
   const fmtKb = (kb, deps) => (deps?.fmtKb ? deps.fmtKb(kb) : `${Number(kb || 0).toFixed(1)} KB`);
   const fin = (v, fb = 0) => { const n = Number(v ?? fb); return Number.isFinite(n) ? n : fb; };
-  const fmtMs = (v) => { const n = fin(v); return n > 0 && n < 10 && n % 1 !== 0 ? n.toFixed(1) : String(Math.round(n)); };
+  const fmtMs = (v) => (V9.WireTime?.fmtMs ? V9.WireTime.fmtMs(v) : (() => { const n = Math.max(0, fin(v)); return n < 100 ? String(Number(n.toFixed(2))) : String(Math.round(n)); })());
   const fmtKbCell = (v) => { const n = fin(v); return n >= 100 ? n.toFixed(0) : (n >= 10 ? n.toFixed(1) : n.toFixed(2).replace(/\.00$/, ".0")); };
   const fmtPct = (v) => `${Number(v ?? 100).toFixed(1).replace(/\.0$/, "")}%`;
   const safeCol = (c, fb = "#2563EB") => (typeof c === "string" && VALID_COL_RE.test(c.trim()) ? c.trim() : fb);
   const sfs = (px) => (V9.UiShared?.scaleFontPx ? V9.UiShared.scaleFontPx(px, 11) : Math.max(11, Math.round(px)));
   const readCss = (k, fb) => (typeof V9.cssVar === "function" ? V9.cssVar(k, fb) : fb);
   const isDarkTheme = () => String((typeof document !== "undefined" && (document?.documentElement?.dataset?.theme || document?.documentElement?.getAttribute?.("data-theme"))) || V9.state?.theme || "").startsWith("dark");
-  const callKb = (c) => { const n = Number(c?.kb ?? c?.bytes_kb ?? (c?.bytes != null ? Number(c.bytes) / 1024 : 0)); return Number.isFinite(n) ? Math.max(0, n) : 0; };
-  const callMs = (c) => { const n = Number(c?.duration_ms ?? c?.ms ?? 0); return Number.isFinite(n) ? Math.max(0, n) : 0; };
+  const callKb = (c) => { const r = c?.bytes, b = typeof r === "number" ? r : (typeof r === "string" && r.trim() !== "" ? Number(r) : NaN); if (Number.isFinite(b) && b >= 0) return b / 1024; const n = Number(c?.kb ?? c?.bytes_kb ?? 0); return Number.isFinite(n) ? Math.max(0, n) : 0; };
+  const callMs = (c) => { const v = c?.duration_ms ?? c?.ms ?? c?.latency_ms, n = (v != null && typeof v !== "boolean" && (typeof v !== "string" || v.trim() !== "")) ? Number(v) : NaN; return Number.isFinite(n) && n >= 0 ? n : 0; };
   const isOver20 = (c, kb = callKb(c)) => kb > 20 || c?.under_20kb_budget === false;
   const extractRawCalls = (w) => (Array.isArray(w?.window_calls) && w.window_calls.length ? w.window_calls : (Array.isArray(w?.recent_calls) && w.recent_calls.length ? w.recent_calls : (Array.isArray(w?.calls) ? w.calls : [])));
   const isWsRow = (s, deps) => (deps?.isWorkspaceMcpRow ? deps.isWorkspaceMcpRow(s) : Boolean(s && String(s.scope || "").toLowerCase() === "workspace"));
@@ -75,7 +75,7 @@
   }
   function isHandshakeCall(c, deps) {
     if (deps?.isHandshakeWireCall) return deps.isHandshakeWireCall(c);
-    return !c || typeof c !== "object" || [c.rpc, c.tool, c.method, c.server].some((v) => { const r = String(v == null ? "" : v).trim(); return r === "-" || HS_WIRE_RE.test(r); });
+    return !c || typeof c !== "object" || c.is_handshake === true || c.isHandshake === true || [c.rpc, c.tool, c.subtool, c.method, c.server].some((v) => { const r = String(v == null ? "" : v).trim(); return r === "-" || HS_WIRE_RE.test(r); });
   }
   function resolveScopeCtx(bundle, deps) {
     if (deps?.resolveMcpScopeContext) return deps.resolveMcpScopeContext(bundle);
@@ -192,43 +192,46 @@
     });
     return map;
   }
-  const clampLogKb = (kb) => (V9.WireTime?.clampLogKb ? V9.WireTime.clampLogKb(kb) : Math.max(V9.WireTime?.LOG_KB_FLOOR ?? 0.5, fin(kb, 0)));
+  const kbFl = () => V9.WireTime?.LOG_KB_FLOOR ?? 0.1, msDefFl = () => V9.WireTime?.LOG_MS_DEFAULT_FLOOR ?? 1, clampLogKb = (kb) => (V9.WireTime?.clampLogKb ? V9.WireTime.clampLogKb(kb) : Math.max(kbFl(), fin(kb, 0)));
+  const fbSub = (v) => { const n = v != null && typeof v !== "boolean" && (typeof v !== "string" || v.trim() !== "") ? Number(v) : NaN; return Number.isFinite(n) && n > 0 && n < 0.95; }, fbStat = (x, d = 0) => (x == null ? false : (typeof x !== "object" ? fbSub(x) : (!isHandshakeCall(x, lastDeps) && ((x.calls ?? x.count) == null || (x.calls ?? x.count) === "" || Number(x.calls ?? x.count) > 0) && ([x.p50_ms, x.p50Ms, x.ms, x.rawMs, x.p95_ms, x.p95Ms].some(fbSub) || (d === 0 && (fbStat(x.span, 1) || fbStat(x.last_7d, 1) || fbStat(x.last_5h, 1)))))));
+  const resolveMsFloor = (calls, extraVals) => (V9.WireTime?.resolveMsFloor ? V9.WireTime.resolveMsFloor(calls, extraVals) : ((Array.isArray(calls) && calls.some((c) => c && !isHandshakeCall(c, lastDeps) && fbSub(c.duration_ms ?? c.ms ?? c.latency_ms))) || (Array.isArray(extraVals) && extraVals.some((x) => fbStat(x))) ? 0.2 : 1)), getMsTicks = (fl) => (V9.WireTime?.getMsTicks ? V9.WireTime.getMsTicks(fl) : (fin(fl, 1) < 1 ? [0.2, 1, 10, 100, 1000, 10000, 100000, 1e6] : [1, 10, 100, 1000, 10000, 100000, 1e6]));
+  const collectDriftExtraVals = (mw) => { if (!mw || typeof mw !== "object") return []; const out = [], tb = mw.time_buckets, sk = Array.isArray(tb?.server_keys) ? tb.server_keys : Object.keys(mw.by_server || {}), push = (m) => (m instanceof Map ? Array.from(m.entries()) : (m && typeof m === "object" ? Object.entries(m) : [])).forEach(([k, v]) => { const sn = /^\d+$/.test(String(k)) ? (sk[Number(k)] || "") : k; if (v && typeof v === "object" && (!sn || !HS_WIRE_RE.test(String(sn)))) out.push(v); }); push(mw.by_server); push(tb?.server_horizons); if (Array.isArray(mw.top_subtools)) mw.top_subtools.forEach((r) => { if (r && !isHandshakeCall(r, lastDeps)) out.push(r); }); return out; };
   function buildLogYAxis(maxKb, t, axisFont) {
     if (V9.WireTime?.buildLogKbAxis) return V9.WireTime.buildLogKbAxis(maxKb, t, { axisFont });
-    const fl = V9.WireTime?.LOG_KB_FLOOR ?? 0.5, tgt = Math.max(50, fin(maxKb, 0) * 1.15), logMax = tgt > 1000 ? Math.ceil(tgt / 500) * 500 : ([50, 100, 200, 300, 500, 1000].find((s) => s >= tgt) || 1000);
+    const fl = kbFl(), tgt = Math.max(50, fin(maxKb, 0) * 1.15), logMax = tgt > 1000 ? Math.ceil(tgt / 500) * 500 : ([50, 100, 200, 300, 500, 1000].find((s) => s >= tgt) || 1000);
     return { type: "log", logBase: 10, min: fl, max: logMax, name: "KB (log)", nameGap: 8, nameTextStyle: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont }, axisLine: { show: false }, axisLabel: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont, margin: 8, hideOverlap: true }, splitLine: { show: true, lineStyle: { color: t.grid, type: "dashed" } } };
   }
   function buildDriftSeries(keys, calls, metaWire, anchorMs, t, yMax, opts) {
     if (state.showTrails === false || !V9.WireTime?.buildDriftTrajectorySeries) return [];
-    const o = opts || {}, fl = V9.WireTime?.LOG_KB_FLOOR ?? 0.5;
+    const o = opts || {}, fl = kbFl(), xf = fin(o.xMin, 0) > 0 ? Math.max(0.2, fin(o.xMin)) : resolveMsFloor(calls, collectDriftExtraVals(metaWire));
     if (o.mode === "server") {
       const callsBySrv = new Map(), srvMeta = new Map();
       (calls || []).forEach((c) => { const srv = parseSubtoolParts(c.tool || c.rpc || "", c.server || c.mcp_server || "").server, arr = callsBySrv.get(srv) || []; arr.push(c); callsBySrv.set(srv, arr); });
       if (metaWire?.by_server && typeof metaWire.by_server === "object") Object.entries(metaWire.by_server).forEach(([k, v]) => srvMeta.set(k, v));
-      return V9.WireTime.buildDriftTrajectorySeries([], callsBySrv, srvMeta, anchorMs, t, { mode: "server", wire: metaWire, calls, isProjectScoped: Boolean(o.isProjectScoped), serverFilter: state.serverFilter, showTrails: state.showTrails, useLogKb: true, spanLabel: "M", yMin: fl, yMax, xMin: 1, zBase: 5 });
+      return V9.WireTime.buildDriftTrajectorySeries([], callsBySrv, srvMeta, anchorMs, t, { mode: "server", wire: metaWire, calls, isProjectScoped: Boolean(o.isProjectScoped), serverFilter: state.serverFilter, showTrails: state.showTrails, useLogKb: true, spanLabel: "M", yMin: fl, yMax, xMin: xf, zBase: 5 });
     }
     const callsByKey = new Map(), metaByKey = new Map();
     (calls || []).forEach((c) => { const p = parseSubtoolParts(c.tool || c.rpc || "", c.server || c.mcp_server || ""), k = `${p.server}:${p.subtool}`, arr = callsByKey.get(k) || []; arr.push(c); callsByKey.set(k, arr); });
     (Array.isArray(metaWire?.top_subtools) ? metaWire.top_subtools : []).forEach((r) => { if (r) { const p = parseSubtoolParts(r.subtool || r.tool || "", r.server || ""); metaByKey.set(`${p.server}:${p.subtool}`, r); } });
-    return V9.WireTime.buildDriftTrajectorySeries(keys || [], callsByKey, metaByKey, anchorMs, t, { mode: "subtool", spanLabel: "M", yMin: fl, yMax, xMin: 1, zBase: 5, showTrails: state.showTrails, useLogKb: true, ...o });
+    return V9.WireTime.buildDriftTrajectorySeries(keys || [], callsByKey, metaByKey, anchorMs, t, { mode: "subtool", spanLabel: "M", yMin: fl, yMax, zBase: 5, showTrails: state.showTrails, useLogKb: true, ...o, xMin: xf });
   }
   const attachCapMarkLine = (series, capLine) => { const target = capLine && (series.find((s) => s.type === "scatter" && Array.isArray(s.data) && s.data.length > 0) || series.find((s) => s.type === "scatter") || series[0]); if (target) target.markLine = capLine; };
-  const makeCapMarkLine = (t, showCap) => (!showCap ? null : { silent: true, symbol: "none", lineStyle: { color: t.gemDanger, type: "dashed", width: 1.4 }, data: [{ yAxis: 20, label: { formatter: "20 KB Gemini cap", position: "insideEndTop", distance: 6, color: t.gemDanger, fontSize: sfs(11), fontWeight: 600, backgroundColor: t.surface, borderColor: t.gemDanger, borderWidth: 1, padding: [2, 6], borderRadius: 3, textBorderColor: t.surface, textBorderWidth: 3 } }] });
+  const makeCapMarkLine = (t, showCap) => (!showCap ? null : { silent: true, symbol: "none", lineStyle: { color: t.gemDanger, type: "dashed", width: 1.8 }, data: [{ yAxis: 20, label: { formatter: "20 KB Gemini cap", position: "insideEndTop", distance: 6, color: t.gemDanger, fontSize: sfs(11), fontWeight: 600, backgroundColor: t.surface, borderColor: t.gemDanger, borderWidth: 1, padding: [2, 6], borderRadius: 3, textBorderColor: t.surface, textBorderWidth: 3 } }] });
   const filterActiveCalls = (allCalls) => { const srvF = state.serverFilter.trim().toLowerCase(); return !srvF ? allCalls : allCalls.filter((c) => parseSubtoolParts(c.tool || c.rpc || "", c.server || c.mcp_server || "").server.toLowerCase() === srvF); };
   function buildWireTooltip(d) {
     if (d?.isDriftStop) return "";
-    const v = Array.isArray(d) ? d : (Array.isArray(d?.value) ? d.value : [1, 0]);
+    const v = Array.isArray(d) ? d : (Array.isArray(d?.value) ? d.value : [msDefFl(), 0]);
     if (d?.isMedian) {
       const gemLine = d.gemCalls > 0 ? `<br>Gemini &le;20 KB: ${fmtPct(d.gemPct)} (${fmtNum(d.gemOver)} over of ${fmtNum(d.gemCalls)})` : "<br>Local IDE transport (no 20 KB cap)";
       return `<strong>M &middot; ${esc(d.tool)}</strong> (${esc(d.server)})<br>${fmtNum(d.calls)} calls<br>Latency P50 ${fmtMs(d.p50Ms)} ms &middot; P95 ${fmtMs(d.p95Ms)} ms &middot; Max ${fmtMs(d.maxMs)} ms<br>Payload P50 ${fin(d.p50Kb).toFixed(2)} KB &middot; P95 ${fin(d.p95Kb).toFixed(2)} KB &middot; Max ${fin(d.maxKb).toFixed(2)} KB${gemLine}`;
     }
-    const kbVal = fin(d?.rawKb ?? (v.length >= 3 ? v[2] : v[1])), msVal = Math.round(fin(d?.rawMs ?? (v.length >= 4 ? v[3] : v[0])));
+    const kbVal = fin(d?.rawKb ?? (v.length >= 3 ? v[2] : v[1])), msVal = fmtMs(d?.rawMs ?? (v.length >= 4 ? v[3] : v[0]));
     return `<strong>${esc(d?.tool || "rpc")}</strong><br>${esc(d?.product || "MCP Client")}${d?.overCap ? " &middot; Over 20 KB Gemini cap" : ""}<br>${kbVal.toFixed(2)} KB &middot; ${msVal} ms`;
   }
-  function buildSelectedSeries(calls, t, symSz, selKeys, anchorMs, metaWire, scopeCtx, yMax) {
-    const selSet = new Set(selKeys), showCalls = state.showCalls !== false, bgPts = [], groups = new Map(), statsMap = new Map();
+  function buildSelectedSeries(calls, t, symSz, selKeys, anchorMs, metaWire, scopeCtx, yMax, xMin) {
+    const xf = fin(xMin, 0) > 0 ? Math.max(0.2, fin(xMin)) : resolveMsFloor(calls, collectDriftExtraVals(metaWire)), selSet = new Set(selKeys), showCalls = state.showCalls !== false, bgPts = [], groups = new Map(), statsMap = new Map();
     calls.forEach((c) => {
-      const p = parseSubtoolParts(c.tool || c.rpc || "", c.server || c.mcp_server || ""), key = `${p.server}:${p.subtool}`, r0 = callMs(c), ms = Math.max(1, r0 || 1), kb = callKb(c), plotKb = clampLogKb(kb), isGem = classifyTransport(c.product || c.client || "") === "gemini_cap", overCap = isGem && isOver20(c, kb), op = recOpacity(c, anchorMs);
+      const p = parseSubtoolParts(c.tool || c.rpc || "", c.server || c.mcp_server || ""), key = `${p.server}:${p.subtool}`, r0 = callMs(c), ms = Math.max(xf, Number.isFinite(r0) ? r0 : xf), kb = callKb(c), plotKb = clampLogKb(kb), isGem = classifyTransport(c.product || c.client || "") === "gemini_cap", overCap = isGem && isOver20(c, kb), op = recOpacity(c, anchorMs);
       const pt = { value: [ms, plotKb, kb, r0], rawKb: kb, rawMs: r0, tool: p.subtool, product: isGem ? "Gemini Web / Cloud" : "Antigravity IDE", overCap };
       if (!selSet.has(key)) { if (showCalls) bgPts.push(pt); return; }
       if (!groups.has(key)) { groups.set(key, []); statsMap.set(key, { server: p.server, subtool: p.subtool, ms: [], kb: [], gemCalls: 0, ideCalls: 0, gemOver: 0 }); }
@@ -241,9 +244,9 @@
       const pts = groups.get(key), st = statsMap.get(key), col = colMap.get(key) || t.ide; if (!st?.ms.length) return;
       st.ms.sort((a, b) => a - b); st.kb.sort((a, b) => a - b); const p50Ms = pctLinear(st.ms, 0.5), p50Kb = pctLinear(st.kb, 0.5); legendData.push(st.subtool);
       series.push({ name: st.subtool, type: "scatter", symbolSize: Math.max(symSz + 1.5, 6), large: false, z: 5, itemStyle: { color: col, opacity: 0.9 }, data: showCalls ? (pts || []) : [] });
-      medianPts.push({ value: [Math.max(1, p50Ms), clampLogKb(p50Kb), p50Kb, p50Ms], rawKb: p50Kb, rawMs: p50Ms, isMedian: true, tool: st.subtool, server: st.server, calls: st.ms.length, p50Ms, p95Ms: pctLinear(st.ms, 0.95), maxMs: st.ms[st.ms.length - 1] || 0, p50Kb, p95Kb: pctLinear(st.kb, 0.95), maxKb: st.kb[st.kb.length - 1] || 0, gemCalls: st.gemCalls, gemOver: st.gemOver, gemPct: st.gemCalls > 0 ? ((st.gemCalls - st.gemOver) / st.gemCalls) * 100 : null, itemStyle: { color: t.surface, borderColor: col, borderWidth: 2.2 }, label: { show: true, formatter: "M", color: col, fontWeight: 700, fontSize: 10, position: "inside" } });
+      medianPts.push({ value: [Math.max(xf, Number.isFinite(p50Ms) ? p50Ms : xf), clampLogKb(p50Kb), p50Kb, p50Ms], rawKb: p50Kb, rawMs: p50Ms, isMedian: true, tool: st.subtool, server: st.server, calls: st.ms.length, p50Ms, p95Ms: pctLinear(st.ms, 0.95), maxMs: st.ms[st.ms.length - 1] || 0, p50Kb, p95Kb: pctLinear(st.kb, 0.95), maxKb: st.kb[st.kb.length - 1] || 0, gemCalls: st.gemCalls, gemOver: st.gemOver, gemPct: st.gemCalls > 0 ? ((st.gemCalls - st.gemOver) / st.gemCalls) * 100 : null, itemStyle: { color: t.surface, borderColor: col, borderWidth: 2.2 }, label: { show: true, formatter: "M", color: col, fontWeight: 700, fontSize: 10, position: "inside" } });
     });
-    const drift = buildDriftSeries(selKeys, calls, metaWire, anchorMs, t, yMax, { mode: "subtool", resting: false, colorByKey: colMap, colorMap: colMap, useLogKb: true, isProjectScoped: Boolean(scopeCtx?.isProjectScoped) });
+    const drift = buildDriftSeries(selKeys, calls, metaWire, anchorMs, t, yMax, { mode: "subtool", resting: false, colorByKey: colMap, colorMap: colMap, useLogKb: true, xMin: xf, isProjectScoped: Boolean(scopeCtx?.isProjectScoped) });
     if (drift.length) drift.forEach((ds) => series.push(ds)); else if (state.showTrails !== false && medianPts.length) series.push({ name: "Median", type: "scatter", symbol: "circle", symbolSize: 20, z: 6, data: medianPts });
     attachCapMarkLine(series, makeCapMarkLine(t, true)); return { series, legendData };
   }
@@ -253,10 +256,10 @@
     const out = REC_TIERS.filter(([k]) => buckets[k].length).map(([k, op]) => ({ ...base, itemStyle: { color, opacity: op }, data: buckets[k] }));
     return out.length ? out : [{ ...base, itemStyle: { color }, data: [] }];
   }
-  function buildDefaultSeries(calls, t, symSz, isLarge, anchorMs, metaWire, scopeCtx, yMax) {
-    const showCalls = state.showCalls !== false, idePts = [], gemOkPts = [], gemOverPts = [], ideBuckets = { older: [], "7d": [], "5h": [] }, gemBuckets = { older: [], "7d": [], "5h": [] }; let hasIde = false, hasGemOk = false, hasGemOver = false;
+  function buildDefaultSeries(calls, t, symSz, isLarge, anchorMs, metaWire, scopeCtx, yMax, xMin) {
+    const xf = fin(xMin, 0) > 0 ? Math.max(0.2, fin(xMin)) : resolveMsFloor(calls, collectDriftExtraVals(metaWire)), showCalls = state.showCalls !== false, idePts = [], gemOkPts = [], gemOverPts = [], ideBuckets = { older: [], "7d": [], "5h": [] }, gemBuckets = { older: [], "7d": [], "5h": [] }; let hasIde = false, hasGemOk = false, hasGemOver = false;
     for (let i = 0; i < calls.length; i += 1) {
-      const c = calls[i], rawMs = callMs(c), ms = Math.max(1, rawMs || 1), kb = callKb(c), plotKb = clampLogKb(kb), isGem = classifyTransport(c.product || c.client || "") === "gemini_cap", over = isGem && isOver20(c, kb);
+      const c = calls[i], rawMs = callMs(c), ms = Math.max(xf, Number.isFinite(rawMs) ? rawMs : xf), kb = callKb(c), plotKb = clampLogKb(kb), isGem = classifyTransport(c.product || c.client || "") === "gemini_cap", over = isGem && isOver20(c, kb);
       if (isGem) { if (over) hasGemOver = true; else hasGemOk = true; } else hasIde = true; if (!showCalls) continue;
       const info = recInfo(c, anchorMs), ptBase = { value: [ms, plotKb, kb, rawMs], rawKb: kb, rawMs, tool: c.tool || c.rpc || "rpc", product: isGem ? "Gemini Web / Cloud" : "Antigravity IDE" }, pt = isLarge ? ptBase : { ...ptBase, itemStyle: { opacity: info.opacity } };
       if (isGem) { if (over) gemOverPts.push({ ...ptBase, overCap: true, itemStyle: { opacity: info.opacity } }); else if (isLarge) gemBuckets[info.tier].push(pt); else gemOkPts.push(pt); } else if (isLarge) ideBuckets[info.tier].push(pt); else idePts.push(pt);
@@ -265,24 +268,24 @@
     if (incIde) { makeTieredSeries("Antigravity IDE", t.ide, idePts, ideBuckets, isLarge, symSz).forEach((s) => series.push(s)); legendData.push("Antigravity IDE"); }
     if (incGem) { makeTieredSeries("Gemini Web / Cloud", t.gemOk, gemOkPts, gemBuckets, isLarge, symSz).forEach((s) => series.push(s)); legendData.push("Gemini Web / Cloud"); }
     if (hasGemOver) { series.push({ name: "Gemini >20 KB", type: "scatter", symbolSize: Math.max(symSz + 2.5, 7), z: 4, itemStyle: { color: t.gemDanger, borderColor: t.surface, borderWidth: 1 }, data: showCalls ? gemOverPts : [] }); legendData.push("Gemini >20 KB"); }
-    buildDriftSeries(null, calls, metaWire, anchorMs, t, yMax, { mode: "server", isProjectScoped: Boolean(scopeCtx?.isProjectScoped) }).forEach((ds) => series.push(ds));
+    buildDriftSeries(null, calls, metaWire, anchorMs, t, yMax, { mode: "server", xMin: xf, isProjectScoped: Boolean(scopeCtx?.isProjectScoped) }).forEach((ds) => series.push(ds));
     attachCapMarkLine(series, makeCapMarkLine(t, true)); return { series, legendData };
   }
   function buildWireScatterOption(b, tokens, cardW) {
     const wire = b?.wire_telemetry || {}, scopeCtx = resolveScopeCtx(b, lastDeps), { nonHsCount, scopedCalls: allCalls } = getScopedWireCalls(wire, scopeCtx, lastDeps);
     if (!nonHsCount) return { warmupCount: 0, opt: null, emptyMsg: "Warming up \u2014 0 samples collected" };
     if (!allCalls.length) return { warmupCount: 0, opt: null, emptyMsg: "0 repo-scoped samples" };
-    let allMaxKb = 0; for (let i = 0; i < allCalls.length; i += 1) { const kb = callKb(allCalls[i]); if (kb > allMaxKb) allMaxKb = kb; }
+    let allMaxKb = 0, allMaxMs = 0; for (let i = 0; i < allCalls.length; i += 1) { const kb = callKb(allCalls[i]), ms = callMs(allCalls[i]); if (kb > allMaxKb) allMaxKb = kb; if (ms > allMaxMs) allMaxMs = ms; }
     const calls = filterActiveCalls(allCalls); if (!calls.length) return { warmupCount: 0, opt: null, emptyMsg: "No wire calls match active filters" };
     const t = readTokens(tokens), n = calls.length, symSz = n > 2000 ? 4 : (n > 500 ? 5.5 : 8.5), narrow = Number(cardW || 600) < 480, axisFont = readCss("--font-mono", "monospace");
-    const anchorMs = resolveAnchorMs(wire, calls), visSel = visibleSelectedKeys(calls), metaWire = !scopeCtx.isProjectScoped ? wire : null, yAxis = buildLogYAxis(allMaxKb, t, axisFont);
-    const { series, legendData } = visSel.length > 0 ? buildSelectedSeries(calls, t, symSz, visSel, anchorMs, metaWire, scopeCtx, yAxis.max) : buildDefaultSeries(calls, t, symSz, n >= 600, anchorMs, metaWire, scopeCtx, yAxis.max);
+    const anchorMs = resolveAnchorMs(wire, calls), visSel = visibleSelectedKeys(calls), metaWire = !scopeCtx.isProjectScoped ? wire : null, yAxis = buildLogYAxis(allMaxKb, t, axisFont), xMin = resolveMsFloor(allCalls, collectDriftExtraVals(metaWire));
+    const { series, legendData } = visSel.length > 0 ? buildSelectedSeries(calls, t, symSz, visSel, anchorMs, metaWire, scopeCtx, yAxis.max, xMin) : buildDefaultSeries(calls, t, symSz, n >= 600, anchorMs, metaWire, scopeCtx, yAxis.max, xMin);
     const opt = {
       animation: false, independentXSpan: true, yUnit: "wire_kb", backgroundColor: "transparent",
       legend: { show: true, top: 2, right: 12, itemWidth: 8, itemHeight: 8, icon: "circle", selectedMode: false, textStyle: { color: t.sub, fontSize: sfs(narrow ? 10 : 11), fontFamily: axisFont }, data: legendData },
       tooltip: { trigger: "item", confine: true, backgroundColor: t.elev, borderColor: t.spine, textStyle: { color: t.text, fontSize: sfs(12) }, formatter: (p) => buildWireTooltip(p?.data) },
       grid: { left: narrow ? 48 : 54, right: narrow ? 42 : 44, top: 34, bottom: 44, containLabel: false },
-      xAxis: { type: "log", name: "latency", nameLocation: "middle", nameGap: 24, min: 1, nameTextStyle: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont }, axisLine: { lineStyle: { color: t.spine } }, axisLabel: { color: t.muted, fontSize: sfs(narrow ? 10 : 11), fontFamily: axisFont, hideOverlap: true, formatter: (v) => { const n0 = Number(v || 0); return n0 >= 1000 ? `${Number((n0 / 1000).toFixed(2))}s` : (Math.round(n0) === 0 ? "0" : `${Math.round(n0)}ms`); } }, splitLine: { show: true, lineStyle: { color: t.grid, type: "dashed", opacity: 0.65 } } },
+      xAxis: (() => { const xTgt = Math.max(10, allMaxMs * 1.15), xMax = xTgt > 1e6 ? Math.ceil(xTgt / 1e6) * 1e6 : ([10, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1e6].find((s) => s >= xTgt) || 1e6), xTicks = getMsTicks(xMin).filter((v) => v >= xMin && v <= xMax), fmtX = V9.WireTime?.fmtMsTick || ((v) => { const n0 = fin(v, 0); return n0 >= 1000 ? `${Number((n0 / 1000).toFixed(1))}s` : (n0 <= 0 ? "0" : `${n0 < 1 ? Number(n0.toFixed(2)) : Math.round(n0)}ms`); }); return { type: "log", logBase: 10, name: "latency", nameLocation: "middle", nameGap: 24, min: xMin, max: xMax, nameTextStyle: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont }, axisLine: { lineStyle: { color: t.spine } }, axisTick: { show: false, customValues: xTicks }, axisLabel: { customValues: xTicks, color: t.muted, fontSize: sfs(narrow ? 10 : 11), fontFamily: axisFont, hideOverlap: true, formatter: fmtX }, splitLine: { show: true, lineStyle: { color: t.grid, type: "dashed", opacity: 0.65 } } }; })(),
       yAxis, series,
     };
     return { warmupCount: n, opt, emptyMsg: "" };

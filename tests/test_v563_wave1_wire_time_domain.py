@@ -313,7 +313,7 @@ console.log(JSON.stringify({
 """)
     assert res["tiers"]["recent"]["opacity"] == 0.95 and res["tiers"]["week"]["opacity"] == 0.45
     assert res["tiers"]["older"]["opacity"] == 0.16 and res["tiers"]["missing"]["opacity"] == 0.95
-    assert res["med"]["ms"] == 1
+    assert res["med"]["ms"] == 0.2
     assert res["driftTypes"] == ["lines", "scatter"] and res["driftOffLen"] == 0
     assert all(p["isDriftStop"] is True and p["isMedian"] is True and p["horizonLabel"] for p in res["driftPt"])
     assert "<script>" not in res["driftTip"] and "&lt;script&gt;" in res["driftTip"] and "&lt;bad&gt;" in res["driftTip"]
@@ -322,8 +322,8 @@ console.log(JSON.stringify({
     assert res["volOvNames"] == ["P95 KB", "P95 ms"]
     assert res["volMultiNames"] == ["a", "praxis_b"] and res["volMultiStacks"] == ["wire", "wire"]
     assert res["volFallbackCalls"] == 3
-    assert res["kbLogX"] == "time" and res["kbLogAx"] == {"type": "log", "min": 0.5, "max": 50, "name": "KB (log)"}
-    assert res["kbHighAx"]["type"] == "log" and res["kbHighAx"]["min"] == 0.5 and res["kbHighAx"]["max"] >= 100 and res["kbHighAx"]["name"] == "KB (log)"
+    assert res["kbLogX"] == "time" and res["kbLogAx"] == {"type": "log", "min": 0.1, "max": 50, "name": "KB (log)"}
+    assert res["kbHighAx"]["type"] == "log" and res["kbHighAx"]["min"] == 0.1 and res["kbHighAx"]["max"] >= 100 and res["kbHighAx"]["name"] == "KB (log)"
     assert res["kbMarkLine"] == 20 and res["kbMarkLbl"] == "20 KB Gemini cap"
     assert sorted(res["kbDotOps"]) == [0.16, 0.95] and res["kbNoCallsTypes"] == ["line", "line"]
     for tok in ("All", "agy-nexus", "agy-praxis", "Calls", "Off", "Trajectories"):

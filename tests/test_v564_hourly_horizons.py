@@ -52,7 +52,8 @@ def test_v564_hourly_horizons_schema_and_totals() -> None:
     expected_top = {
         "hours", "is_live", "has_last_7d", "has_last_5h", "now_hour",
         "has_6h_interpolated", "interpolated_6h_share_pct", "active_days_count",
-        "active_days_by_hour", "totals", "by_model", "dayparts",
+        "active_days_by_hour", "has_automated", "automated_pct", "next_5h_reset",
+        "totals", "by_mode", "by_model", "dayparts",
     }
     assert expected_top <= set(res.keys())
     assert len(res["hours"]) == 24
@@ -375,4 +376,104 @@ def test_v564_sanitize_hourly_horizons_strips_unknown_and_nonfinite() -> None:
     assert clean["dayparts"][0]["steps_span_avg"] == 12.35
     assert clean["by_model"]["hydrogen"]["tokens_span_avg"][2] == 55.68
     json.dumps(clean, allow_nan=False)
+
+
+def test_v566_hourly_horizons_by_mode_and_clamping() -> None:
+    """Verify by_mode manual/automated split, clamping against totals, has_automated, and automated_pct."""
+    today = date(2026, 12, 30)
+    d1 = (today - timedelta(days=2)).isoformat()
+    d2 = today.isoformat()
+    start_d = today - timedelta(days=6)
+
+    s1_steps = {f"{d1}T09": 10, f"{d2}T09": 10, f"{d2}T14": 10}
+    s1_toks = {f"{d1}T09": 10000, f"{d2}T09": 10000, f"{d2}T14": 10000}
+    # Hour 09 averages 5/10 automated; hour 14 exceeds total and clamps; hour 18 has no total slot.
+    s1_auto_steps = {f"{d1}T09": 4, f"{d2}T09": 6, f"{d2}T14": 25, f"{d2}T18": 50}
+    s1_auto_toks = {f"{d1}T09": 4000, f"{d2}T09": 6000, f"{d2}T14": 30000, f"{d2}T18": 50000}
+
+    res = compute_hourly_horizons(
+        s1_steps, s1_toks, start_d, today, today, 14,
+        s1_auto_steps=s1_auto_steps, s1_auto_toks=s1_auto_toks,
+    )
+    assert res["has_automated"] is True
+    assert res["automated_pct"] == 66.7
+    assert set(res["by_mode"].keys()) == {"manual", "automated"}
+    man, auto = res["by_mode"]["manual"], res["by_mode"]["automated"]
+    assert man["label"] == "Manual / Interactive" and auto["label"] == "Automated"
+    assert len(man["tokens_span_avg"]) == 24 and len(auto["tokens_span_avg"]) == 24
+    assert len(man["steps_span_avg"]) == 24 and len(auto["steps_span_avg"]) == 24
+
+    assert auto["tokens_span_avg"][9] == 5000.0 and man["tokens_span_avg"][9] == 5000.0
+    assert auto["steps_span_avg"][9] == 5.0 and man["steps_span_avg"][9] == 5.0
+    assert auto["tokens_span_avg"][14] == 10000.0 and man["tokens_span_avg"][14] == 0.0
+    assert auto["steps_span_avg"][14] == 10.0 and man["steps_span_avg"][14] == 0.0
+    assert auto["tokens_span_avg"][18] == 0.0 and auto["steps_span_avg"][18] == 0.0
+
+    no_auto = compute_hourly_horizons(s1_steps, s1_toks, start_d, today, today, 14)
+    assert no_auto["has_automated"] is False
+    assert no_auto["automated_pct"] == 0.0
+    assert all(v == 0.0 for v in no_auto["by_mode"]["automated"]["tokens_span_avg"])
+    assert no_auto["by_mode"]["manual"]["tokens_span_avg"][9] == 10000.0
+
+
+def test_v566_hourly_horizons_next_5h_reset_and_daypart_auto_fields() -> None:
+    """Verify next_5h_reset gating on is_live and daypart automated_*/is_reset fields."""
+    today = date(2026, 12, 30)
+    cur_d = today.isoformat()
+    start_d = today - timedelta(days=5)
+    s1_steps = {f"{cur_d}T03": 10, f"{cur_d}T09": 20, f"{cur_d}T14": 10}
+    s1_toks = {f"{cur_d}T03": 1000, f"{cur_d}T09": 2000, f"{cur_d}T14": 4000}
+    s1_auto_steps = {f"{cur_d}T03": 6, f"{cur_d}T14": 5}
+    s1_auto_toks = {f"{cur_d}T03": 750, f"{cur_d}T14": 1000}
+    reset_meta = {
+        "daypart_id": "afternoon", "reset_hour": 16, "reset_minute": 30,
+        "hour_float": 16.5, "remaining_seconds": 5400, "is_ahead_today": True,
+    }
+
+    live = compute_hourly_horizons(
+        s1_steps, s1_toks, start_d, today, today, 14, is_live_window=True,
+        s1_auto_steps=s1_auto_steps, s1_auto_toks=s1_auto_toks, next_5h_reset=reset_meta,
+    )
+    assert live["next_5h_reset"] == reset_meta
+    dps = {dp["id"]: dp for dp in live["dayparts"]}
+    req_dp_keys = {
+        "automated_tokens_span_avg", "manual_tokens_span_avg",
+        "automated_steps_span_avg", "automated_pct", "is_reset",
+    }
+    for dp in live["dayparts"]:
+        assert req_dp_keys <= set(dp.keys())
+
+    assert dps["overnight"]["automated_tokens_span_avg"] == 750.0
+    assert dps["overnight"]["manual_tokens_span_avg"] == 250.0
+    assert dps["overnight"]["automated_steps_span_avg"] == 6.0
+    assert dps["overnight"]["automated_pct"] == 75.0
+    assert dps["overnight"]["is_reset"] is False
+
+    assert dps["morning"]["automated_tokens_span_avg"] == 0.0
+    assert dps["morning"]["manual_tokens_span_avg"] == 2000.0
+    assert dps["morning"]["automated_steps_span_avg"] == 0.0
+    assert dps["morning"]["automated_pct"] == 0.0
+    assert dps["morning"]["is_reset"] is False
+
+    assert dps["afternoon"]["automated_tokens_span_avg"] == 1000.0
+    assert dps["afternoon"]["manual_tokens_span_avg"] == 3000.0
+    assert dps["afternoon"]["automated_steps_span_avg"] == 5.0
+    assert dps["afternoon"]["automated_pct"] == 25.0
+    assert dps["afternoon"]["is_reset"] is True
+
+    assert dps["evening"]["automated_tokens_span_avg"] == 0.0
+    assert dps["evening"]["manual_tokens_span_avg"] == 0.0
+    assert dps["evening"]["automated_steps_span_avg"] == 0.0
+    assert dps["evening"]["automated_pct"] == 0.0
+    assert dps["evening"]["is_reset"] is False
+
+    hist = compute_hourly_horizons(
+        s1_steps, s1_toks, start_d, today - timedelta(days=1), today, 14,
+        is_live_window=False, s1_auto_steps=s1_auto_steps, s1_auto_toks=s1_auto_toks,
+        next_5h_reset=reset_meta,
+    )
+    assert hist["is_live"] is False
+    assert hist["next_5h_reset"] is None
+    assert all(dp["is_reset"] is False for dp in hist["dayparts"])
+
 

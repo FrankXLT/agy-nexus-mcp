@@ -101,11 +101,16 @@ def _default_parse_subtool_key(rec: dict[str, Any]) -> tuple[str, str]:
 
 
 def _rec_kb(rec: dict[str, Any]) -> float:
+    raw_bytes = rec.get("bytes")
+    if raw_bytes is not None and not isinstance(raw_bytes, bool):
+        b = _safe_float(raw_bytes, math.nan)
+        if math.isfinite(b) and b >= 0.0:
+            return round(b / 1024.0, 3)
     if rec.get("kb") is not None:
         kb = _safe_float(rec.get("kb"), math.nan)
         if math.isfinite(kb):
             return max(0.0, kb)
-    return round(max(0, _safe_int(rec.get("bytes"), 0)) / 1024.0, 2)
+    return 0.0
 
 
 def _rec_under_20kb(rec: dict[str, Any], kb: float) -> bool:
@@ -145,10 +150,10 @@ def build_top_subtools(
             "product": g["prods"].most_common(1)[0][0], "transport": _transport_rollup(gc, ic),
             "calls": g["calls"], "bytes": g["bytes"],
             "wire_share_pct": round((g["bytes"] / tot_b * 100.0) if tot_b > 0 else (g["calls"] / max(1, tot_c) * 100.0), 1),
-            "avg_kb": round(g["kb"] / g["calls"], 2), "max_kb": round(g["mkb"], 2),
-            "p50_kb": round(_percentile(kb_s, 50.0), 2), "p95_kb": round(_percentile(kb_s, 95.0), 2),
-            "avg_ms": round(g["ms"] / g["calls"], 1), "max_ms": round(g["mms"], 1),
-            "p50_ms": round(_percentile(ms_s, 50.0), 1), "p95_ms": round(_percentile(ms_s, 95.0), 1),
+            "avg_kb": round(g["kb"] / g["calls"], 3), "max_kb": round(g["mkb"], 3),
+            "p50_kb": round(_percentile(kb_s, 50.0), 3), "p95_kb": round(_percentile(kb_s, 95.0), 3),
+            "avg_ms": round(g["ms"] / g["calls"], 2), "max_ms": round(g["mms"], 2),
+            "p50_ms": round(_percentile(ms_s, 50.0), 2), "p95_ms": round(_percentile(ms_s, 95.0), 2),
             "under_20kb_pct": round(g["u20"] / g["calls"] * 100.0, 1),
             "gemini_calls": gc, "local_ide_calls": ic, "gemini_over_20kb_count": g["gem_over"],
             "gemini_under_20kb_pct": round((g["gem_u20"] / gc) * 100.0, 1) if gc > 0 else None,
@@ -278,7 +283,7 @@ def _pick_evenly_spaced(indices: list[int], count: int) -> list[int]:
 def _enrich_window_call(r: dict[str, Any], eff_prod: Callable[[dict[str, Any]], str]) -> dict[str, Any]:
     prod = eff_prod(r)
     srv, _ = _default_parse_subtool_key(r)
-    return {**r, "product": prod, "server": srv, "transport": classify_wire_transport(prod)}
+    return {**r, "kb": _rec_kb(r), "product": prod, "server": srv, "transport": classify_wire_transport(prod)}
 
 
 def _select_window_calls(tool_recs: list[dict[str, Any]], eff_lim: int, eff_prod: Callable[[dict[str, Any]], str]) -> list[dict[str, Any]]:
@@ -325,11 +330,11 @@ def _aggregate_wire_records(tool_recs: list[dict[str, Any]], eff_prod: Callable[
             if not u20:
                 ide_over += 1
     by_server = {
-        srv: {"calls": v["calls"], "bytes": v["bytes"], "kb": round(v["bytes"] / 1024.0, 2), "transport": _transport_rollup(v["gemini_calls"], v["local_ide_calls"]), "gemini_calls": v["gemini_calls"], "local_ide_calls": v["local_ide_calls"], "gemini_over_20kb_calls": v["gemini_over_20kb_calls"]}
+        srv: {"calls": v["calls"], "bytes": v["bytes"], "kb": round(v["bytes"] / 1024.0, 3), "transport": _transport_rollup(v["gemini_calls"], v["local_ide_calls"]), "gemini_calls": v["gemini_calls"], "local_ide_calls": v["local_ide_calls"], "gemini_over_20kb_calls": v["gemini_over_20kb_calls"]}
         for srv, v in sorted(srv_acc.items(), key=lambda kv: (-kv[1]["calls"], -kv[1]["bytes"], kv[0]))
     }
     return {
-        "avg_kb": round(sum(kb_vals) / len(kb_vals), 2), "max_kb": round(max(kb_vals), 2),
+        "avg_kb": round(sum(kb_vals) / len(kb_vals), 3), "max_kb": round(max(kb_vals), 3),
         "total_mcp_tokens": tot_tokens, "budget_compliance_pct": round((compliant / len(tool_recs)) * 100.0, 1),
         "gemini_calls": gem_calls, "gemini_over_20kb_calls": gem_over,
         "gemini_compliance_pct": round(((gem_calls - gem_over) / gem_calls) * 100.0, 1) if gem_calls > 0 else 100.0,

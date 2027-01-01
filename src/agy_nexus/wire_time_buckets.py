@@ -65,10 +65,10 @@ def _compute_pcts(
     if not ms_vals and not kb_vals:
         return None, None, None, None
     ms_s, kb_s = sorted(ms_vals), sorted(kb_vals)
-    p50_ms = round(max(0.0, pct_fn(ms_s, 50.0)), 1) if ms_s else None
-    p95_ms = round(max(0.0, pct_fn(ms_s, 95.0)), 1) if ms_s else None
-    p50_kb = round(max(0.0, pct_fn(kb_s, 50.0)), 2) if kb_s else None
-    p95_kb = round(max(0.0, pct_fn(kb_s, 95.0)), 2) if kb_s else None
+    p50_ms = round(max(0.0, pct_fn(ms_s, 50.0)), 2) if ms_s else None
+    p95_ms = round(max(0.0, pct_fn(ms_s, 95.0)), 2) if ms_s else None
+    p50_kb = round(max(0.0, pct_fn(kb_s, 50.0)), 3) if kb_s else None
+    p95_kb = round(max(0.0, pct_fn(kb_s, 95.0)), 3) if kb_s else None
     return p50_ms, p95_ms, p50_kb, p95_kb
 
 
@@ -244,7 +244,7 @@ def _roll_resolution(
     col_res = {
         "step_hours": STEP_HOURS[res], "dates": dates,
         "ide_calls": g_ide_c, "gem_ok_calls": g_gem_ok_c, "gem_over_calls": g_gem_over_c,
-        "ide_kb": [round(x, 1) for x in g_ide_kb_sum], "gem_kb": [round(x, 1) for x in g_gem_kb_sum],
+        "ide_kb": [round(x, 3) for x in g_ide_kb_sum], "gem_kb": [round(x, 3) for x in g_gem_kb_sum],
         "p50_ms": p50_ms_l, "p95_ms": p95_ms_l, "p50_kb": p50_kb_l, "p95_kb": p95_kb_l,
         "ide_p50_ms": ide_p50_ms_l, "ide_p95_ms": ide_p95_ms_l, "gem_p50_ms": gem_p50_ms_l, "gem_p95_ms": gem_p95_ms_l,
         "ide_p50_kb": ide_p50_kb_l, "ide_p95_kb": ide_p95_kb_l, "gem_p50_kb": gem_p50_kb_l, "gem_p95_kb": gem_p95_kb_l,

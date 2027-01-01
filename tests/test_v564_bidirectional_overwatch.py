@@ -29,6 +29,9 @@ COMPANION_FILES = (
     "web/v9/v9_bidirectional_plot.js",
     "web/v9/v9_opposing_caliper.js",
     "web/v9/v9_cadence_linear.js",
+    "web/v9/v9_cadence_rhythm.css",
+    "web/v9/v9_cadence_rhythm.js",
+    "web/v9/v9_demo_cadence.js",
 )
 
 
@@ -73,12 +76,16 @@ def test_bundle_specs_and_pwa_assets_registration() -> None:
     css_list = list(specs["v9_studio_css"][1])
     js_list = list(specs["v9_studio_js"][1])
 
-    bidir_css = "web/v9/v9_bidirectional.css"
-    assert bidir_css in css_list
+    bidir_css, rhythm_css = "web/v9/v9_bidirectional.css", "web/v9/v9_cadence_rhythm.css"
+    assert bidir_css in css_list and rhythm_css in css_list
+    assert css_list.index(rhythm_css) > css_list.index(bidir_css)
     for prior_css in ("web/v9/v9_tables_singleline.css", "web/v9/v9_billing_unified.css"):
         assert css_list.index(bidir_css) > css_list.index(prior_css), f"{bidir_css} must load after {prior_css}"
 
-    js_companions = ("web/v9/v9_bidirectional_plot.js", "web/v9/v9_opposing_caliper.js", "web/v9/v9_cadence_linear.js")
+    js_companions = (
+        "web/v9/v9_bidirectional_plot.js", "web/v9/v9_opposing_caliper.js",
+        "web/v9/v9_demo_cadence.js", "web/v9/v9_cadence_rhythm.js", "web/v9/v9_cadence_linear.js",
+    )
     js_consumers = ("web/v9/v9_charts.js", "web/v9/v9_billing.js", "web/v9/v9_billing_pool_chart.js", "web/v9/v9_workload_tables.js", "web/v9/v9_workload_unified.js")
     for comp in js_companions:
         assert comp in js_list
@@ -87,9 +94,12 @@ def test_bundle_specs_and_pwa_assets_registration() -> None:
 
     pwa_keys = list(PWA_ASSETS.keys())
     assert PWA_ASSETS.get("v9/v9_bidirectional.css", b"").startswith(b"text/css")
+    assert PWA_ASSETS.get("v9/v9_cadence_rhythm.css", b"").startswith(b"text/css")
+    assert pwa_keys.index("v9/v9_cadence_rhythm.css") > pwa_keys.index("v9/v9_bidirectional.css")
     for prior in ("v9/v9_tables_singleline.css", "v9/v9_billing_unified.css"):
         assert pwa_keys.index("v9/v9_bidirectional.css") > pwa_keys.index(prior)
-    for comp in ("v9/v9_bidirectional_plot.js", "v9/v9_opposing_caliper.js", "v9/v9_cadence_linear.js"):
+    pwa_js = ("v9/v9_bidirectional_plot.js", "v9/v9_opposing_caliper.js", "v9/v9_demo_cadence.js", "v9/v9_cadence_rhythm.js", "v9/v9_cadence_linear.js")
+    for comp in pwa_js:
         assert PWA_ASSETS.get(comp, b"").startswith(b"application/javascript")
         for cons in ("v9/v9_charts.js", "v9/v9_billing.js", "v9/v9_billing_pool_chart.js", "v9/v9_workload_tables.js", "v9/v9_workload_unified.js"):
             assert pwa_keys.index(comp) < pwa_keys.index(cons)
@@ -103,16 +113,17 @@ def test_bundle_specs_and_pwa_assets_registration() -> None:
                 js_checks = val
                 break
     assert js_checks is not None
-    for comp in ("v9/v9_bidirectional_plot.js", "v9/v9_opposing_caliper.js", "v9/v9_cadence_linear.js"):
+    for comp in pwa_js:
         assert comp in js_checks, f"Missing {comp} in selftest_runner.py js_checks"
 
 
 def test_companion_file_size_and_style_hygiene() -> None:
-    """Enforce <=500L, zero !important, zero emojis/non-ASCII CSS, and zero Operator wording."""
+    """Enforce <=500L, zero !important, zero innerHTML, zero emojis/non-ASCII CSS, and zero Operator wording."""
     for rel in COMPANION_FILES:
         txt = (REPO_ROOT / rel).read_text(encoding="utf-8")
         assert len(txt.splitlines()) <= 500, f"{rel} exceeds 500 lines"
         assert "!important" not in txt.lower(), f"!important forbidden in {rel}"
+        assert "innerhtml" not in txt.lower(), f"innerHTML forbidden in {rel}"
         assert not EMOJI_RE.search(txt), f"Emoji/pictograph forbidden in {rel}"
         if rel.endswith(".css"):
             assert txt.isascii(), f"Non-ASCII character forbidden in CSS {rel}"
@@ -302,23 +313,27 @@ console.log(JSON.stringify({
 
 
 def test_cadence_linear_vm_contracts(tmp_path: Path) -> None:
-    """Verify V9.CadenceLinear non-live suppressions, 7d emphasis, build5hPoints filtering, and IQR band filtering."""
+    """Verify V9.CadenceLinear + CadenceRhythm + DemoCadence mode defaults, 5h reset pin, non-live suppressions, 7d/5h, and IQR bands."""
     probe = r"""
 const CL = V9.CadenceLinear;
 const arr24 = (fn) => Array.from({ length: 24 }, (_, h) => fn(h));
-const mkHorizons = (isLive, allLowDays) => ({
+const mkHorizons = (isLive, allLowDays, extra) => ({
   is_live: isLive, has_last_7d: true, has_last_5h: true, now_hour: 14,
   active_days_by_hour: arr24((h) => (allLowDays ? 2 : (h < 12 ? 2 : 6))),
   totals: {
     tokens: { span_avg: arr24((h) => 1000 + h * 10), last_7d_avg: arr24(() => 900), last_5h: arr24((h) => (h >= 10 && h <= 14 ? 1200 : null)), p25: arr24(() => 700), p75: arr24(() => 1400) },
     steps: { span_avg: arr24((h) => 20 + h), last_7d_avg: arr24(() => 18), last_5h: arr24((h) => (h >= 10 && h <= 14 ? 25 : null)), p25: arr24(() => 12), p75: arr24(() => 30) },
   },
+  ...(extra || {}),
 });
 const inspect = (opt) => ({
   independentYSpan: opt.independentYSpan,
   grid: opt.grid.map((g) => ({ top: g.top, height: g.height })),
   yInv1: opt.yAxis[1]?.inverse,
   hasNow: opt.series.some((s) => s.markLine && s.markLine.label?.formatter === "Now"),
+  hasResetLine: opt.series.some((s) => s.markLine?.data?.some((d) => d.name === "5h Reset")),
+  hasResetArea: opt.series.some((s) => s.markArea?.data?.some((p) => p[0]?.name === "Pre-reset Window")),
+  seriesNames: opt.series.map((s) => s.name),
   has7d: opt.series.some((s) => s.name === "Tokens 7d Avg" || s.name === "Steps 7d Avg"),
   has5h: opt.series.some((s) => s.name === "Tokens Last 5h" || s.name === "Steps Last 5h"),
   series7d: opt.series.filter((s) => /7d Avg$/.test(s.name || "")).map((s) => ({ name: s.name, lineType: s.lineStyle?.type, emphasis: s.emphasis })),
@@ -334,28 +349,40 @@ const pts5h = {
 };
 const readCtrl = (st) => {
   const h = document.createElement("div");
-  CL.renderControls(h, st);
-  return (h.children[0]?.children || []).map((c) => c.textContent).join(" | ");
+  const modeCalls = [];
+  CL.renderControls(h, st, { onMode: (m) => modeCalls.push(m) });
+  const btns = h.querySelectorAll(".v9-speed-seg-btn").map((b) => ({ text: b.textContent, active: b.classList.contains("is-active"), pressed: b.getAttribute("aria-pressed") }));
+  const byModelBtn = h.querySelectorAll(".v9-speed-seg-btn").find((b) => b.textContent === "By Model");
+  if (byModelBtn) byModelBtn.click();
+  return { text: (h.children[0]?.children || []).map((c) => c.textContent).join(" | "), btns, modeCalls };
 };
+const resetMeta = { daypart_id: "afternoon", reset_hour: 16, reset_minute: 30, hour_float: 16.5, remaining_seconds: 5400, is_ahead_today: true };
+const demoBundle = { quota_and_pools: { live_quota: { source: "demo_showcase" } } };
+const demoH = mkHorizons(true, false, { next_5h_reset: resetMeta, by_model: { gemini: { label: "Gemini 3", tokens_span_avg: arr24(() => 500), steps_span_avg: arr24(() => 10) } } });
 console.log(JSON.stringify({
-  live: inspect(CL.buildOption(mkHorizons(true, false), { showBands: true })),
-  hist: inspect(CL.buildOption(mkHorizons(false, false), { showBands: true })),
+  live: inspect(CL.buildOption(mkHorizons(true, false, { next_5h_reset: resetMeta }), { showBands: true })),
+  hist: inspect(CL.buildOption(mkHorizons(false, false, { next_5h_reset: resetMeta }), { showBands: true })),
   nullLive: inspect(CL.buildOption(mkHorizons(null, false), { showBands: true })),
   strFalse: inspect(CL.buildOption(mkHorizons("false", false), { showBands: true })),
   lowDays: inspect(CL.buildOption(mkHorizons(true, true), { showBands: true })),
+  demoRhythm: inspect(CL.buildOption(demoH, { bundle: demoBundle })),
+  demoByModel: inspect(CL.buildOption(demoH, { mode: "model", bundle: demoBundle })),
   pts5h,
-  ctrlDefault: readCtrl({ mode: "model", showBands: false }),
+  ctrlDefaultMode: readCtrl({ showBands: false }),
+  ctrlModel: readCtrl({ mode: "model", showBands: false }),
   ctrlStrFalse: readCtrl({ mode: "model", showBands: false, is_live: "false", has_last_7d: true, has_last_5h: true }),
   ctrlLiveNoWin: readCtrl({ mode: "model", showBands: false, is_live: true }),
 }));
 """
-    res = _run_node_vm(tmp_path, "cadence_linear.js", ["web/v9/v9_cadence_linear.js"], probe)
+    vm_files = ["web/v9/v9_demo_cadence.js", "web/v9/v9_cadence_rhythm.js", "web/v9/v9_cadence_linear.js"]
+    res = _run_node_vm(tmp_path, "cadence_linear.js", vm_files, probe)
     live, hist, null_live, str_false, low = res["live"], res["hist"], res["nullLive"], res["strFalse"], res["lowDays"]
 
     assert live["independentYSpan"] is True and live["yInv1"] is True
     assert live["grid"][0]["top"] == "16%" and live["grid"][0]["height"] == "35%"
     assert live["grid"][1]["top"] == "51%" and live["grid"][1]["height"] == "35%"
     assert live["hasNow"] is True and live["has7d"] is True and live["has5h"] is True
+    assert live["hasResetLine"] is True and live["hasResetArea"] is True
     assert live["bandHours"] == [list(range(12, 24)), list(range(12, 24))]
     assert len(live["series7d"]) == 2
     for s7 in live["series7d"]:
@@ -364,22 +391,35 @@ console.log(JSON.stringify({
 
     assert res["pts5h"]["tok"] == [None, None, None, None, None, None, 42, 0.5]
     assert res["pts5h"]["stp"] == [None, None, None, None, None, None, 3, 1.5]
-
     for non_live in (hist, null_live, str_false):
         assert non_live["hasNow"] is False and non_live["has7d"] is False and non_live["has5h"] is False
-    assert "Live" not in res["ctrlDefault"] and "Historical" in res["ctrlDefault"]
-    assert "Live" not in res["ctrlStrFalse"] and "Historical" in res["ctrlStrFalse"]
-    assert "7d" not in res["ctrlLiveNoWin"] and "5h" not in res["ctrlLiveNoWin"]
+        assert non_live["hasResetLine"] is False and non_live["hasResetArea"] is False
+
+    for expected_s in ("Manual / Interactive \u00b7 Tokens", "Automated \u00b7 Tokens", "Manual / Interactive \u00b7 Steps", "Automated \u00b7 Steps"):
+        assert expected_s in res["demoRhythm"]["seriesNames"]
+    assert "Gemini 3 \u00b7 Tokens" in res["demoByModel"]["seriesNames"]
+    assert "Automated \u00b7 Tokens" not in res["demoByModel"]["seriesNames"]
+
+    c_def = res["ctrlDefaultMode"]
+    assert c_def["btns"][:2] == [
+        {"text": "Manual vs. Automated", "active": True, "pressed": "true"},
+        {"text": "By Model", "active": False, "pressed": "false"},
+    ]
+    assert c_def["modeCalls"] == ["model"]
+    assert "Live" not in res["ctrlModel"]["text"] and "Historical" in res["ctrlModel"]["text"]
+    assert "Live" not in res["ctrlStrFalse"]["text"] and "Historical" in res["ctrlStrFalse"]["text"]
+    assert "7d" not in res["ctrlLiveNoWin"]["text"] and "5h" not in res["ctrlLiveNoWin"]["text"]
     assert low["bandHours"] == [[], []]
 
 
 def test_cadence_daypart_table_vm_contracts(tmp_path: Path) -> None:
-    """Verify 4-row Daypart Booktabs Table (/6 avg, Now, Quiet, violet Last 5h, Peak Hr, Top Model, focus/reset, single aria-sort, zero aria-live)."""
+    """Verify 4-row Daypart Booktabs Table, Automated % column, 5h Reset badge compatibility, focus/reset, aria-sort, zero aria-live."""
     probe = r"""
 const CL = V9.CadenceLinear;
 const arr24 = (fn) => Array.from({ length: 24 }, (_, h) => fn(h));
 const horizons = {
   is_live: true, has_last_7d: true, has_last_5h: true, now_hour: 14,
+  next_5h_reset: { daypart_id: "afternoon", reset_hour: 16, reset_minute: 30, hour_float: 16.5, remaining_seconds: 5400, is_ahead_today: true },
   totals: {
     tokens: {
       span_avg: arr24((h) => (h < 6 ? 600 : h < 12 ? 1200 : h === 14 ? 3000 : h < 18 ? 1800 : 600)),
@@ -403,16 +443,20 @@ const selected = [];
 CL.renderDaypartRibbon(host, horizons, null, (dpId) => selected.push(dpId), {});
 const dpTable = host.querySelector(".v9-dp-table");
 const rowInfo = (root) => Array.from(root.querySelectorAll(".v9-dp-row")).map((tr) => {
-  const tds = tr.children;
+  const tds = tr.children, rst = tr.querySelector(".v9-dp-reset");
   return {
     id: tr.getAttribute("data-daypart"), cls: tr.className,
     now: Boolean(tr.querySelector(".v9-dp-now")),
+    reset: rst ? { text: rst.textContent, title: rst.getAttribute("title") } : null,
     quiet: Boolean(tr.querySelector(".v9-dp-quiet")),
     avgTok: tds[2]?.textContent, avgStp: tds[3]?.textContent, delta: tds[4]?.textContent,
     last5h: tds[5]?.textContent, has5hCls: tds[5]?.classList.contains("v9-dp-last5h"),
     peakHr: tds[6]?.textContent, topModel: tds[7]?.textContent, hasDot: Boolean(tds[7]?.querySelector(".v9-dp-dot")),
+    autoCol: tds[8]?.getAttribute("data-col"), autoText: tds[8]?.querySelector(".v9-dp-auto-pct")?.textContent,
+    autoFillW: tds[8]?.querySelector(".v9-dp-auto-fill")?.style?.width || null,
   };
 });
+const headers = host.querySelectorAll("th").map((th) => ({ col: th.getAttribute("data-col"), text: th.querySelector(".v9-th-lbl")?.textContent }));
 const initRows = rowInfo(host);
 const initAriaSort = host.querySelectorAll("th[aria-sort]").map((th) => th.querySelector(".v9-sort-btn")?.getAttribute("data-sort-key"));
 const initAriaLive = host.querySelectorAll("[aria-live]").length;
@@ -423,8 +467,7 @@ CL.renderDaypartRibbon(host, horizons, "afternoon", (dpId) => selected.push(dpId
 const focusedRows = rowInfo(host);
 host.querySelector('tr[data-daypart="afternoon"]').click();
 const dpLegend = host.querySelector(".v9-table-footer-legend");
-const spkEl = dpTable?.querySelector(".v9-spk");
-const railEl = dpTable?.querySelector(".v9-spk-rail");
+const spkEl = dpTable?.querySelector(".v9-spk"), railEl = dpTable?.querySelector(".v9-spk-rail");
 const dpCaliper = {
   hasInline: Boolean(spkEl && spkEl.classList.contains("v9-spk-inline") && spkEl.getAttribute("data-caliper") === "1"),
   hasTrack: Boolean(dpTable?.querySelector(".v9-spk-track")),
@@ -433,27 +476,31 @@ const dpCaliper = {
   has5h: Boolean(dpTable?.querySelector(".v9-caliper-5h")),
   has7d: Boolean(dpTable?.querySelector(".v9-caliper-7d")),
   hasVal: Boolean(dpTable?.querySelector(".v9-spk-val")),
-  legendLabel: dpLegend?.getAttribute("aria-label"),
-  legendText: dpLegend?.textContent,
+  legendLabel: dpLegend?.getAttribute("aria-label"), legendText: dpLegend?.textContent,
 };
+const demoHost = document.createElement("div");
+CL.renderDaypartRibbon(demoHost, { ...horizons, is_live: false }, null, null, { bundle: { quota_and_pools: { live_quota: { source: "demo_showcase" } } } });
+const demoRows = rowInfo(demoHost);
+const demoLegend = demoHost.querySelector(".v9-table-footer-legend")?.textContent;
 const ctrlHost = document.createElement("div");
 let resetCalls = 0;
 CL.renderControls(ctrlHost, { mode: "model", showBands: false, is_live: true }, {});
 const noResetBtn = Boolean(ctrlHost.querySelector(".v9-cadence-reset"));
 CL.renderControls(ctrlHost, { mode: "model", showBands: false, is_live: true, focusDaypart: "afternoon" }, { onResetFocus: () => { resetCalls += 1; } });
-const resetBtn = ctrlHost.querySelector(".v9-cadence-reset");
-const resetText = resetBtn ? resetBtn.textContent : null;
+const resetBtn = ctrlHost.querySelector(".v9-cadence-reset"), resetText = resetBtn ? resetBtn.textContent : null;
 const ctrlAriaLive = ctrlHost.querySelectorAll("[aria-live]").length;
 if (resetBtn) resetBtn.click();
-console.log(JSON.stringify({ tableTag: dpTable?.tagName, dpCaliper, initRows, initAriaSort, initAriaLive, sortedAriaSort, focusedRows, selected, noResetBtn, resetText, resetCalls, ctrlAriaLive }));
+console.log(JSON.stringify({ tableTag: dpTable?.tagName, headers, dpCaliper, initRows, demoRows, demoLegend, initAriaSort, initAriaLive, sortedAriaSort, focusedRows, selected, noResetBtn, resetText, resetCalls, ctrlAriaLive }));
 """
-    res = _run_node_vm(tmp_path, "cadence_dayparts.js", ["web/v9/v9_opposing_caliper.js", "web/v9/v9_cadence_linear.js"], probe)
+    vm_files = ["web/v9/v9_opposing_caliper.js", "web/v9/v9_demo_cadence.js", "web/v9/v9_cadence_rhythm.js", "web/v9/v9_cadence_linear.js"]
+    res = _run_node_vm(tmp_path, "cadence_dayparts.js", vm_files, probe)
     assert res["tableTag"] == "TABLE"
+    assert res["headers"][-1] == {"col": "auto_pct", "text": "Automated %"}
     dp_cal = res["dpCaliper"]
     assert dp_cal["hasInline"] and dp_cal["hasTrack"] and dp_cal["hasRail"]
     assert dp_cal["hasWhisk"] and dp_cal["has5h"] and dp_cal["has7d"] and dp_cal["hasVal"]
     assert dp_cal["legendLabel"] == "Daypart bar key"
-    for key_lbl in ("Window Tok / Step", "Overall Avg", "5h caret", "7d caret", "Tap row to focus 6h"):
+    for key_lbl in ("Window Tok / Step", "Overall Avg", "5h caret", "7d caret", "0% automated", "Tap row to focus 6h"):
         assert key_lbl in (dp_cal["legendText"] or "")
     by_id = {r["id"]: r for r in res["initRows"]}
     assert [r["id"] for r in res["initRows"]] == ["overnight", "morning", "afternoon", "evening"]
@@ -462,11 +509,16 @@ console.log(JSON.stringify({ tableTag: dpTable?.tagName, dpCaliper, initRows, in
     assert by_id["overnight"]["quiet"] is True and by_id["overnight"]["delta"] == "Quiet"
     assert not by_id["morning"]["quiet"] and not by_id["afternoon"]["quiet"]
     assert by_id["afternoon"]["now"] is True and not any(by_id[k]["now"] for k in ("overnight", "morning", "evening"))
+    assert by_id["afternoon"]["reset"] == {"text": "5h Reset", "title": "5h Reset at 16:30"}
+    assert all(by_id[k]["reset"] is None for k in ("overnight", "morning", "evening"))
+    assert all(r["autoCol"] == "auto_pct" and r["autoText"] == "0%" for r in res["initRows"])
     assert by_id["afternoon"]["has5hCls"] is True and by_id["afternoon"]["last5h"] == "\u21911.5k \u00b7 \u219330"
     for quiet_5h in ("overnight", "morning", "evening"):
         assert by_id[quiet_5h]["has5hCls"] is False and by_id[quiet_5h]["last5h"] == "\u2014"
     assert by_id["afternoon"]["peakHr"] == "14h"
     assert by_id["afternoon"]["topModel"] == "Gemini 3" and by_id["afternoon"]["hasDot"] is True
+    assert all(r["reset"] is None and int(r["autoText"].rstrip("%")) > 0 and r["autoFillW"] != "0%" for r in res["demoRows"])
+    assert "% automated" in (res["demoLegend"] or "") and "0% automated" not in (res["demoLegend"] or "")
     assert res["initAriaSort"] == ["order"]
     assert res["sortedAriaSort"] == [["avg_tok_hr", "descending"]]
     assert res["initAriaLive"] == 0 and res["ctrlAriaLive"] == 0
@@ -497,24 +549,33 @@ console.log(JSON.stringify({ leg }));
     assert "Amber" not in leg and "Teal" not in leg
 
 
-
 def test_demo_adapter_clears_hourly_horizons_on_scoped_views(tmp_path: Path) -> None:
     """v9_demo_adapter.js clears raw.hourly_horizons = null when scoping to a project."""
     rel_files = [
         "web/demo_snapshot.js", "web/v9/v9_state.js", "web/v9/v9_workspaces_state.js",
-        "web/v9/v9_demo_docs.js", "web/v9/v9_demo_quota.js", "web/v9/v9_demo_recent.js", "web/v9/v9_demo_adapter.js",
+        "web/v9/v9_demo_docs.js", "web/v9/v9_demo_quota.js", "web/v9/v9_demo_recent.js",
+        "web/v9/v9_demo_cadence.js", "web/v9/v9_demo_adapter.js",
     ]
     probe = r"""
 const snap = ctx.AgyDemoSnapshot || ctx.DEMO_SNAPSHOT;
 Object.values(snap.bundles || {}).forEach((b) => {
-  if (b && typeof b === "object") b.hourly_horizons = { is_live: true, totals: { tokens: { span_avg: [] }, steps: { span_avg: [] } } };
+  if (b && typeof b === "object") b.hourly_horizons = { is_live: true, totals: { tokens: { span_avg: Array(24).fill(1000) }, steps: { span_avg: Array(24).fill(10) } } };
 });
 const tree = V9.DemoAdapter.getDemoWorkspaceTree();
 const pid = tree.projects[0].project_id;
 const homeB = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0);
 const scopedB = V9.DemoAdapter.getDemoStatsBundle("month", "to_date", 0, pid);
-console.log(JSON.stringify({ homeHasHorizons: Boolean(homeB && homeB.hourly_horizons), scopedHorizons: scopedB ? scopedB.hourly_horizons : "missing" }));
+const demoTag = { quota_and_pools: { live_quota: { source: "demo_showcase" } } };
+const synthHome = V9.DemoCadence.applyIfDemo(homeB?.hourly_horizons, demoTag);
+const synthScoped = V9.DemoCadence.applyIfDemo(scopedB?.hourly_horizons, demoTag);
+console.log(JSON.stringify({
+  homeHasHorizons: Boolean(homeB && homeB.hourly_horizons),
+  homeAuto: Boolean(synthHome && synthHome.has_automated),
+  scopedHorizons: scopedB ? scopedB.hourly_horizons : "missing",
+  synthScoped,
+}));
 """
     res = _run_node_vm(tmp_path, "demo_horizons.js", rel_files, probe)
-    assert res["homeHasHorizons"] is True
-    assert res["scopedHorizons"] is None
+    assert res["homeHasHorizons"] is True and res["homeAuto"] is True
+    assert res["scopedHorizons"] is None and res["synthScoped"] is None
+

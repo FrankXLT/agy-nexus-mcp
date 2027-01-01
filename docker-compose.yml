@@ -4,7 +4,7 @@ services:
     container_name: ag-bridge-mcp
     restart: unless-stopped
     init: true
-    mem_limit: 1g
+    mem_limit: 2g
     ports:
       - "${BIND_PORT:-8765}:8765"
     extra_hosts:

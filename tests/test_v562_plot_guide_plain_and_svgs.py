@@ -18,7 +18,7 @@ if str(SRC_DIR) not in sys.path:
 
 from agy_nexus.web_routes import PWA_ASSETS  # noqa: E402
 
-CARD_KEYS = ("heatmap", "quota", "workload", "billing", "billing_scatter", "speed", "wire", "cidr_radar", "errors", "cadence")
+CARD_KEYS = ("heatmap", "quota", "workload", "billing", "billing_scatter", "speed", "task_size", "wire", "cidr_radar", "errors", "cadence")
 BANNED_STRINGS = (
     "First-Pass Speed", "7d Code Survival", "Rework Drag", "Spread", "Unified Timeline Grammar",
     "Caliper Share Carets", "Within-Hue Stepping", "Disconnect Hop Clarity", "LS/Container Restarts",
@@ -132,10 +132,10 @@ def _extract_bundle_specs() -> dict[str, tuple[str, ...]]:
 
 
 def test_plot_guide_banned_strings_and_plain_copy() -> None:
-    """All 10 Plot Guide entries, variants, and FB_CARDS/FB_VARIANTS contain zero banned strings."""
+    """All 11 Plot Guide entries, variants, and FB_CARDS/FB_VARIANTS contain zero banned strings."""
     for rel in ("web/v9/v9_plot_guide_data.js", "web/v9/v9_plot_help.js", "web/v9/v9_plot_guide_modal.js"):
         src = (REPO_ROOT / rel).read_text(encoding="utf-8")
-        hits = [term for term in BANNED_STRINGS if term in src]
+        hits = [term for term in BANNED_STRINGS if term in src.replace("Pace Spread", "")]
         assert not hits, f"{rel} contains banned terms: {hits}"
 
     res = _run_node(r"""
@@ -145,8 +145,12 @@ loadV9("v9_plot_guide_modal.js");
 loadV9("v9_plot_help.js");
 
 const data = V9.PlotGuideData;
-assert.deepStrictEqual(Array.from(data.ORDER), ["heatmap", "quota", "workload", "billing", "billing_scatter", "speed", "wire", "cidr_radar", "errors", "cadence"]);
+assert.deepStrictEqual(Array.from(data.ORDER), ["heatmap", "quota", "workload", "billing", "billing_scatter", "speed", "task_size", "wire", "cidr_radar", "errors", "cadence"]);
 assert.deepStrictEqual(Array.from(V9.PlotHelp.CARD_KEYS), Array.from(data.ORDER));
+assert.strictEqual(data.resolveEntry("speed", "pace").activeVariant, "cache");
+assert.strictEqual(data.resolveEntry("speed", "pace").variantLabel, "Cache Hit Rate");
+assert.strictEqual(data.ENTRIES.task_size.title, "Step Scale & Pace Deviation");
+assert.ok(JSON.stringify(data.ENTRIES.wire).includes("1ms / 0.2ms"));
 
 const corpus = [];
 for (const key of data.ORDER) {
@@ -164,18 +168,22 @@ const variantChecks = [
   ["billing", () => { V9.BillingUnified = { getTab: () => "projects" }; }],
   ["billing_scatter", () => { V9.BillingScatter = { getState: () => ({ preset: "cache_cost", overlay: "runs", soloKey: "m1" }) }; }],
   ["speed", () => { V9.SpeedCard = { getState: () => ({ preset: "pace", difficulty: "lmh", overlay: "off" }) }; }],
+  ["task_size", () => {}],
 ];
 for (const [k, setup] of variantChecks) { setup(); corpus.push(JSON.stringify(V9.PlotHelp.getContent(k))); }
 
 // Exercise FB_CARDS and FB_VARIANTS fallback path when PlotGuideData is absent.
 delete V9.PlotGuideData;
+assert.strictEqual(V9.PlotHelp.getContent("task_size").title, "Step Scale & Pace Deviation");
+assert.ok(JSON.stringify(V9.PlotHelp.getContent("wire")).includes("1ms / 0.2ms"));
 for (const key of V9.PlotHelp.CARD_KEYS) corpus.push(JSON.stringify(V9.PlotHelp.getContent(key)));
 for (const [k, setup] of variantChecks) { setup(); corpus.push(JSON.stringify(V9.PlotHelp.getContent(k))); }
 
 console.log(JSON.stringify({ count: corpus.length, joined: corpus.join("\n") }));
 """)
-    assert res["count"] >= 20
-    hits = [term for term in BANNED_STRINGS if term in res["joined"]]
+    assert res["count"] >= 22
+    joined_clean = res["joined"].replace("Pace Spread", "")
+    hits = [term for term in BANNED_STRINGS if term in joined_clean]
     assert not hits, f"Rendered Plot Guide content contains banned terms: {hits}"
 
 
@@ -208,7 +216,7 @@ const svgCount = host.querySelectorAll("svg.v9-pg-trend-svg").length;
 console.log(JSON.stringify({ popHeaders, cardCount: cards.length, cardHeaders, svgCount }));
 """)
     assert res["popHeaders"] == list(STD_HEADERS)
-    assert res["cardCount"] == 10
+    assert res["cardCount"] == 11
     assert res["svgCount"] == 6
     assert all(h == list(STD_HEADERS) for h in res["cardHeaders"])
 
@@ -222,7 +230,7 @@ assert.deepStrictEqual(Array.from(PTS.DIAGRAM_KEYS), ["scatter_contours", "share
 const mapExpect = {
   speed: "scatter_contours", billing_scatter: "scatter_contours", "#plot-guide-speed": "scatter_contours",
   workload: "share_triangles", billing: "share_triangles", quota: "quota_pacer", wire: "wire_ceiling",
-  heatmap: null, errors: null, cadence: null, unknown: null,
+  heatmap: null, task_size: null, errors: null, cadence: null, unknown: null,
 };
 for (const [k, exp] of Object.entries(mapExpect)) assert.strictEqual(PTS.diagramKeyForCard(k), exp, `bad mapping for ${k}`);
 

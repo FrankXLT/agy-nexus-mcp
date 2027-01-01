@@ -387,9 +387,10 @@ class BridgeCompatMiddleware:
         target_asgi_app: Any,
         method: str,
         headers: list[tuple[bytes, bytes]],
-        t0: float,
+        t0: float, t0_perf: float | None = None,
     ) -> None:
         """Proxy MCP POST request through target ASGI app and persist compact wire telemetry."""
+        t0_perf = time.perf_counter() if t0_perf is None else t0_perf
         rpc_summary = self._prepare_post_scope_and_summary(scope, method, headers)
         body_chunks: list[bytes] = []
         is_praxis = target_asgi_app is self.praxis_app
@@ -448,7 +449,7 @@ class BridgeCompatMiddleware:
             await target_asgi_app(scope, wrapped_receive, wrapped_send)
         finally:
             cfg._MCP_REQUEST_CTX.reset(ctx_tok)
-            elapsed_ms = int((time.time() - t0) * 1000)
+            elapsed_ms = round(max(0.0, (time.perf_counter() - t0_perf) * 1000.0), 2)
             rpc_method = str(rpc_summary["rpc"] or "-").strip()
             tool_label = str(rpc_summary["tool"] or "").strip() or (f"[rpc:{rpc_method}]" if rpc_method and rpc_method != "-" else "-")
             tel_event = {
@@ -476,7 +477,7 @@ class BridgeCompatMiddleware:
         if scope_type != "http":
             await self.app(scope, receive, send)
             return
-        t0 = time.time()
+        t0, t0_perf = time.time(), time.perf_counter()
         method = str(scope.get("method", "")).upper()
         req_path = str(scope.get("path", "") or "").rstrip("/")
         raw_qs = (scope.get("query_string") or b"").decode("latin-1", errors="ignore")
@@ -495,4 +496,4 @@ class BridgeCompatMiddleware:
             return
         if await self._handle_non_post_http(send, method, req_path, scope, headers):
             return
-        await self._proxy_post_and_log(scope, receive, send, target_asgi_app, method, headers, t0)
+        await self._proxy_post_and_log(scope, receive, send, target_asgi_app, method, headers, t0, t0_perf=t0_perf)

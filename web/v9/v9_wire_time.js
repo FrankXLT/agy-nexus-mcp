@@ -11,14 +11,15 @@
   const VALID_COL_RE = /^(#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+(?:\s*,\s*(?:#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9_-]+\)))?\)|rgba?\([0-9.,\s%]+\)|hsla?\([0-9.,\s%]+\))$/;
   const ESC_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const LOG_KB_FLOOR = 0.5, LOG_KB_MAX_STEPS = [50, 100, 200, 300, 500, 1000], LOG_KB_TICKS = [0.5, 2, 5, 20, 50, 100, 200, 300, 500, 1000];
+  const LOG_KB_FLOOR = 0.1, LOG_MS_FLOOR = 0.2, LOG_MS_DEFAULT_FLOOR = 1, SUB_MS_FLOOR_THRESHOLD = 0.95, LOG_KB_MAX_STEPS = [50, 100, 200, 300, 500, 1000], LOG_KB_TICKS = [0.1, 0.5, 2, 5, 20, 50, 100, 200, 300, 500, 1000], LOG_MS_MAX_STEPS = [10, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000], LOG_MS_TICKS = [0.2, 1, 10, 100, 1000, 10000, 100000, 1e6], LOG_MS_TICKS_1MS = [1, 10, 100, 1000, 10000, 100000, 1e6];
+  const HS_WIRE_RE = /^(?:\[rpc:)?(?:prompts\/list|resources\/list|tools\/list|initialize|notifications\/|ping(?=$|[\]\s:]))/i;
   const srvRank = (n) => { const s = String(n || "").toLowerCase(); return s === "agy-nexus" ? 0 : (s === "agy-praxis" ? 1 : (s.startsWith("agy-nexus") ? 2 : (s.startsWith("agy-praxis") ? 3 : 4))); };
 
   const esc = (s) => (typeof V9.escHtml === "function" ? V9.escHtml(s) : String(s ?? "").replace(/[&<>"']/g, (c) => ESC_MAP[c]));
   const fin = (v, fb = 0) => { const n = Number(v ?? fb); return Number.isFinite(n) ? n : fb; };
-  const finOrNull = (v) => { if (v == null || v === "" || typeof v === "boolean") return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
+  const finOrNull = (v) => { if (v == null || typeof v === "boolean" || (typeof v === "string" && v.trim() === "")) return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
   const fmtNum = (n) => (typeof V9.fmtNum === "function" ? V9.fmtNum(n) : Math.round(fin(n)).toLocaleString("en-US"));
-  const fmtMs = (v) => { const n = Math.max(0, fin(v)); return n > 0 && n < 10 && n % 1 !== 0 ? n.toFixed(1) : String(Math.round(n)); };
+  const fmtMs = (v) => { const n = Math.max(0, fin(v)); return n < 100 ? String(Number(n.toFixed(2))) : String(Math.round(n)); }, fmtMsTick = (v) => { const n = Math.max(0, fin(v)); return n >= 1000 ? `${Number((n / 1000).toFixed(1))}s` : (n <= 0 ? "0" : `${n < 1 ? Number(n.toFixed(2)) : Math.round(n)}ms`); };
   const fmtKbVal = (v) => { const n = Math.max(0, fin(v)); return n >= 100 ? n.toFixed(0) : (n >= 10 ? n.toFixed(1) : n.toFixed(2).replace(/\.00$/, ".0")); };
   const fmtCompact = (n) => { const v = fin(n); return v >= 1000 ? `${(v / 1000).toFixed(1).replace(/\.0$/, "")}k` : String(Math.round(v)); };
   const fmtVol = (kb) => { const v = Math.max(0, fin(kb)); return v >= 1024 ? `${(v / 1024).toFixed(1)} MB` : `${v.toFixed(1)} KB`; };
@@ -27,9 +28,13 @@
   const readCss = (k, fb) => (typeof V9.cssVar === "function" ? V9.cssVar(k, fb) : fb);
   const isDark = () => String((typeof document !== "undefined" && (document?.documentElement?.dataset?.theme || document?.documentElement?.getAttribute?.("data-theme"))) || V9.state?.theme || "").startsWith("dark");
   const mapGet = (c, k) => (!c ? undefined : (typeof c.get === "function" ? c.get(k) : c[k]));
-  const callKb = (c) => { const n = Number(c?.kb ?? c?.bytes_kb ?? (c?.bytes != null ? Number(c.bytes) / 1024 : 0)); return Number.isFinite(n) ? Math.max(0, n) : 0; };
-  const callMs = (c) => { const n = Number(c?.duration_ms ?? c?.ms ?? 0); return Number.isFinite(n) ? Math.max(0, n) : 0; };
+  const callKb = (c) => { const r = c?.bytes, b = typeof r === "number" ? r : (typeof r === "string" && r.trim() !== "" ? Number(r) : NaN); if (Number.isFinite(b) && b >= 0) return b / 1024; const n = Number(c?.kb ?? c?.bytes_kb ?? 0); return Number.isFinite(n) ? Math.max(0, n) : 0; };
+  const callMs = (c) => { const n = finOrNull(c?.duration_ms ?? c?.ms ?? c?.latency_ms); return n !== null && n >= 0 ? n : 0; };
   const isOver20 = (c, kb = callKb(c)) => kb > 20 || c?.under_20kb_budget === false;
+  const isHsCall = (c) => Boolean(c && typeof c === "object" && (c.is_handshake === true || c.isHandshake === true || [c.rpc, c.tool, c.subtool, c.method, c.server].some((v) => { const r = String(v == null ? "" : v).trim(); return r === "-" || HS_WIRE_RE.test(r); }))), isSubMsVal = (v) => { const n = finOrNull(v); return n !== null && n > 0 && n < SUB_MS_FLOOR_THRESHOLD; };
+  const isSubMsStat = (x, d = 0) => (x == null ? false : (typeof x !== "object" ? isSubMsVal(x) : (!isHsCall(x) && (finOrNull(x.calls ?? x.count) ?? 1) > 0 && (isSubMsVal(x.p50_ms) || isSubMsVal(x.p50Ms) || isSubMsVal(x.ms) || isSubMsVal(x.rawMs) || isSubMsVal(x.p95_ms) || isSubMsVal(x.p95Ms) || (d === 0 && (isSubMsStat(x.span, 1) || isSubMsStat(x.last_7d, 1) || isSubMsStat(x.last_5h, 1)))))));
+  function resolveMsFloor(calls, extraVals) { if (Array.isArray(calls)) for (let i = 0; i < calls.length; i += 1) { const c = calls[i]; if (c && typeof c === "object" && !isHsCall(c) && isSubMsVal(c.duration_ms ?? c.ms ?? c.latency_ms)) return LOG_MS_FLOOR; } if (Array.isArray(extraVals)) for (let i = 0; i < extraVals.length; i += 1) if (isSubMsStat(extraVals[i])) return LOG_MS_FLOOR; return LOG_MS_DEFAULT_FLOOR; }
+  const coerceFloor = (msFloor, calls, extraVals) => { const n = finOrNull(msFloor); return n !== null && n > 0 ? Math.max(LOG_MS_FLOOR, n) : resolveMsFloor(calls, extraVals); }, getMsTicks = (floor) => Array.from(new Set(fin(floor, LOG_MS_DEFAULT_FLOOR) < 1 ? LOG_MS_TICKS : LOG_MS_TICKS_1MS)).sort((a, b) => a - b);
 
   function readTokens(inTok) {
     const d = isDark(), b = inTok || (V9.Charts?.readThemeTokens ? V9.Charts.readThemeTokens() : {});
@@ -93,12 +98,12 @@
   function buildLogKbAxis(maxKbRaw, tokens, opts) {
     const t = readTokens(tokens), o = opts && typeof opts === "object" ? opts : {}, axisFont = o.axisFont || readCss("--font-mono", "monospace"), target = Math.max(50, fin(maxKbRaw, 0) * 1.15);
     const logMax = target > 1000 ? Math.ceil(target / 500) * 500 : (LOG_KB_MAX_STEPS.find((s) => s >= target) || 1000);
-    let ticks = LOG_KB_TICKS.filter((v) => v <= logMax); if (ticks.includes(300)) ticks = ticks.filter((v) => v !== 200);
+    let ticks = LOG_KB_TICKS.filter((v) => v <= logMax); if (logMax >= 500) ticks = ticks.filter((v) => v !== 300); else if (ticks.includes(300)) ticks = ticks.filter((v) => v !== 200);
     if (logMax >= 2000 && ticks[ticks.length - 1] !== logMax) ticks.push(logMax);
     return {
       type: "log", logBase: 10, min: LOG_KB_FLOOR, max: logMax, name: o.name || "KB (log)", nameGap: o.nameGap ?? 8,
       nameTextStyle: { color: t.muted, fontSize: sfs(11), fontFamily: axisFont }, axisLine: { show: false }, axisTick: { show: false, customValues: ticks },
-      axisLabel: { customValues: ticks, color: t.muted, fontSize: sfs(11), fontFamily: axisFont, formatter: formatLogKbTick }, splitLine: { show: true, lineStyle: { color: t.grid, type: "dashed" } },
+      axisLabel: { customValues: ticks, hideOverlap: true, color: t.muted, fontSize: sfs(11), fontFamily: axisFont, formatter: formatLogKbTick }, splitLine: { show: true, lineStyle: { color: t.grid, type: "dashed" } },
     };
   }
   function resolveRecencyTier(call, anchorMs) {
@@ -107,36 +112,43 @@
     const ageMs = Math.max(0, anc - callTs);
     return ageMs <= FIVE_H_MS ? { tier: "5h", opacity: RECENCY_OPACITY["5h"] } : (ageMs <= SEVEN_D_MS ? { tier: "7d", opacity: RECENCY_OPACITY["7d"] } : { tier: "older", opacity: RECENCY_OPACITY.older });
   }
-  function computeMedianPoint(calls) {
-    const list = Array.isArray(calls) ? calls : [], msArr = [], kbArr = [];
+  function computeMedianPoint(calls, msFloor) {
+    const list = Array.isArray(calls) ? calls : [], msArr = [], kbArr = [], fl = coerceFloor(msFloor, list);
     for (let i = 0; i < list.length; i += 1) { if (list[i]) { msArr.push(callMs(list[i])); kbArr.push(callKb(list[i])); } }
-    if (!msArr.length) return { ms: 1, kb: 0, count: 0 };
+    if (!msArr.length) return { ms: fl, rawMs: 0, kb: 0, count: 0 };
     msArr.sort((a, b) => a - b); kbArr.sort((a, b) => a - b);
-    return { ms: Math.max(1, pctLinear(msArr, 0.5)), kb: pctLinear(kbArr, 0.5), count: msArr.length };
+    const rawMs = Math.max(0, pctLinear(msArr, 0.5)); return { ms: Math.max(fl, rawMs), rawMs, kb: pctLinear(kbArr, 0.5), count: msArr.length };
   }
-  function extractStopFromStat(raw, label, key) {
+  function extractStopFromStat(raw, label, key, msFloor) {
     if (!raw || typeof raw !== "object") return null;
     const count = finOrNull(raw.calls ?? raw.count); if (count !== null && count <= 0) return null;
-    const ms = finOrNull(raw.p50_ms ?? raw.p50Ms ?? raw.ms), kb = finOrNull(raw.p50_kb ?? raw.p50Kb ?? raw.kb);
-    return (ms === null || kb === null) ? null : { key, label, ms: Math.max(1, ms), rawMs: Math.max(0, ms), kb: Math.max(0, kb), calls: count !== null ? Math.round(count) : 0, merged: [key] };
+    const ms = finOrNull(raw.p50_ms ?? raw.p50Ms ?? raw.ms), kb = finOrNull(raw.p50_kb ?? raw.p50Kb ?? raw.kb), fl = coerceFloor(msFloor, null, [ms]);
+    return (ms === null || kb === null) ? null : { key, label, ms: Math.max(fl, ms), rawMs: Math.max(0, ms), kb: Math.max(0, kb), calls: count !== null ? Math.round(count) : 0, merged: [key] };
   }
-  function buildToolDriftStops(calls, topMeta, anchorMs, spanLabel) {
-    const anc = parseTsMs(anchorMs), medAll = calls.length ? computeMedianPoint(calls) : null;
-    const spanStop = extractStopFromStat(topMeta, spanLabel, "span") || (medAll && medAll.count > 0 ? { key: "span", label: spanLabel, ms: medAll.ms, rawMs: medAll.ms, kb: medAll.kb, calls: medAll.count, merged: ["span"] } : null);
+  function buildToolDriftStops(calls, topMeta, anchorMs, spanLabel, msFloor) {
+    const list = Array.isArray(calls) ? calls : [], anc = parseTsMs(anchorMs), fl = coerceFloor(msFloor, list, topMeta ? [topMeta] : null);
+    const medAll = list.length ? computeMedianPoint(list, fl) : null;
+    const spanStop = extractStopFromStat(topMeta, spanLabel, "span", fl) || (medAll && medAll.count > 0 ? { key: "span", label: spanLabel, ms: medAll.ms, rawMs: medAll.rawMs, kb: medAll.kb, calls: medAll.count, merged: ["span"] } : null);
     if (!spanStop) return [];
-    const sliceWithin = (winMs) => (anc > 0 ? calls.filter((c) => { const ts = parseTsMs(c?.ts ?? c?.timestamp); return ts > 0 && Math.max(0, anc - ts) <= winMs; }) : []);
-    const fromCalls = (arr, k) => { if (!arr.length) return null; const m = computeMedianPoint(arr); return { key: k, label: k, ms: m.ms, rawMs: m.ms, kb: m.kb, calls: m.count, merged: [k] }; };
+    const sliceWithin = (winMs) => (anc > 0 ? list.filter((c) => { const ts = parseTsMs(c?.ts ?? c?.timestamp); return ts > 0 && Math.max(0, anc - ts) <= winMs; }) : []);
+    const fromCalls = (arr, k) => { if (!arr.length) return null; const m = computeMedianPoint(arr, fl); return { key: k, label: k, ms: m.ms, rawMs: m.rawMs, kb: m.kb, calls: m.count, merged: [k] }; };
     const out = [];
-    [spanStop, extractStopFromStat(topMeta?.last_7d, "7d", "7d") || fromCalls(sliceWithin(SEVEN_D_MS), "7d"), extractStopFromStat(topMeta?.last_5h, "5h", "5h") || fromCalls(sliceWithin(FIVE_H_MS), "5h")].filter(Boolean).forEach((s) => {
+    [spanStop, extractStopFromStat(topMeta?.last_7d, "7d", "7d", fl) || fromCalls(sliceWithin(SEVEN_D_MS), "7d"), extractStopFromStat(topMeta?.last_5h, "5h", "5h", fl) || fromCalls(sliceWithin(FIVE_H_MS), "5h")].filter(Boolean).forEach((s) => {
       const prev = out[out.length - 1], sameCalls = prev && prev.calls > 0 && s.calls > 0 && prev.calls === s.calls;
-      const near = prev && Math.abs(Math.log10(Math.max(1, s.ms)) - Math.log10(Math.max(1, prev.ms))) <= 0.015 && Math.abs(s.kb - prev.kb) <= 0.15;
+      const near = prev && Math.abs(Math.log10(Math.max(fl, s.ms)) - Math.log10(Math.max(fl, prev.ms))) <= 0.015 && Math.abs(s.kb - prev.kb) <= 0.15;
       if (sameCalls && near) { prev.merged.push(s.key); prev.key = s.key; prev.label = prev.merged.includes("span") ? `${spanLabel}\u00b7${s.key === "5h" ? "5h" : "7d"}` : s.label; prev.ms = s.ms; prev.rawMs = s.rawMs; prev.kb = s.kb; prev.calls = s.calls; return; }
       out.push(s);
     });
     return out;
   }
 
-  const collectEntries = (c) => (c instanceof Map ? Array.from(c.entries()) : (c && typeof c === "object" ? Object.entries(c) : []));
+  const collectEntries = (c) => (c instanceof Map ? Array.from(c.entries()) : (c && typeof c === "object" ? Object.entries(c) : [])), hasSubMsInServer = (m, sk) => collectEntries(m).some(([k, v]) => { const sn = /^\d+$/.test(String(k)) ? (sk[Number(k)] || "") : k; return (!sn || !HS_WIRE_RE.test(String(sn))) && isSubMsStat(v); });
+  function resolveDriftFloor(isServerMode, list, callsByKey, topByKey, o) {
+    const exp = finOrNull(o.xMin ?? o.msFloor); if (exp !== null && exp > 0) return Math.max(LOG_MS_FLOOR, exp);
+    if (isServerMode) { const useGlobal = !o.isProjectScoped, tb = o.wire?.time_buckets, sk = Array.isArray(o.serverKeys) ? o.serverKeys : (Array.isArray(tb?.server_keys) ? tb.server_keys : Object.keys(o.wire?.by_server || {})); return ((Array.isArray(o.calls) ? resolveMsFloor(o.calls) < 1 : collectEntries(callsByKey).some(([, a]) => resolveMsFloor(a) < 1)) || (useGlobal && (hasSubMsInServer(o.serverHorizons || tb?.server_horizons, sk) || hasSubMsInServer(topByKey, sk) || hasSubMsInServer(o.wire?.by_server, sk))) || list.some((it) => isSubMsStat(it))) ? LOG_MS_FLOOR : LOG_MS_DEFAULT_FLOOR; }
+    for (let i = 0; i < list.length; i += 1) { const it = list[i], isObj = it && typeof it === "object", k = isObj ? (it.key || `${it.server || ""}:${it.subtool || it.tool || ""}`) : String(it || ""); if (resolveMsFloor(mapGet(callsByKey, k), [mapGet(topByKey, k) || (isObj ? it : null)]) < 1) return LOG_MS_FLOOR; }
+    return LOG_MS_DEFAULT_FLOOR;
+  }
   function resolveServerColor(srvName, calls, meta, t) {
     if (meta?.color && VALID_COL_RE.test(String(meta.color).trim())) return safeCol(meta.color, t.ide);
     if (/nexus/i.test(srvName) || meta?.transport === "gemini_cap") return t.gemOk;
@@ -144,7 +156,7 @@
     if (Array.isArray(calls) && calls.length) { let gem = 0; for (let i = 0; i < calls.length; i += 1) if (classifyTransport(calls[i]?.product || calls[i]?.client || "") === "gemini_cap") gem += 1; return gem > calls.length - gem ? t.gemOk : t.ide; }
     return classifyTransport(srvName) === "gemini_cap" ? t.gemOk : t.ide;
   }
-  function buildServerDriftEntries(list, callsByKey, topByKey, anchorMs, spanLabel, t, o) {
+  function buildServerDriftEntries(list, callsByKey, topByKey, anchorMs, spanLabel, t, o, msFloor) {
     const tb = o.wire?.time_buckets, srvHorizons = !o.isProjectScoped ? (o.serverHorizons || tb?.server_horizons || null) : null;
     const srvKeys = Array.isArray(o.serverKeys) ? o.serverKeys : (Array.isArray(tb?.server_keys) ? tb.server_keys : Object.keys(o.wire?.by_server || {}));
     const srvCalls = new Map(), canon = new Map(), objMeta = new Map(), seen = new Map(), sfLow = String(o.serverFilter || "").trim().toLowerCase();
@@ -158,7 +170,7 @@
       const lk = srv.toLowerCase(), idx = srvKeys.findIndex((k) => String(k || "").toLowerCase() === lk);
       const rawMeta = mapGet(srvHorizons, srv) || (idx >= 0 ? mapGet(srvHorizons, String(idx)) : null) || mapGet(topByKey, srv) || objMeta.get(lk) || null;
       const meta = rawMeta && typeof rawMeta === "object" && rawMeta.span && rawMeta.p50_ms == null ? { ...rawMeta, ...rawMeta.span } : rawMeta;
-      const calls = srvCalls.get(lk) || [], stops = buildToolDriftStops(calls, meta, anchorMs, spanLabel);
+      const calls = srvCalls.get(lk) || [], stops = buildToolDriftStops(calls, meta, anchorMs, spanLabel, msFloor);
       if (!stops.length) return null;
       return { key: srv, server: srv, subtool: srv, color: resolveServerColor(srv, calls, mapGet(o.wire?.by_server, srv) || meta, t), stops, calls: Math.max(calls.length, stops[0].calls || 0), hasRecent: stops.some((s) => s.merged?.includes("5h") || s.merged?.includes("7d") || s.key === "5h" || s.key === "7d"), isServer: true };
     }).filter(Boolean);
@@ -173,13 +185,13 @@
   function buildDriftTrajectorySeries(toolsOrKeys, callsByKey, topSubtoolsByKey, anchorMs, tokens, opts) {
     const o = opts && typeof opts === "object" ? opts : {}; if (o.showTrails === false) return [];
     const t = readTokens(tokens), list = Array.isArray(toolsOrKeys) ? toolsOrKeys : [], isServerMode = o.mode === "server" || o.serverMode === true, resting = isServerMode ? o.resting !== false : Boolean(o.resting);
-    const spanLabel = String(o.spanLabel || "M").trim() || "M", zBase = fin(o.zBase, 5), useLogKb = o.useLogKb !== false, yMin = finOrNull(o.yMin), yMax = finOrNull(o.yMax), xMin = Math.max(1, fin(o.xMin, 1));
+    const spanLabel = String(o.spanLabel || "M").trim() || "M", zBase = fin(o.zBase, 5), useLogKb = o.useLogKb !== false, yMin = finOrNull(o.yMin), yMax = finOrNull(o.yMax), xMin = resolveDriftFloor(isServerMode, list, callsByKey, topSubtoolsByKey, o);
     const clampY = (raw) => { const base = useLogKb ? clampLogKb(raw) : raw, lo = useLogKb ? Math.max(LOG_KB_FLOOR, yMin ?? LOG_KB_FLOOR) : yMin, v = lo !== null && base < lo ? lo : (yMax !== null && base > yMax ? yMax : base); return { v, c: v !== raw }; };
-    const chosen = isServerMode ? buildServerDriftEntries(list, callsByKey, topSubtoolsByKey, anchorMs, spanLabel, t, o) : (() => {
+    const chosen = isServerMode ? buildServerDriftEntries(list, callsByKey, topSubtoolsByKey, anchorMs, spanLabel, t, o, xMin) : (() => {
       const cands = list.map((item, idx) => {
         const isObj = item && typeof item === "object", rawKey = isObj ? (item.key || `${item.server || ""}:${item.subtool || item.tool || ""}`) : String(item || ""), ci = rawKey.indexOf(":");
         const server = isObj ? String(item.server || "") : (ci > 0 ? rawKey.slice(0, ci) : ""), subtool = isObj ? String(item.subtool || item.tool || rawKey) : (ci > 0 ? rawKey.slice(ci + 1) : rawKey);
-        const calls = Array.isArray(mapGet(callsByKey, rawKey)) ? mapGet(callsByKey, rawKey) : [], stops = buildToolDriftStops(calls, mapGet(topSubtoolsByKey, rawKey) || (isObj ? item : null), anchorMs, spanLabel);
+        const calls = Array.isArray(mapGet(callsByKey, rawKey)) ? mapGet(callsByKey, rawKey) : [], stops = buildToolDriftStops(calls, mapGet(topSubtoolsByKey, rawKey) || (isObj ? item : null), anchorMs, spanLabel, xMin);
         if (!stops.length) return null;
         return { key: rawKey, server, subtool, color: safeCol(mapGet(o.colorByKey, rawKey) || mapGet(o.colorMap, rawKey) || (isObj && item.color) || t.comparePool[idx % t.comparePool.length], t.ide), stops, calls: Math.max(calls.length, stops[0].calls || 0), hasRecent: stops.some((s) => s.merged?.includes("5h") || s.merged?.includes("7d") || s.key === "5h" || s.key === "7d"), isServer: false };
       }).filter(Boolean);
@@ -368,7 +380,7 @@
       yAxis: yAxes, series,
     };
   }
-  function buildEnvelopeOption(ctx, st, t, cardW, unit) {
+  function buildEnvelopeOption(ctx, st, t, cardW, unit, msFloor) {
     const isKb = unit === "kb", narrow = Number(cardW || 600) < 480, axisFont = readCss("--font-mono", "monospace");
     const useTimeAxis = ctx.buckets.every((b) => b.ts > 0), p50Pts = [], p95Pts = [], p50Vals = []; let maxVal = 0;
     ctx.buckets.forEach((b) => {
@@ -385,12 +397,13 @@
       if (isGem) { if (ovr) overDots.push(pt); else gemBy[rec.tier].push(pt); } else ideBy[rec.tier].push(pt);
     });
     p50Vals.sort((a, b) => a - b);
-    const useLogMs = !isKb && maxVal > 50 && maxVal / Math.max(p50Vals.length ? pctLinear(p50Vals, 0.5) : 1, 1) > 12;
+    const msFl = isKb ? LOG_MS_DEFAULT_FLOOR : coerceFloor(msFloor, ctx.filteredCalls, p50Vals.concat(p95Pts.map((p) => p[1])));
+    const useLogMs = !isKb && maxVal > 50 && maxVal / Math.max(p50Vals.length ? pctLinear(p50Vals, 0.5) : msFl, msFl) > 12;
     const axLbl = { color: t.muted, fontSize: sfs(11), fontFamily: axisFont }, nt = { color: t.muted, fontSize: sfs(11), fontFamily: axisFont };
     const yAxis = isKb ? buildLogKbAxis(maxVal, t, { axisFont })
-      : (useLogMs ? { type: "log", name: "ms", nameGap: 10, min: 1, nameTextStyle: nt, axisLine: { show: false }, axisLabel: { ...axLbl, formatter: (v) => (v >= 1000 ? `${Number((v / 1000).toFixed(1))}s` : `${Math.round(v)}ms`) }, splitLine: { lineStyle: { color: t.grid, type: "dashed" } } }
+      : (useLogMs ? (() => { const mt = Math.max(10, maxVal * 1.15), mx = mt > 1e6 ? Math.ceil(mt / 1e6) * 1e6 : (LOG_MS_MAX_STEPS.find((s) => s >= mt) || 1e6), tk = getMsTicks(msFl).filter((v) => v >= msFl && v <= mx); return { type: "log", logBase: 10, name: "ms", nameGap: 10, min: msFl, max: mx, nameTextStyle: nt, axisLine: { show: false }, axisTick: { show: false, customValues: tk }, axisLabel: { ...axLbl, hideOverlap: true, customValues: tk, formatter: fmtMsTick }, splitLine: { lineStyle: { color: t.grid, type: "dashed" } } }; })()
         : { type: "value", name: "ms", nameGap: 10, min: 0, max: niceMax(maxVal * 1.15).max, nameTextStyle: nt, axisLine: { show: false }, axisLabel: axLbl, splitLine: { lineStyle: { color: t.grid, type: "dashed" } } });
-    const normY = (v) => (isKb ? clampLogKb(v) : (useLogMs ? Math.max(1, v) : v));
+    const normY = (v) => (isKb ? clampLogKb(v) : (useLogMs ? Math.max(msFl, fin(v, 0)) : v));
     const normPts = (arr) => arr.map((p) => (Array.isArray(p) ? { value: [p[0], normY(p[1])], rawVal: p[1] } : { ...p, rawVal: p.rawVal ?? p.value[1], value: [p.value[0], normY(p.value[1])] }));
     const series = [], dotSz = ctx.filteredCalls.length > 1500 ? 3.5 : (ctx.filteredCalls.length > 400 ? 4.5 : 6.5);
     const pushTiered = (byTier, name, color, z) => RECENCY_TIERS.forEach((tier, i) => { const arr = byTier[tier]; if (arr.length) series.push({ name, type: "scatter", symbolSize: dotSz, large: true, largeThreshold: 200, itemStyle: { color, opacity: RECENCY_OPACITY[tier] }, z: z + i * 0.1, data: normPts(arr) }); });
@@ -422,7 +435,7 @@
     };
     const ctx = resolveTimeBucketsContext(wire || {}, st), t = readTokens(tokens);
     if (!ctx.buckets.length && !ctx.filteredCalls.length) return { warmupCount: 0, bucketCount: 0, opt: null, emptyMsg: "Warming up \u2014 0 samples collected", res: ctx.res, availableRes: ctx.availableRes, preset: st.timePreset };
-    const opt = st.timePreset === "kb_env" ? buildEnvelopeOption(ctx, st, t, cardW, "kb") : (st.timePreset === "ms_env" ? buildEnvelopeOption(ctx, st, t, cardW, "ms") : buildVolumeOption(ctx, st, t, cardW));
+    const opt = st.timePreset === "kb_env" ? buildEnvelopeOption(ctx, st, t, cardW, "kb") : (st.timePreset === "ms_env" ? buildEnvelopeOption(ctx, st, t, cardW, "ms", s.msFloor) : buildVolumeOption(ctx, st, t, cardW));
     return { warmupCount: ctx.buckets.length || ctx.filteredCalls.length, bucketCount: ctx.buckets.length, opt, emptyMsg: "", res: ctx.res, availableRes: ctx.availableRes, preset: st.timePreset };
   }
   function buildHeaderSwitcherHtml(viewMode) {
@@ -476,8 +489,7 @@
     if (preset === "ms_env") return `<div class="v9-table-footer-legend v9-wire-footer-legend" role="note" aria-label="Latency envelope legend">${base}<span class="v9-lg-item">\u2014 P50 ms \u00b7 --- P95 ms</span>${fade}<span class="v9-lg-hint">Tap row to compare</span></div>`;
     return `<div class="v9-table-footer-legend v9-wire-footer-legend" role="note" aria-label="Wire volume legend">${base}${o.timeOverlay === "p95_ms" ? `<span class="v9-lg-item">--- P95 ms</span>` : (o.timeOverlay === "off" ? "" : `<span class="v9-lg-item">--- P95 KB</span>`)}<span class="v9-lg-hint">Tap row to compare</span></div>`;
   }
-  const api = { RECENCY_OPACITY, parseTsMs, resolveRecencyTier, computeMedianPoint, LOG_KB_FLOOR, clampLogKb, buildLogKbAxis, buildDriftTrajectorySeries, buildTimeSeriesOption, buildHeaderSwitcherHtml, buildBridgeToolbarHtml, buildShareHeaderHtml, buildShareSparkCellHtml, buildFooterLegendHtml };
+  const api = { RECENCY_OPACITY, parseTsMs, resolveRecencyTier, computeMedianPoint, LOG_KB_FLOOR, LOG_MS_FLOOR, LOG_MS_DEFAULT_FLOOR, SUB_MS_FLOOR_THRESHOLD, LOG_MS_TICKS, LOG_MS_TICKS_1MS, resolveMsFloor, getMsTicks, fmtMs, fmtMsTick, clampLogKb, buildLogKbAxis, buildDriftTrajectorySeries, buildTimeSeriesOption, buildHeaderSwitcherHtml, buildBridgeToolbarHtml, buildShareHeaderHtml, buildShareSparkCellHtml, buildFooterLegendHtml };
   V9.WireTime = api;
-  if (root.V9 && root.V9 !== V9) root.V9.WireTime = api;
-  else if (!root.V9) root.V9 = V9;
+  if (root.V9 && root.V9 !== V9) root.V9.WireTime = api; else if (!root.V9) root.V9 = V9;
 })(typeof window !== "undefined" ? window : globalThis);

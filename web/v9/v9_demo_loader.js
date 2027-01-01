@@ -6,7 +6,7 @@
 
   var V9 = (root.V9 = root.V9 || {});
   var AgyV9 = (root.AgyV9 = root.AgyV9 || {});
-  var DEFAULT_VERSION = "5.6.5";
+  var DEFAULT_VERSION = "5.6.6";
   var SCRIPT_SELECTOR = 'script[data-v9-demo-loader="1"]';
   var loadPromise = null;
 

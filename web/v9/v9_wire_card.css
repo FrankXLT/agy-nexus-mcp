@@ -12,7 +12,7 @@
   #v9WireCard .v9-wire-head { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 0.5rem; min-inline-size: 0; }
   #v9WireCard .v9-wire-head-left {
     display: flex; flex-wrap: nowrap; align-items: center; gap: 0.35rem;
-    flex: 1 0 0; flex-shrink: 0; min-width: 0; min-inline-size: 0; overflow: hidden; white-space: nowrap;
+    flex: 1 1 auto; min-width: 0; min-inline-size: 0; overflow: hidden; white-space: nowrap;
   }
   #v9WireCard .v9-wire-head :is(#v9WireTitle, .v9-card-title) {
     display: inline-flex; align-items: center; flex: 0 0 auto; flex-shrink: 0; gap: 0.28rem; min-inline-size: 0; margin: 0;
@@ -303,12 +303,13 @@
     #v9WireCard .v9-wire-footer-legend .v9-lg-limit { margin-inline-start: 0; }
   }
   @media (max-width: 480px) {
-    #v9WireCard .v9-wire-head { gap: 0.35rem; }
-    #v9WireCard .v9-wire-head-left { gap: 0.28rem; }
+    #v9WireCard .v9-wire-head { flex-wrap: wrap; gap: 0.35rem; }
+    #v9WireCard .v9-wire-head-left { flex: 1 1 100%; gap: 0.28rem; }
+    #v9WireCard .v9-wire-head-right { margin-inline-start: auto; }
     #v9WireCard .v9-wire-head :is(#v9WireTitle, .v9-card-title) { font-size: var(--ts-nav, 0.8125rem); }
     #v9WireCard .v9-wire-head :is(#v9WireSub, .v9-wire-sub, .v9-card-sub) { font-size: 0.6875rem; }
-    .v9-wire-view-seg :is(.v9-seg-btn, .v9-wire-seg-btn, button) { padding: 0 0.44rem; font-size: 0.6875rem; }
-    .v9-wire-view-seg :is(.v9-seg-btn, .v9-wire-seg-btn, button):has(.v9-entity-tab-svg) { inline-size: 28px; padding: 0; gap: 0; }
+    .v9-wire-view-seg :is(.v9-seg-btn, .v9-wire-seg-btn, button) { padding: 0 0.55rem; font-size: 0.6875rem; inline-size: auto; white-space: nowrap; }
+    .v9-wire-view-seg :is(.v9-seg-btn, .v9-wire-seg-btn, button):has(.v9-entity-tab-svg) { inline-size: auto; padding: 0 0.55rem; gap: 0.25rem; }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -352,6 +353,12 @@
   :root[data-form-factor="touch"] #v9WireCard :is(.v9-wire-view-seg, .v9-wire-seg-group, .v9-wire-srv-seg, .v9-wire-pill-group, .v9-wire-server-strip) { min-block-size: 32px; block-size: auto; max-block-size: none; }
   :root[data-form-factor="touch"] #v9WireCard :is(.v9-wire-view-seg .v9-seg-btn, .v9-wire-seg-btn, .v9-wire-pill, .v9-wire-srv-pill, .v9-wire-clear-btn, .v9-wire-preset-sel, .v9-wire-res-sel) {
     min-block-size: 28px; block-size: 28px; max-block-size: none;
+  }
+  @media (max-width: 480px) {
+    #v9WireCard .v9-wire-view-seg .v9-seg-btn,
+    :root[data-form-factor="touch"] #v9WireCard .v9-wire-view-seg .v9-seg-btn {
+      inline-size: auto; min-inline-size: auto; padding-inline: 0.55rem; gap: 0.25rem; white-space: nowrap;
+    }
   }
 
   /* Mobile <740px progressive layout: 4 non-overlapping columns, readable tool name + stacked server pill (beats @layer utilities in v9_analytics/v9_tables_singleline via specificity) */

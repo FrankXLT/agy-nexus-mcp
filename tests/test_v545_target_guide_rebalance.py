@@ -184,19 +184,19 @@ console.log(JSON.stringify({{
 
 def test_v545_version_parity_and_roadmap_preservation() -> None:
     """Verify Release 5.4.5 version parity across manifests, bundles, site HTML, workflows, and demo snapshot."""
-    assert agy_nexus.__version__ == "5.6.5"
-    assert 'version = "5.6.5"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert agy_nexus.__version__ == "5.6.6"
+    assert 'version = "5.6.6"' in (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     srv = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
-    assert srv["version"] == "5.6.5" and srv["packages"][0]["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:5.6.5"
+    assert srv["version"] == "5.6.6" and srv["packages"][0]["identifier"] == "ghcr.io/frankxlt/agy-nexus-mcp:5.6.6"
     mf = json.loads((V9_DIR / "dist" / "bundle_manifest.json").read_text(encoding="utf-8"))
-    assert mf["version"] == "5.6.5"
-    assert 'APP_VERSION = "5.6.5"' in (REPO_ROOT / "scripts" / "build_web_bundles.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "5.6.5"' in (V9_DIR / "v9_auth_boot.js").read_text(encoding="utf-8")
+    assert mf["version"] == "5.6.6"
+    assert 'APP_VERSION = "5.6.6"' in (REPO_ROOT / "scripts" / "build_web_bundles.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "5.6.6"' in (V9_DIR / "v9_auth_boot.js").read_text(encoding="utf-8")
 
     ch_lines = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()
     ch = "\n".join(ch_lines)
-    assert ch_lines[6].startswith("## [5.6.5]")
-    assert ch.index("## [5.6.5]") < ch.index("## [5.6.1]") < ch.index("## [5.6.0]") < ch.index("## [5.5.3]") < ch.index("## [5.5.2]") < ch.index("## [5.4.6]") < ch.index("## [5.4.5]") < ch.index("## [5.4.4]") < ch.index("## [5.4.3]")
+    assert ch_lines[6].startswith("## [5.6.6]")
+    assert ch.index("## [5.6.6]") < ch.index("## [5.6.1]") < ch.index("## [5.6.0]") < ch.index("## [5.5.3]") < ch.index("## [5.5.2]") < ch.index("## [5.4.6]") < ch.index("## [5.4.5]") < ch.index("## [5.4.4]") < ch.index("## [5.4.3]")
     assert "## [4.0.2]" not in ch and "legacy retired slots" in ch
     assert "## [4.0.2]" in (REPO_ROOT / "docs" / "CHANGELOG_ARCHIVE.md").read_text(encoding="utf-8")
 
@@ -217,17 +217,17 @@ def test_v545_version_parity_and_roadmap_preservation() -> None:
 
     wf = (REPO_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
     for wf_id in ("WF-03", "WF-06", "WF-09"):
-        assert re.search(rf"{wf_id}.*v5\.6\.5", wf), f"{wf_id} missing v5.6.5 tag in docs/WORKFLOWS.md"
+        assert re.search(rf"{wf_id}.*v5\.6\.6", wf), f"{wf_id} missing v5.6.6 tag in docs/WORKFLOWS.md"
     assert re.search(r"WF-08.*v5\.4\.5", wf), "WF-08 missing v5.4.5 tag in docs/WORKFLOWS.md"
 
     ref = (REPO_ROOT / "docs" / "REFERENCE.md").read_text(encoding="utf-8")
     for pair in ("`45%` / `38%`", "`20%` / `17%`", "`20%` / `15%`", "`5%` / `5%`", "`7%` / `17%`", "`3%` / `8%`"):
         assert pair in ref, f"Missing target pair {pair} in docs/REFERENCE.md"
 
-    assert 'CACHE_NAME = "agy-nexus-v5.6.5"' in (WEB_DIR / "sw.js").read_text(encoding="utf-8")
+    assert 'CACHE_NAME = "agy-nexus-v5.6.6"' in (WEB_DIR / "sw.js").read_text(encoding="utf-8")
     live_html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
     assert live_html == (V9_DIR / "index.html").read_text(encoding="utf-8")
-    assert '<span id="v9AboutInstalled">5.6.5</span>' in live_html and "?v=5.6.5" in live_html
-    assert "v5.6.5" in (WEB_DIR / "site" / "index.html").read_text(encoding="utf-8")
-    assert "v5.6.5" in (WEB_DIR / "site" / "docs.html").read_text(encoding="utf-8")
-    assert 'version: "5.6.5"' in (WEB_DIR / "demo_snapshot.js").read_text(encoding="utf-8")
+    assert '<span id="v9AboutInstalled">5.6.6</span>' in live_html and "?v=5.6.6" in live_html
+    assert "v5.6.6" in (WEB_DIR / "site" / "index.html").read_text(encoding="utf-8")
+    assert "v5.6.6" in (WEB_DIR / "site" / "docs.html").read_text(encoding="utf-8")
+    assert 'version: "5.6.6"' in (WEB_DIR / "demo_snapshot.js").read_text(encoding="utf-8")

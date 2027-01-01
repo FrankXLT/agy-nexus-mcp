@@ -2,7 +2,7 @@
 
 Overwatch Studio (`/web`, or `/web?demo=1` for an offline preview) turns raw IDE transcripts, quota probes, and session artifacts into one calm **Unified Scope Cockpit** across phone, foldable, tablet, and desktop screens.
 
-This tour walks through Overwatch Studio `v5.6.5` from top to bottom—what each view displays, how to read trends in seconds, and what action to take when a signal shifts.
+This tour walks through Overwatch Studio `v5.6.6` from top to bottom—what each view displays, how to read trends in seconds, and what action to take when a signal shifts.
 
 ![Overwatch Studio Desktop Analytics](assets/dashboard-desktop.png)
 
@@ -22,7 +22,7 @@ At the top of every Studio view sits a two-row sticky header tuned for desktop p
 - **Row 1 — Global Scope Header (`46px`):** Shows the **AGY-NEXUS** **`Home`** button beside the searchable **`Ctrl+K` `Projects`** switcher for jumping between **`Home`** (`All Projects`) and any **`Selected Project`**. When scoped to a project, a **`G XX% · P XX%`** pill jumps straight to **Pacers** without clearing your project scope, paired with **`Launch Card`**, **Bell**, **User Profile**, and **Lock**.
 - **Row 2 — Scope-Symmetric 6-Tab Sub-Navigation (`38px` / `56px` Mobile Dock):** Desktop and tablet screens render **`Analytics`**, **`Billing Metrics`**, **`Handoffs`**, **`Relays`**, **`Docs & Captures`**, and **`Git`** at both **`Home`** and any **`Selected Project`**. Phones (`390px`, `<= 679px`) pin all 6 tabs in a `56px` bottom dock while wrapping Row 2 controls cleanly.
 - **Calendar, Time Span, Demo Loader & Slim SWR Cache:** Step backward or forward across **MTD**, **QTD**, **YTD**, **30d**, **90d**, **52w**, or **Last Month** (`<` and `>`). Widescreen monitors (`1440px–2560px`) unlock **`YTD` / `52w` @ `1d`** and **`QTD` / `90d` @ `6h`** (`<= 420` buckets). **`Analytics`** locks the metric toggle to **`Steps · Tokens`** while **`Billing Metrics`** owns `100%` of financial views. Live logins skip loading the heavy demo bundle (loaded on demand only for `?demo=1`), and a slim warm SWR reload cache keeps page reloads and span switches snappy without stale payload bloat.
-- **Circular Plot Info Popovers (`i`):** All **9** Studio chart cards (**Activity Heatmap**, **Live Quota & Burndown**, **Workload Over Time**, **Daily Cost**, **Run Cost Map**, **Efficiency Map**, **MCP Wire Footprint**, **Activity by Hour of Day**, and **Model & Connection Errors**) include an **`i`** button opening a `420px` context-aware popover with **What It Answers**, **Healthy Zone & Guides**, **Formula / Scale** chips, **Quick Controls**, and an **`Open Full Plot Guide in Settings →`** deep-link.
+- **Circular Plot Info Popovers (`i`):** All **10** Studio chart cards (**Activity Heatmap**, **Live Quota & Burndown**, **Workload Over Time**, **Daily Cost**, **Run Cost Map**, **Efficiency Map**, **Step Scale & Pace Deviation**, **MCP Wire Footprint**, **Activity by Hour of Day**, and **Model & Connection Errors**) include an **`i`** button opening a `420px` context-aware popover with **What It Answers**, **Healthy Zone & Guides**, **Formula / Scale** chips, **Quick Controls**, and an **`Open Full Plot Guide in Settings →`** deep-link.
 - **Notice Bell & Centered Three-Group User Profile Overlay:** The **Bell** gathers unread Price Book diffs, unmapped model alerts, and `@gemini Requests`. Opening the **User Profile overlay** shows three groups (collapsing into a section picker below `780px`) with a **`Lock Studio`** footer button:
   - **Account and Access:** Passkeys, **`Standing Read-Only`**, **Pending Approval Window** (`15m | 30m | 1h`), **`Timed Write & Handoff`** lease tiers (`2h · 4h · 8h` and `1h · 2h · 4h` idle revisit), live **Active Leases** cards, **Lock All Leases**, and in-place Passkey re-authentication plus **Review Active** fallback on `/web/approve`.
   - **Settings:** **Appearance** (four themes—**Quiet Maritime**, **Nordic Fjord**, **Editorial Jade**, and **Crisp Telemetry**—across **Light**, **Dark**, and **Auto** modes; **`Balanced`** vs. **`Compact`** density; **`Sharp` · `Subtle` · `Rounded`** corners; Clock, Date, and USD Number Style), **Notifications** (5 event triggers, Web Push, Webhooks), **Budget & Pricing** (`5h`/`7d` API limits and monthly plan/credit overrides), and **Security and Timeouts**.
@@ -92,7 +92,7 @@ Overwatch Studio keeps operational telemetry (**`Analytics`**) cleanly separated
 
 ## 5. Efficiency & Rework & Engineering Health
 
-Beneath **Live Quota & Burndown** sit 4 deterministic **Efficiency & Rework** KPI tiles, followed by **`Efficiency Map`**, **`MCP Wire Footprint`**, scoped **`Provider & Stream Errors`**, and **`Code Health`**:
+Beneath **Live Quota & Burndown** sit 4 deterministic **Efficiency & Rework** KPI tiles, followed by **`Efficiency Map`**, **`Step Scale & Pace Deviation`**, **`MCP Wire Footprint`**, scoped **`Provider & Stream Errors`**, and **`Code Health`**:
 
 | Indicator | What You Are Looking At | What to Try When It Shifts |
 | :--- | :--- | :--- |
@@ -105,9 +105,15 @@ Beneath **Live Quota & Burndown** sit 4 deterministic **Efficiency & Rework** KP
 
 ![Overwatch Studio Efficiency Map Scatter](assets/plot-efficiency-scatter.png)
 
-- **What You Are Looking At:** Every individual run (`1 dot = 1 run`, up to `10,000` runs across the full selected span regardless of `6h`–`1mo` bar resolution) on locked X/Y comparison scales across **`Subagents` | `Models` | `Projects`** (`Sessions` when scoped). Choose **`Cache Efficiency`** (default: locked **`0%–100%`** Cache Hit Rate vs. log-scaled Tokens per Run with top-edge dashed **Uncached Equivalent** contours toggled via **`Contours`** and **`CACHE %`** highlighted) or **`Execution Pace`** (log-scaled Seconds per Step `0.5s`–`60s` with `>180s` clamping vs. log-scaled Tokens per Run, contour-free, highlighting **`SEC / STEP`**). Toggle **`Runs | Off`** and **`Combined | L-M-H`** above the uncut 9/10-column sortable table (**`First-Pass Clean`**, **`Cache %`**, **`Runs`**, **`Rework`**, **`Avg Steps`**, **`Sec / Step`**, **`Median Run`**, and **`Projects`** **`Actions`**).
-- **How to Read Trends in 3 Seconds:** **`Combined`** stamps a single-letter **`Y` / `Q` / `M` / `W` / `D`** span center ring (`L`/`M`/`H` in **`L-M-H`**). Soloing any row or ring hides unselected dots (**zero ghost dots on solo**) and traces an anchored **`Y/Q/M/W/D -> 7d -> 5h`** trajectory ring chain. On **`Cache Efficiency`**, moving **down-and-left** across dashed top-edge contours is a **True Lean Win** (lower full-price token burn even if shorter prompts trim cache `%`).
+- **What You Are Looking At:** Pure **Cache Hit Rate (`0%–100%` locked Y-axis) vs. log-scaled Tokens per Run** (`1 dot = 1 run`, up to `10,000` runs across the full selected span regardless of `6h`–`1mo` bar resolution) across **`Subagents` | `Models` | `Projects`** (`Sessions` when scoped), with top-edge dashed **Uncached Equivalent** contours toggled via **`Contours`** and **`CACHE %`** highlighted. Toggle **`Runs | Off`** and **`Combined | L-M-H`** above the uncut 9/10-column sortable table (**`First-Pass Clean`**, **`Cache %`**, **`Runs`**, **`Rework`**, **`Avg Steps`**, **`Sec / Step`**, **`Median Run`**, and **`Projects`** **`Actions`**).
+- **How to Read Trends in 3 Seconds:** **`Combined`** stamps a single-letter **`Y` / `Q` / `M` / `W` / `D`** span center ring (`L`/`M`/`H` in **`L-M-H`**). Soloing any row or ring hides unselected dots (**zero ghost dots on solo**) and traces an anchored **`Y/Q/M/W/D -> 7d -> 5h`** trajectory ring chain. Moving **down-and-left** across dashed top-edge contours is a **True Lean Win** (lower full-price token burn even if shorter prompts trim cache `%`).
 - **What to Try When It Shifts:** If runs drift **down-and-right** into hotter Uncached Equivalent contours or **`▾ 5h`** drops below the **`94%`** First-Pass Clean guide tick, shorten prefixes, trim stale context, or tighten handoff scope.
+
+### Step Scale & Pace Deviation
+
+- **What You Are Looking At:** Standalone swimlane scatter plotting per-run step scale and execution pace deviation across table-synced rows and contiguous family-grouped **`H → M → L`** complexity tiers, with a mixed-lane untimed bottom rail, density-softened rework rings, expandable **`Other Projects (N)`** beyond the top 12 projects, and a **`span center`** / **`L-M-H`** badge legend matching **Efficiency Map**. Self-calibrating SVG-hatched **Optimization Zones** (**`Zones`** default **ON**, **`Envelope`** default **OFF**, plus **`Trajectories`**) infer operating bands dynamically from step-cap discovery and empirical dispatcher detection with zero hardcoded subagent names.
+- **How to Read Trends in 3 Seconds:** With **`Trajectories`** enabled, labeled **`Y/Q/M/W/D/S`**, **`7d`**, and **`5h`** circular trajectory pucks (and **`L`/`M`/`H`** badges in **`L-M-H`**) with a contrast halo highlight how recent cadence shifts relative to the full span inside each swimlane, while SVG-hatched **Optimization Zones** mark healthy step-scale and pace bounds without needing manual thresholds.
+- **What to Try When It Shifts:** When **`Y/Q/M/W/D/S → 7d → 5h`** trajectory pucks drift outside a lane's hatched **Optimization Zone** or rework rings cluster near discovered step caps, tighten handoff scope, toggle **`Trajectories`** or **`Envelope`** to inspect trend paths vs. the broader outer scatter envelope, or inspect untimed runs in the bottom rail.
 
 ### MCP Wire Footprint (`Hosted 20 KB Ceiling vs. Uncapped Local IDE`)
 
@@ -144,7 +150,7 @@ Use Row 2 (desktop/tablet) or the `56px` mobile bottom dock to move between **`H
 
 ## Guide to Overwatch Plot Types
 
-All **9** Studio chart cards feature a `420px` **`i`** popover and link into **System and Community → Support and Glossary**. Explore any chart safely in `/web?demo=1`, which loads the depersonalized demo snapshot on demand.
+All **10** Studio chart cards feature a `420px` **`i`** popover and link into **System and Community → Support and Glossary**. Explore any chart safely in `/web?demo=1`, which loads the depersonalized demo snapshot on demand.
 
 ### 1. Live Quota & Burndown Pacers (`5-Hour` & `7-Day`)
 
@@ -166,23 +172,35 @@ All **9** Studio chart cards feature a `420px` **`i`** popover and link into **S
 
 ![Scatter Trend Chain and Dashed Guides](assets/trend-scatter-contours.svg)
 
-- **What You Are Looking At:** Individual-run scatters (`1 dot = 1 run`, up to `10,000` plotted) on locked X/Y scales: **`Efficiency Map`** (`Cache Efficiency` **`0%–100%`** with top-edge dashed Uncached Equivalent contours + `Contours` toggle; `Execution Pace` `0.5s`–`60s` + `>180s` clamping) and Billing **`Run Cost Map`** (`Cost vs. Tokens` with 45° **Effective $/1M Tokens** contours + `Contours` toggle; `Cache Rate vs. Cost` **`0%–100%`** with **`94%`** guide, plus **`MODEL (+N)`** on **`Subagents`**).
-- **How to Read Trends in 3 Seconds:** `Y`/`Q`/`M`/`W`/`D` center rings mark cohort medians; soloing hides background dots completely (**zero ghost dots**) and draws **`Y/Q/M/W/D -> 7d -> 5h`** trend vectors. Down-left on **`Cache Efficiency`** means leaner token burn; down-right on **`Cost vs. Tokens`** means lower unit `$/1M`; above **`94%`** on **`Cache Rate vs. Cost`** separates healthy cached runs from uncached leaks.
-- **What to Try When It Shifts:** Watch for solo chains drifting away from the lean corner or high-cost runs sitting below **`94%`** cache rate—shorten prefixes, check model routing (`MODEL (+N)`), or split marathon runs.
+- **What You Are Looking At:** Individual-run scatters (`1 dot = 1 run`, up to `10,000` plotted) on locked X/Y scales: **`Efficiency Map`** (pure **Cache Hit Rate `0%–100%` vs. log Tokens** per Run with top-edge dashed **Uncached Equivalent** contours + `Contours` toggle) and Billing **`Run Cost Map`** (`Cost vs. Tokens` with 45° **Effective $/1M Tokens** contours + `Contours` toggle; `Cache Rate vs. Cost` **`0%–100%`** with **`94%`** guide, plus **`MODEL (+N)`** on **`Subagents`**).
+- **How to Read Trends in 3 Seconds:** `Y`/`Q`/`M`/`W`/`D` center rings mark cohort medians; soloing hides background dots completely (**zero ghost dots**) and draws **`Y/Q/M/W/D -> 7d -> 5h`** trend vectors. Down-left on **`Efficiency Map`** means leaner token burn across Uncached Equivalent contours; down-right on **`Cost vs. Tokens`** means lower unit `$/1M`; above **`94%`** on **`Cache Rate vs. Cost`** separates healthy cached runs from uncached leaks.
+- **What to Try When It Shifts:** Watch for solo chains drifting down-and-right into hotter Uncached Equivalent contours or high-cost runs sitting below **`94%`** cache rate—adjust model routing (`MODEL (+N)`), shorten prefixes, trim stale context, or split marathon runs.
 
-### 4. Unified `Workload Over Time` & Billing `Daily Cost`
+### 4. `Step Scale & Pace Deviation` (Swimlane Scatter)
+
+- **What You Are Looking At:** Standalone swimlane scatter plotting per-run step scale and execution pace deviation with table-synced row ordering and contiguous family-grouped **`H → M → L`** tiers, a mixed-lane untimed bottom rail, density-softened rework rings, expandable **`Other Projects (N)`** beyond top 12, and a **`span center`** / **`L-M-H`** badge legend matching **`Efficiency Map`**. Overlays render self-calibrating SVG-hatched **Optimization Zones** (**`Zones`** default **ON**, **`Envelope`** default **OFF**, plus **`Trajectories`**) using zero hardcoded subagent names alongside dynamic step-cap discovery and empirical dispatcher detection.
+- **How to Read Trends in 3 Seconds:** With **`Trajectories`** on, labeled **`Y/Q/M/W/D/S`**, **`7d`**, and **`5h`** circular trajectory pucks (and **`L`/`M`/`H`** badges in **`L-M-H`**) with a contrast halo spotlight recent pace and step-scale shifts inside each lane against its SVG-hatched **Optimization Zone**.
+- **What to Try When It Shifts:** When **`Y/Q/M/W/D/S → 7d → 5h`** trajectory pucks drift outside a lane's hatched **Optimization Zone** or density-softened rework rings cluster near dynamically discovered step caps, narrow handoff scope, toggle **`Trajectories`** or **`Envelope`** to inspect trend paths vs. full outer run spread, or check the mixed-lane untimed bottom rail.
+
+### 5. Unified `Workload Over Time` & Billing `Daily Cost`
 
 - **What You Are Looking At:** Stacked daily/hourly bars across **`Models | Subagents | Projects`** (`Sessions` when scoped) with **`Combined | L-M-H`** difficulty stepping on **`Workload Over Time`** and **`Direct API`** vs. **`Market Value`** on **`Daily Cost`**, paired with uncut desktop tables (`B` billion-token labels, **`API Cost`** vs. **`Market Value`**, and sortable **`Errors`**).
 - **How to Read Trends in 3 Seconds:** Look for **`L-M-H`** light-hatched low-difficulty bars stacking on flagship models, Top-10 project color shifts, or rising **`Errors`** counts.
 - **What to Try When It Shifts:** Sort by **`Errors`** to isolate failing lanes, or re-route routine `L` tasks to lighter models.
 
-### 5. Calendar-Year Activity Heatmap, `MCP Wire Footprint` & Errors
+### 6. Calendar-Year Activity Heatmap, `MCP Wire Footprint` & Errors
 
 ![MCP Wire 20 KB Ceiling](assets/trend-wire-ceiling.svg)
 
 - **What You Are Looking At:** Palette-synced **`Jan 1 – Dec 31`** / **`52w`** Activity Heatmap (`18px` max cell on widescreen), full-span **`MCP Wire Footprint`** (`1 dot = 1 tool call`, up to `10,000` plotted against the **`20 KB`** ceiling with `Handshakes excluded`), and 5-category **Model & Connection Errors**.
 - **How to Read Trends in 3 Seconds:** Steady heatmap streaks signal sustainable cadence while isolated dark cells mark marathon bursts; wire dots staying safely below the dashed **`20 KB`** ceiling confirm lean MCP envelopes.
 - **What to Try When It Shifts:** Disable heavy unused servers in **`Configured IDE MCP Servers`**, request single-symbol outlines when wire dots climb near **`20 KB`**, and open **Disconnect Detail Drawer** on stream drops.
+
+### 7. `Activity by Hour of Day` (`Manual vs. Automated` & `By Model`)
+
+- **What You Are Looking At:** Hourly cadence breakdown switching between **`Manual vs. Automated`** (default) and **`By Model`**, paired with a **`Next 5h Reset`** pin and **`Automated %`** daypart share bars.
+- **How to Read Trends in 3 Seconds:** **`Manual vs. Automated`** contrasts interactive IDE activity against automated/background runs across the 24-hour clock while **`Automated %`** daypart share bars track each daypart's automation mix, and the **`Next 5h Reset`** pin marks the upcoming 5-hour quota reset boundary; switch to **`By Model`** to inspect hourly model distribution.
+- **What to Try When It Shifts:** If automated runs cluster right before the **`Next 5h Reset`** pin while pool headroom is tight, stagger scheduled waves into quieter dayparts or rebalance model selection in **`By Model`**.
 
 ---
 

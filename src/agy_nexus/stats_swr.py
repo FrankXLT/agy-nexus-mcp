@@ -10,6 +10,7 @@ from weakref import WeakKeyDictionary
 import anyio
 
 from agy_nexus import config as cfg, gemini_budget, ls_quota_probe, stats_slices, telemetry_scanner
+from agy_nexus.execution_mode import resolve_next_5h_reset
 from agy_nexus.quota_burndown import build_burndown_payload, merge_burndown_observations, propagate_previous_remaining_to_pools, update_snapshot_burndown
 from agy_nexus.speed_helpers import normalize_scatter_res
 from agy_nexus.stats_budget_views import record_and_attach_pacer_summary
@@ -183,6 +184,11 @@ def overlay_live_quota_on_bundle(bundle: dict[str, Any], *, bg_dir: Path, data_d
     qi["burndown"] = build_burndown_payload(merged_snap, cal_doc)
     propagate_previous_remaining_to_pools(pools_copy, merged_snap)
     out["quota_and_pools"] = qi
+    if isinstance((hh := out.get("hourly_horizons")), dict) and hh.get("is_live"):
+        try: nxt = resolve_next_5h_reset(qi, display_tz=telemetry_scanner.DISPLAY_TZ)
+        except Exception: nxt = None
+        dps = hh.get("dayparts")
+        out["hourly_horizons"] = {**hh, "next_5h_reset": nxt, **({"dayparts": [{**dp, "is_reset": bool(nxt and dp.get("id") and dp.get("id") == nxt.get("daypart_id"))} if isinstance(dp, dict) else dp for dp in dps]} if isinstance(dps, list) else {})}
     return out
 
 

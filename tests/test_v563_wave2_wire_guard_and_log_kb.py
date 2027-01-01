@@ -248,11 +248,11 @@ const box = document.createElement("div"); box.innerHTML = tb0;
 const btns = Array.from(box.querySelectorAll("button")).map((b) => ({ text: b.textContent, title: b.getAttribute("title"), srv: b.getAttribute("data-wire-server") }));
 console.log(JSON.stringify({ ax: { type: ax300.type, logBase: ax300.logBase, min: ax300.min, name: ax300.name }, ticks300, clamped05, t05: tipFor(0.05), t12: tipFor(0.12), t00: tipFor(0.0), envTip05, tb0, tb2, btns }));
 """)
-    assert res["ax"] == {"type": "log", "logBase": 10, "min": 0.5, "name": "KB (log)"}
-    assert 300 in res["ticks300"] and 200 not in res["ticks300"] and res["clamped05"] == 0.5
-    assert res["t05"]["y"] == 0.5 and "0.05 KB" in res["t05"]["tip"]
-    assert res["t12"]["y"] == 0.5 and "0.12 KB" in res["t12"]["tip"]
-    assert res["t00"]["y"] == 0.5 and "0.00 KB" in res["t00"]["tip"]
+    assert res["ax"] == {"type": "log", "logBase": 10, "min": 0.1, "name": "KB (log)"}
+    assert 300 in res["ticks300"] and 200 not in res["ticks300"] and res["clamped05"] == 0.1
+    assert res["t05"]["y"] == 0.1 and "0.05 KB" in res["t05"]["tip"]
+    assert res["t12"]["y"] == 0.12 and "0.12 KB" in res["t12"]["tip"]
+    assert res["t00"]["y"] == 0.1 and "0.00 KB" in res["t00"]["tip"]
     assert "0.05 KB" in res["envTip05"]
     assert [b["text"] for b in res["btns"]] == ["All", "agy-nexus", "agy-praxis", "Calls", "Off", "Trajectories", "Off"]
     nex_btn = next(b for b in res["btns"] if b["srv"] == "agy-nexus")

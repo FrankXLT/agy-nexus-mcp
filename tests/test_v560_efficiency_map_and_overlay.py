@@ -134,7 +134,7 @@ def test_v560_static_hygiene_and_asset_parity() -> None:
 
 
 def test_efficiency_map_title_plot_help_and_locked_y_axis_vm(tmp_path: Path) -> None:
-    """Verify Efficiency Map title/help across all views/presets and locked 0%-100% Y axis across all combinations."""
+    """Verify Efficiency Map title/help for Cache Hit Rate (no preset select) and locked 0%-100% Y axis across all combinations."""
     node_script = f"""
 const assert = require("node:assert/strict"), fs = require("node:fs"), vm = require("node:vm"), store = {{}};
 function mkEl(tag, id) {{
@@ -179,9 +179,9 @@ const ctx = {{
   localStorage: {{ getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => {{ store[k] = String(v); }}, removeItem: (k) => {{ delete store[k]; }} }},
 }};
 ctx.AgyV9 = ctx.V9; ctx.window = ctx.globalThis = ctx;
-for (const fp of {json.dumps([str(V9_DIR / f) for f in ("v9_table_sort.js", "v9_speed_runs.js", "v9_speed_plot.js", "v9_speed_card.js", "v9_plot_help.js")])}) vm.runInNewContext(fs.readFileSync(fp, "utf-8"), ctx);
-const mkRow = (k, lbl, c, eF) => ({{ key: k, [eF]: k, label: lbl, runs: 5, sps: 2.0, dur_min: 1.5, steps: 6, clean_pct: c, cache_pct: c, p25_clean: Math.max(0, c - 3), p75_clean: Math.min(100, c + 3), p25_cache: Math.max(0, c - 3), p75_cache: Math.min(100, c + 3), p25_sps: 1.2, p75_sps: 2.8, p25_steps: 4, p75_steps: 8, p25_dur_min: 1.0, p75_dur_min: 2.2 }});
-const mkRun = (idF, k, c) => ({{ id: k + "_" + c, [idF]: k, e: "H", b: "5h", n: 1, sps: 2.1, dm: 1.5, st: 6, fp: c, ch: c }});
+for (const fp of {json.dumps([str(V9_DIR / f) for f in ("v9_table_sort.js", "v9_speed_log.js", "v9_speed_runs.js", "v9_speed_plot.js", "v9_speed_card.js", "v9_plot_help.js")])}) vm.runInNewContext(fs.readFileSync(fp, "utf-8"), ctx);
+const mkRow = (k, lbl, c, eF) => ({{ key: k, [eF]: k, label: lbl, runs: 5, tokens: 2400, median_tokens: 2400, sps: 2.0, dur_min: 1.5, steps: 6, clean_pct: c, cache_pct: c, p25_clean: Math.max(0, c - 3), p75_clean: Math.min(100, c + 3), p25_cache: Math.max(0, c - 3), p75_cache: Math.min(100, c + 3), p25_sps: 1.2, p75_sps: 2.8, p25_steps: 4, p75_steps: 8, p25_dur_min: 1.0, p75_dur_min: 2.2 }});
+const mkRun = (idF, k, c) => ({{ id: k + "_" + c, [idF]: k, e: "H", b: "5h", n: 1, tk: 2200, sps: 2.1, dm: 1.5, st: 6, fp: c, ch: c }});
 const speedData = {{
   total_runs: 11, model_total_runs: 11, has_cache_data: true, bucket_label: "6h",
   by_role: [mkRow("gemini-surgeon", "Surgeon", 91, "role"), Object.assign(mkRow("repo-scout", "Scout", 0, "role"), {{ runs: 1 }})],
@@ -198,12 +198,11 @@ for (const v of [{{ btn: "models", scoped: null }}, {{ btn: "subagents", scoped:
   assert.strictEqual(cardEl.querySelector("#v9SpeedTitle").textContent, "Efficiency MapEfficiency Map");
   assert.ok(!cardEl.innerHTML.includes("Speed & First-Pass Success") && !cardEl.innerHTML.includes("Speed &amp; First-Pass Success"));
   assert.ok(cardEl.innerHTML.includes(">Runs</button>") && cardEl.innerHTML.includes(">Off</button>"));
+  assert.strictEqual(cardEl.querySelectorAll("[data-speed-preset-select]").length, 0);
+  assert.ok(!cardEl.innerHTML.includes("data-speed-preset-select") && !cardEl.innerHTML.includes("Task Difficulty & Pace") && !cardEl.innerHTML.includes("Task Difficulty &amp; Pace"));
 }}
-for (const preset of ["cache", "pace"]) {{
-  const sel = cardEl.querySelectorAll("[data-speed-preset-select]")[0]; sel.value = preset; sel.change();
-  const help = ctx.AgyV9.PlotHelp.getContent("speed");
-  assert.ok(help.title.startsWith("Efficiency Map") && help.guides.includes(preset === "cache" ? "0%\\u2013100%" : "0.5s\\u201360s"));
-}}
+const help = ctx.AgyV9.PlotHelp.getContent("speed");
+assert.ok(help.title.startsWith("Efficiency Map") && help.guides.includes("0%\\u2013100%") && help.guides.includes("Log Tokens") && help.guides.includes("Uncached Equivalent"));
 const tightData = {{
   by_role: [mkRow("gemini-surgeon", "Surgeon", 88, "role"), mkRow("repo-scout", "Scout", 95, "role")],
   by_model: [mkRow("hydrogen", "Hydrogen", 89, "model_key"), mkRow("helium", "Helium", 94, "model_key")],
@@ -215,11 +214,11 @@ const tightData = {{
 }};
 const walk = (n, out = []) => {{ out.push(n); (n.children || []).forEach((c) => walk(c, out)); return out; }};
 const soloByView = {{ models: "hydrogen", subagents: "gemini-surgeon", projects: "proj-a", sessions: "sess-a" }};
-for (const dataset of [speedData, tightData]) for (const view of ["models", "subagents", "projects", "sessions"]) for (const yKey of ["cache", "clean"]) for (const overlay of ["scatter", "off"]) for (const soloKey of ["", soloByView[view]]) {{
+for (const dataset of [speedData, tightData]) for (const view of ["models", "subagents", "projects", "sessions"]) for (const yKey of ["cache"]) for (const overlay of ["scatter", "off"]) for (const soloKey of ["", soloByView[view]]) {{
   const host = mkEl("div");
-  ctx.AgyV9.SpeedPlot.renderPlot(host, {{ data: dataset, view, overlay, xKey: "sps", yKey, soloKey }});
+  ctx.AgyV9.SpeedPlot.renderPlot(host, {{ data: dataset, view, overlay, xKey: "tokens", yKey, soloKey }});
   const all = walk(host), svg = all.find((n) => n.tagName === "SVG");
-  assert.ok(svg && String(svg.getAttribute("aria-label") || "").startsWith("Efficiency Map:"));
+  assert.ok(svg && String(svg.getAttribute("aria-label") || "").startsWith("Efficiency Map: Cache Hit Rate % versus Tokens per Run (log scale)"));
   const yTicks = all.filter((n) => (n.getAttribute("class") || "").includes("v9-speed-tick-lbl")).map((n) => n.textContent).filter((t) => t.endsWith("%"));
   assert.deepStrictEqual(yTicks, ["0%", "25%", "50%", "75%", "100%"]);
   const caps = all.filter((n) => (n.getAttribute("class") || "").includes("v9-speed-axis-cap"));
@@ -231,6 +230,9 @@ for (const dataset of [speedData, tightData]) for (const view of ["models", "sub
   const dots = all.filter((n) => String(n.getAttribute("class") || "").split(/\\s+/).includes("v9-speed-dot"));
   assert.strictEqual(dots.length, overlay === "off" ? 0 : (soloKey ? 1 : 2));
 }}
+const noCacheHost = mkEl("div");
+ctx.AgyV9.SpeedPlot.renderPlot(noCacheHost, {{ data: Object.assign({{}}, speedData, {{ has_cache_data: false }}), view: "models", overlay: "scatter" }});
+assert.ok(walk(noCacheHost).some((n) => n.textContent === "No cache hit data in this window."));
 console.log(JSON.stringify({{ ok: true }}));
 """
     assert _run_node(tmp_path, "test_v560_speed.cjs", node_script)["ok"] is True

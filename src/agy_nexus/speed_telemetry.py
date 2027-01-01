@@ -116,7 +116,7 @@ def _build_run_record(
     active_s = max(0.0, _fin(t.get("active_s"), 0.0))
     if active_s <= 0.0 and "start_ts" in t:
         active_s = max(0.0, min(_MAX_GAP_S, ts - (_fin(t.get("start_ts"), 0.0) or ts)))
-    sps, dm = (round(active_s / steps, 2) if steps > 0 else None), round(active_s / 60.0, 2) if active_s > 0.0 else None
+    sps, dm = (round(active_s / steps, 3) if steps > 0 else None), round(active_s / 60.0, 2) if active_s > 0.0 else None
     if active_s <= 0.0:
         sps = dm = None
     age_s = max(0.0, _fin(now_ep, 0.0) - ts)
@@ -368,6 +368,7 @@ def build_speed_first_pass_payload(
     step_hours: int | None = None, resolution: str = "",
     projects_map: dict[str, dict[str, Any]] | None = None, target_pid: str = "", p_hier: dict[str, Any] | None = None,
     bg_dir: Path | str | None = None, ledger: dict[str, Any] | None = None, live_cids: set[str] | frozenset[str] | None = None,
+    agent_role_specs: dict[str, Any] | None = None, agy_config_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Aggregate subagent, model, project & session speed, cache hit rate, first-pass clean %, survival %, and scatter slices."""
     from agy_nexus.speed_cost import attach_billing_cohorts, attach_run_costs
@@ -455,14 +456,14 @@ def build_speed_first_pass_payload(
         "by_project": proj_sess["by_project"], "by_session": proj_sess["by_session"], "effort_medians": effort_medians,
         **packed, "runs": [], "model_runs": [], "project_runs": [], "session_runs": [],
     }
+    from agy_nexus.task_size_telemetry import attach_task_size_summary
     attach_billing_cohorts(payload, sub_runs, all_runs)
+    attach_task_size_summary(payload, sub_runs, all_runs, model_labels=model_labels, db_convs=db_convs, agent_role_specs=agent_role_specs, agy_config_dir=agy_config_dir, is_single_project=bool(norm_target_pid))
     return payload
-
 
 def reconcile_subagent_model_badges(bundle: dict[str, Any]) -> dict[str, Any]:
     """Reconcile extra_model_count across subagent_list and speed_first_pass.by_role without inventing fake models."""
-    if not isinstance(bundle, dict):
-        return bundle
+    if not isinstance(bundle, dict): return bundle
     specs_map = get_model_specs_map()
     is_valid = lambda mk: bool(m := str(mk or "").strip()) and m.lower() not in _INVALID_MODEL_KEYS and m in specs_map
     canon = lambda r: (resolve_canonical_role(s) or s.lower()) if (s := str(r or "").strip()) else ""
@@ -475,14 +476,13 @@ def reconcile_subagent_model_badges(bundle: dict[str, Any]) -> dict[str, Any]:
             row["recent_models"] = [m for m in rm_list if isinstance(m, dict) and _sint(m.get("runs")) > 0 and is_valid(m.get("model_key"))]
             br_keys[rk] = {str(m["model_key"]).strip() for m in row["recent_models"]}
             row["extra_model_count"] = len(br_keys[rk] - ({prim} if is_valid(prim) else set()))
-        else:
-            row["extra_model_count"] = max(0, _sint(row.get("extra_model_count")))
+        else: row["extra_model_count"] = max(0, _sint(row.get("extra_model_count")))
         br_by_rk[rk] = row
     for s_row in (bundle.get("subagent_list") if isinstance(bundle.get("subagent_list"), list) else []):
         if not isinstance(s_row, dict) or not (rk := canon(s_row.get("role") or s_row.get("key"))): continue
         if isinstance(rm_dict := s_row.get("recent_models"), dict):
-            for wk, wl in rm_dict.items():
-                if isinstance(wl, list): rm_dict[wk] = [m for m in wl if isinstance(m, dict) and (_sint(m.get("steps")) > 0 or _sint(m.get("runs")) > 0) and is_valid(m.get("model_key") or m.get("key"))]
+            for wl in rm_dict.values():
+                if isinstance(wl, list): wl[:] = [m for m in wl if isinstance(m, dict) and (_sint(m.get("steps")) > 0 or _sint(m.get("runs")) > 0) and is_valid(m.get("model_key") or m.get("key"))]
         s_has_sh, s_keys = isinstance(s_row.get("actual_model_shares"), list), set()
         if s_has_sh:
             s_row["actual_model_shares"] = [sh for sh in s_row["actual_model_shares"] if isinstance(sh, dict) and _sint(sh.get("steps")) > 0 and is_valid(sh.get("key"))]
@@ -490,10 +490,7 @@ def reconcile_subagent_model_badges(bundle: dict[str, Any]) -> dict[str, Any]:
         s_prim = str(s_row.get("target_model_key") or s_row.get("model_key") or s_row.get("dominant_model_key") or "").strip()
         if (br_row := br_by_rk.get(rk)) is not None:
             eff_prim = str(br_row.get("target_model_key") or br_row.get("model_key") or br_row.get("dominant_model_key") or "").strip() or s_prim
-            cnt = len((br_keys.get(rk, set()) | s_keys) - ({eff_prim} if is_valid(eff_prim) else set())) if (rk in br_keys or s_has_sh) else max(0, _sint(br_row.get("extra_model_count")))
-            s_row["extra_model_count"] = br_row["extra_model_count"] = cnt
-        elif s_has_sh:
-            s_row["extra_model_count"] = len(s_keys - ({s_prim} if is_valid(s_prim) else set()))
-        else:
-            s_row["extra_model_count"] = max(0, _sint(s_row.get("extra_model_count")))
+            s_row["extra_model_count"] = br_row["extra_model_count"] = len((br_keys.get(rk, set()) | s_keys) - ({eff_prim} if is_valid(eff_prim) else set())) if (rk in br_keys or s_has_sh) else max(0, _sint(br_row.get("extra_model_count")))
+        elif s_has_sh: s_row["extra_model_count"] = len(s_keys - ({s_prim} if is_valid(s_prim) else set()))
+        else: s_row["extra_model_count"] = max(0, _sint(s_row.get("extra_model_count")))
     return bundle

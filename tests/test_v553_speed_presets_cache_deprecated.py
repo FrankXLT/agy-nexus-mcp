@@ -88,7 +88,7 @@ def test_speed_v2_cache_hit_and_deprecated_preservation(tmp_path: Path) -> None:
 
 
 def test_speed_presets_small_rings_outlier_guard_and_deprecated_toggle_vm(tmp_path: Path) -> None:
-    """Verify Cache Efficiency & Execution Pace presets, Cache %, Span/effort rings, locked Y-axis, and Deprecated toggle."""
+    """Verify single-purpose Cache Hit Rate card (no preset select), Cache %, Tokens log X, Span/effort rings, locked Y-axis, and Deprecated toggle."""
     css_txt = (V9_DIR / "v9_speed_card.css").read_text(encoding="utf-8")
     assert ".v9-speed-bridge-bar {" in css_txt and "flex-wrap: wrap" in css_txt.split(".v9-speed-bridge-bar {", 1)[1].split("}", 1)[0]
     assert ".v9-bridge-select" in css_txt
@@ -110,7 +110,7 @@ def test_speed_presets_small_rings_outlier_guard_and_deprecated_toggle_vm(tmp_pa
     }
     loads = "\n".join(
         f'vm.runInNewContext(fs.readFileSync({json.dumps(str(V9_DIR / f))}, "utf-8"), ctx);'
-        for f in ("v9_table_sort.js", "v9_demo_speed.js", "v9_demo_recent.js", "v9_speed_log.js", "v9_speed_trends.js", "v9_speed_runs.js", "v9_speed_plot.js", "v9_speed_card.js")
+        for f in ("v9_table_sort.js", "v9_demo_speed.js", "v9_demo_recent.js", "v9_speed_log.js", "v9_speed_trends.js", "v9_speed_runs.js", "v9_speed_difficulty.js", "v9_speed_plot.js", "v9_speed_card.js")
     )
     script = f"""
 const assert = require("node:assert/strict"), fs = require("node:fs"), vm = require("node:vm"), store = {{}};
@@ -184,24 +184,19 @@ assert.ok(unpackedModels.length > 0 && unpackedModels.every((r) => typeof r.ch =
 ctx.V9.SpeedCard.render(demo);
 cardEl.querySelectorAll("[data-speed-view]").find((b) => b.getAttribute("data-speed-view") === "models").click();
 const defModelsHtml = cardEl.innerHTML;
+const defModelsPlot = cardEl.querySelector("#v9SpeedPlotHost").toHtml();
 assert.ok(!defModelsHtml.includes('data-speed-key="argon"'));
 assert.ok(defModelsHtml.includes("Deprecated (2)"));
-assert.ok(defModelsHtml.includes("Cache Efficiency") && defModelsHtml.includes("Execution Pace"));
+assert.strictEqual(cardEl.querySelectorAll("[data-speed-preset-select]").length, 0);
+assert.ok(!defModelsHtml.includes("data-speed-preset-select") && !defModelsHtml.includes("Task Difficulty & Pace") && !defModelsHtml.includes("Task Difficulty &amp; Pace"));
 assert.ok(!defModelsHtml.includes("First-Pass Speed") && !defModelsHtml.includes("7d Code Survival") && !defModelsHtml.includes("Rework Drag"));
 assert.ok(defModelsHtml.includes(">Runs<") && defModelsHtml.includes(">Off<") && !defModelsHtml.includes(">Spread<"));
-assert.ok(/class="[^"]*v9-speed-bridge-bar[^"]*"[^>]*>[\\s\\S]*data-speed-preset-select/.test(defModelsHtml) && !defModelsHtml.includes("v9SpeedYSelect") && !defModelsHtml.includes("v9SpeedXSelect"));
-
-const presetChecks = {{}};
-for (const pid of ["pace", "cache"]) {{
-  const sel = cardEl.querySelectorAll("[data-speed-preset-select]")[0];
-  sel.value = pid;
-  sel.change();
-  const h = cardEl.innerHTML, p = cardEl.querySelector("#v9SpeedPlotHost").toHtml();
-  const thHit = (h.match(/<th[^>]*is-preset-col[^>]*>[\\s\\S]*?<\\/th>/g) || [])[0] || "";
-  presetChecks[pid] = {{ thHit, hasCap: p.includes("v9-speed-axis-cap"), plotHasCache: p.includes("Cache Hit Rate %"), plotHasSps: p.includes("Seconds per Step (log scale)") }};
-}}
-assert.ok(presetChecks.cache.thHit.includes("Cache %") && presetChecks.cache.plotHasCache && presetChecks.cache.hasCap);
-assert.ok(presetChecks.pace.thHit.includes("Sec / Step") && presetChecks.pace.plotHasSps && presetChecks.pace.hasCap);
+assert.ok(/class="[^"]*v9-speed-bridge-bar[^"]*"/.test(defModelsHtml) && !defModelsHtml.includes("v9SpeedYSelect") && !defModelsHtml.includes("v9SpeedXSelect"));
+assert.strictEqual(ctx.V9.SpeedCard.getState().preset, "cache");
+const thHit = (defModelsHtml.match(/<th[^>]*is-preset-col[^>]*>[\\s\\S]*?<\\/th>/g) || []).join(" ");
+assert.ok(thHit.includes("Cache %") && !thHit.includes("Sec / Step"));
+assert.ok(defModelsPlot.includes("v9-speed-axis-cap") && defModelsPlot.includes("Cache Hit Rate %") && defModelsPlot.includes("Tokens per Run (log scale)") && !defModelsPlot.includes("Seconds per Step"));
+assert.ok(defModelsHtml.includes("data-speed-contours-toggle") && defModelsHtml.includes("Uncached equivalent contours"));
 
 cardEl.querySelectorAll("[data-speed-dep-toggle]")[0].click();
 cardEl.querySelectorAll("[data-speed-overlay]").find((b) => b.getAttribute("data-speed-overlay") === "off").click();
@@ -221,18 +216,25 @@ const guardHost = mkNode("div");
 ctx.V9.SpeedPlot.renderPlot(guardHost, {{
   data: {{
     by_role: [
-      {{ key: "a", label: "A", runs: 12, effort: "H", sps: 2, clean_pct: 92, median_clean_pct: 92 }},
-      {{ key: "b", label: "B", runs: 10, effort: "M", sps: 3, clean_pct: 84, median_clean_pct: 84 }},
-      {{ key: "tiny", label: "Tiny", runs: 1, effort: "L", sps: 4, clean_pct: 0, median_clean_pct: 0 }},
+      {{ key: "a", label: "A", runs: 12, effort: "H", tokens: 2000, cache_pct: 92 }},
+      {{ key: "b", label: "B", runs: 10, effort: "M", tokens: 3000, cache_pct: 84 }},
+      {{ key: "tiny", label: "Tiny", runs: 1, effort: "L", tokens: 4000, cache_pct: 0 }},
     ],
   }},
-  view: "subagents", overlay: "off", xKey: "sps", yKey: "clean",
+  view: "subagents", overlay: "off", xKey: "tokens", yKey: "cache",
 }});
 const guardHtml = guardHost.toHtml();
 for (const tick of [">0%</text>", ">25%</text>", ">50%</text>", ">75%</text>", ">100%</text>"]) {{
   assert.ok(guardHtml.includes(tick), `Missing Y-axis tick ${{tick}}`);
 }}
 assert.ok(!guardHtml.includes('data-clamped="low"'));
+
+const noCacheData = Object.assign({{}}, demo, {{ speed_first_pass: Object.assign({{}}, demo.speed_first_pass, {{ has_cache_data: false }}) }});
+ctx.V9.SpeedCard.render(noCacheData);
+assert.ok(cardEl.querySelector("#v9SpeedPlotHost").innerHTML.includes("No cache hit data in this window."));
+const noCachePlot = mkNode("div");
+ctx.V9.SpeedPlot.renderPlot(noCachePlot, {{ data: {{ has_cache_data: false, by_role: demo.speed_first_pass.by_role }}, view: "subagents", overlay: "off" }});
+assert.ok(noCachePlot.toHtml().includes("No cache hit data in this window."));
 console.log(JSON.stringify({{ ok: true }}));
 """
     assert _run_node(tmp_path, "test_v553_speed_vm.cjs", script)["ok"] is True

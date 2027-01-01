@@ -3,25 +3,9 @@ from __future__ import annotations
 
 import json, time
 from typing import Any
-from .visual_matrix_live import build_v542_live_matrix_spec, check_subagent_workload_dom, has_post_hydration_hooks, prepare_post_hydration_entry, wait_for_docs_hydration
+from .visual_matrix_live import _normalize_failures as _extract_failures, _safe_timeout_s, build_v542_live_matrix_spec, check_subagent_workload_dom, has_post_hydration_hooks, prepare_post_hydration_entry, smart_hydration_js_probe, wait_for_docs_hydration
 
 MAX_CHECK_FAILURES = 8
-def _extract_failures(raw: Any, vp_label: str) -> list[dict[str, str]]:
-    """Normalize eval_js check output into bounded failure dicts."""
-    items = raw.get("failures") if isinstance(raw, dict) else (raw if isinstance(raw, list) else None)
-    if not isinstance(items, list):
-        return []
-    out: list[dict[str, str]] = []
-    for item in items:
-        if isinstance(item, dict) and item.get("check"):
-            out.append({
-                "check": str(item["check"]),
-                "viewport": vp_label,
-                "measured": str(item.get("measured", ""))[:140],
-            })
-        if len(out) >= MAX_CHECK_FAILURES:
-            break
-    return out
 
 
 def _check_scroll_reset(cdp: Any, entry: dict[str, Any], vp_label: str) -> list[dict[str, str]]:
@@ -193,13 +177,17 @@ def run_behavioral_dom_checks(cdp: Any, entry: dict[str, Any], vp_label: str) ->
 def wait_for_studio_hydration(
     cdp: Any, entry: dict[str, Any], spec: dict[str, Any], vp_label: str,
     *, timeout_s: float = 8.0, poll_s: float = 0.15, settle_s: float = 0.25,
+    wait_smart_hydration: bool = False, _run_post_hooks: bool = True,
 ) -> list[dict[str, str]]:
     """Wait for post-deadbolt Studio hydration and fail closed if still unhydrated."""
     cfg = entry or {}
+    smart_hyd = bool(wait_smart_hydration or cfg.get("wait_smart_hydration"))
     if cfg.get("check_studio_hydration") is False or (not cfg.get("check_studio_hydration") and not (spec or {}).get("deadbolt_auth")):
-        return prepare_post_hydration_entry(cdp, cfg, vp_label, timeout_s=timeout_s, poll_s=poll_s, settle_s=settle_s) if has_post_hydration_hooks(cfg) else []
-    raw_to = cfg.get("hydration_timeout_s")
-    dl = time.monotonic() + max(0.01, float(timeout_s if raw_to is None else raw_to))
+        if _run_post_hooks and (has_post_hydration_hooks(cfg) or smart_hyd):
+            return prepare_post_hydration_entry(cdp, cfg, vp_label, timeout_s=timeout_s, poll_s=poll_s, settle_s=settle_s, wait_smart_hydration=smart_hyd)
+        return []
+    dl = time.monotonic() + _safe_timeout_s(cfg.get("hydration_timeout_s"), timeout_s, 60.0)
+    smart_js = smart_hydration_js_probe(check_svg=True) if smart_hyd else "({ready: true, why: []})"
     js = r"""(() => {
   const q = (id) => document.getElementById(id);
   const isHid = (el) => !el || el.classList.contains("hidden") || getComputedStyle(el).display === "none" || getComputedStyle(el).visibility === "hidden";
@@ -207,8 +195,8 @@ def wait_for_studio_hydration(
   if (ov && !authHidden) return {studio: true, ready: false, why: ["auth_overlay"]};
   const pk = q("v9ProjectPickerText"), pool = q("v9PoolJumpBtn"), mod = q("v9ModelTableBody"), shell = q("v9AppShell");
   if (!pk || !pool || !mod || !shell) return {studio: false};
-  const V9 = window.AgyV9 || window.V9 || {}, demoOn = Boolean(V9.state && V9.state.demoMode);
-  const shellVis = !isHid(shell), b = V9.state && V9.state.bundle, ph = b && b.project_hierarchy;
+  const V9 = window.AgyV9 || window.V9 || {}, demoOn = Boolean(V9 && V9.state && V9.state.demoMode);
+  const shellVis = !isHid(shell), b = (V9 && V9.state && V9.state.bundle) ? V9.state.bundle : null, ph = b && b.project_hierarchy;
   const projKnown = ph ? (Number(ph.active_projects_count || 0) + Number(ph.idle_projects_count || 0) + (Array.isArray(ph.top_projects) ? ph.top_projects.length : 0)) : null;
   const pkTxt = (pk.textContent || "").trim(), pkCnt = Number((q("v9ProjectPickerBtn") && q("v9ProjectPickerBtn").getAttribute("data-projects-count")) || 0);
   const pkOk = projKnown === 0 ? true : (Boolean(pkTxt) && !/\(\s*0\s*\)$/.test(pkTxt) && (pkCnt > 0 || /\(\s*[1-9]\d*\s*\)$/.test(pkTxt) || !/\bAll Projects\b/i.test(pkTxt)));
@@ -218,18 +206,25 @@ def wait_for_studio_hydration(
   const rowsOk = !hasModels || modRows > 0 || subRows > 0, heat = q("v9HeatHost");
   const heatOk = !(b && Array.isArray(b.heatmap_series) && b.heatmap_series.length > 0 && heat) || heat.querySelectorAll(".v9-heat-cell").length > 0;
   const docsView = q("v9DocsView"), docsActive = Boolean(docsView && !isHid(docsView));
-  const why = [!authHidden && "auth_overlay", demoOn && "demo_mode", !shellVis && "shell_hidden", !pkOk && ("projects=" + pkTxt.slice(0, 24)), !poolOk && ("pool=" + (poolTxt || "empty").slice(0, 24)), !rowsOk && "rows=0", !heatOk && "heat=0"].filter(Boolean);
-  return {studio: true, ready: !demoOn && authHidden && shellVis && pkOk && poolOk && rowsOk && heatOk, docsActive, why};
-})()"""
+  const smart = __SMART_PROBE__;
+  const smartOk = Boolean(smart && smart.ready);
+  const why = [!authHidden && "auth_overlay", demoOn && "demo_mode", !shellVis && "shell_hidden", !pkOk && ("projects=" + pkTxt.slice(0, 24)), !poolOk && ("pool=" + (poolTxt || "empty").slice(0, 24)), !rowsOk && "rows=0", !heatOk && "heat=0", ...((smart && Array.isArray(smart.why)) ? smart.why : [])].filter(Boolean);
+  return {studio: true, ready: !demoOn && authHidden && shellVis && pkOk && poolOk && rowsOk && heatOk && smartOk, docsActive, why};
+})()""".replace("__SMART_PROBE__", smart_js)
     last_why = "timeout"
     while True:
         res = cdp.eval_js(js)
         if isinstance(res, dict):
             if res.get("studio") is False:
-                return prepare_post_hydration_entry(cdp, cfg, vp_label, timeout_s=timeout_s, poll_s=poll_s, settle_s=settle_s) if has_post_hydration_hooks(cfg) else []
+                if _run_post_hooks and (has_post_hydration_hooks(cfg) or smart_hyd):
+                    return prepare_post_hydration_entry(cdp, cfg, vp_label, timeout_s=timeout_s, poll_s=poll_s, settle_s=settle_s, wait_smart_hydration=smart_hyd)
+                return []
             if res.get("studio") is True and res.get("ready") is True:
                 if settle_s > 0: time.sleep(settle_s)
-                return prepare_post_hydration_entry(cdp, cfg, vp_label, docs_active=bool(res.get("docsActive")), timeout_s=timeout_s, poll_s=poll_s, settle_s=settle_s)
+                if _run_post_hooks:
+                    wire_wait = smart_hyd and "wire" in str(cfg.get("scroll_selector") or "").lower()
+                    return prepare_post_hydration_entry(cdp, cfg, vp_label, docs_active=bool(res.get("docsActive")), timeout_s=timeout_s, poll_s=poll_s, settle_s=settle_s, wait_smart_hydration=wire_wait)
+                return []
             if res.get("studio") is True:
                 raw_why = res.get("why")
                 last_why = (", ".join(map(str, raw_why)) if isinstance(raw_why, list) else str(raw_why or "")) or "unhydrated"

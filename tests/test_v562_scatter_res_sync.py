@@ -349,10 +349,10 @@ console.log(JSON.stringify({ kEmpty, kEmptyStr, kBogus, kProto1, kProto2, kBool,
 
 
 def test_footer_slice_labels_and_popover_verbatim_node_vm() -> None:
-    """4. Verify Wave 6 Cache/Pace presets, log-Y Pace, Contours, migration, fallback, popover & locked scales."""
+    """4. Verify Wave 3 single-purpose Cache Hit Rate card, Contours, legacy migration, empty state, popover & locked scales."""
     out = _run_node(r"""
 loadV9("v9_ui_shared.js"); loadV9("v9_state.js"); loadV9("v9_table_sort.js");
-loadV9("v9_speed_log.js"); loadV9("v9_speed_trends.js"); loadV9("v9_speed_runs.js"); loadV9("v9_speed_plot.js"); loadV9("v9_speed_card.js");
+loadV9("v9_speed_log.js"); loadV9("v9_speed_trends.js"); loadV9("v9_speed_runs.js"); loadV9("v9_speed_difficulty.js"); loadV9("v9_speed_plot.js"); loadV9("v9_speed_card.js");
 const V9 = window.AgyV9, card = seed("article", "v9SpeedCard", document.body);
 const packed = V9.SpeedRuns.packIndividualRuns([
   { r: "gemini-surgeon", m: "hydrogen", e: "M", b: "5h", ts: 1734700800, st: 14, sps: 2.4, dm: 0.56, rw: 0, fp: 96.0, sv: 94.0, sf: false, rl: 0, fs: 0, eo: 3, ch: 82.0, tk: 24000, p: "proj-a", cid: "sess-1", mn: 0 },
@@ -368,18 +368,15 @@ const indData = Object.assign({
 }, packed);
 V9.SpeedCard.render({ speed_first_pass: indData });
 const bar0 = card.querySelector(".v9-speed-bridge-bar"), bridgeMeta = { role: bar0?.getAttribute("role"), controls: bar0?.getAttribute("aria-controls") };
-const presetOpts = card.querySelector("[data-speed-preset-select]").options.map((o) => o.value), defPreset = V9.SpeedCard.getState().preset;
+const hasPresetSelect = Boolean(card.querySelector("[data-speed-preset-select]")), defState = V9.SpeedCard.getState();
 const cBtn = card.querySelector('.v9-speed-bridge-bar [data-speed-contours-toggle="1"]'), cPressedDefault = cBtn?.getAttribute("aria-pressed") || null;
-const footToggleCache = Boolean(card.querySelector(".v9-speed-foot-legend [data-speed-contours-toggle]")), indFootCache = card.querySelector(".v9-speed-foot-legend")?.textContent || "", cacheHiCol = card.querySelectorAll("th.is-preset-col").map((n) => n.getAttribute("data-col"));
+const footToggleCache = Boolean(card.querySelector(".v9-speed-foot-legend [data-speed-contours-toggle]")), indFootCache = card.querySelector(".v9-speed-foot-legend")?.textContent || "", cacheHiCol = card.querySelectorAll("th.is-preset-col").map((n) => n.getAttribute("data-col")), cacheAxisCap = card.querySelector(".v9-speed-axis-cap")?.textContent || "";
 cBtn.click();
 const cPressedAfter = card.querySelector('.v9-speed-bridge-bar [data-speed-contours-toggle="1"]')?.getAttribute("aria-pressed") || null, cStored = localStorage.getItem("v9_speed_show_contours");
-const setPreset = (p) => { const s = card.querySelector("[data-speed-preset-select]"); s.value = p; s.dispatchEvent({ type: "change" }); };
-setPreset("pace");
-const togglePace = Boolean(card.querySelector('[data-speed-contours-toggle="1"]')), indFootPace = card.querySelector(".v9-speed-foot-legend")?.textContent || "", paceHiCol = card.querySelectorAll("th.is-preset-col").map((n) => n.getAttribute("data-col")), paceAxisCap = card.querySelector(".v9-speed-axis-cap")?.textContent || "";
 loadV9("v9_speed_card.js"); const cPersisted = V9.SpeedCard.getState().showContours;
-const retiredMig = ["first_pass", "survival", "rework"].map((r) => { localStorage.setItem("agy_v9_speed_card", JSON.stringify({ preset: r })); loadV9("v9_speed_card.js"); return V9.SpeedCard.getState().preset; });
+const legacyMig = ["pace", "execution_pace", "task_difficulty", "difficulty", "first_pass", "survival", "rework"].map((r) => { localStorage.setItem("agy_v9_speed_card", JSON.stringify({ preset: r })); loadV9("v9_speed_card.js"); return { st: V9.SpeedCard.getState().preset, eff: V9.SpeedCard.getState().effectivePreset, ls: JSON.parse(localStorage.getItem("agy_v9_speed_card")).preset }; });
 V9.SpeedCard.render({ speed_first_pass: Object.assign({}, indData, { has_cache_data: false }) });
-const noCacheSel = card.querySelector("[data-speed-preset-select] option[selected]")?.getAttribute("value") || "", noCacheOpts = card.querySelector("[data-speed-preset-select]").options.map((o) => o.value), noCacheToggle = Boolean(card.querySelector('[data-speed-contours-toggle="1"]'));
+const noCacheState = V9.SpeedCard.getState(), noCacheHasSelect = Boolean(card.querySelector("[data-speed-preset-select]")), noCacheEmpty = card.querySelector("#v9SpeedPlotHost .v9-speed-empty")?.textContent || "", noCacheSvg = Boolean(card.querySelector("#v9SpeedPlotHost svg"));
 
 const popHost = seed("div", "v9PopHost", document.body); popHost.clientWidth = 760;
 const qtdBundle = { period: { preset: "qtd" } }, readPop = () => ({ keys: popHost.querySelectorAll(".v9-speed-pop-k").map((n) => n.textContent), note: popHost.querySelector(".v9-speed-pop-note")?.textContent || "" });
@@ -405,31 +402,27 @@ const snapPlot = (o) => {
   };
 };
 const scales = { models: snapPlot({ view: "models", overlay: "scatter" }), subagents: snapPlot({ view: "subagents", overlay: "scatter" }), projects: snapPlot({ view: "projects", overlay: "scatter" }), solo: snapPlot({ view: "subagents", overlay: "scatter", soloKey: "gemini-surgeon" }), off: snapPlot({ view: "subagents", overlay: "off" }) };
-const paceScales = { models: snapPlot({ view: "models", overlay: "scatter", yKey: "sps", preset: "pace" }), subagents: snapPlot({ view: "subagents", overlay: "scatter", yKey: "sps", preset: "pace" }), projects: snapPlot({ view: "projects", overlay: "scatter", yKey: "sps", preset: "pace" }), solo: snapPlot({ view: "subagents", overlay: "scatter", yKey: "sps", preset: "pace", soloKey: "gemini-surgeon" }), off: snapPlot({ view: "subagents", overlay: "off", yKey: "sps", preset: "pace" }) };
 
-const baseData = (lbl) => ({ bucket_label: lbl, total_runs: 12, by_role: [{ key: "gemini-surgeon", label: "Gemini Surgeon", model_key: "hydrogen", model_label: "Gemini 4 Hydrogen", runs: 12, runs_5h: 4, runs_7d: 8, clean_pct: 94.0, cache_pct: 80.0, sec_per_step: 2.5, median_dur_min: 1.5, avg_steps: 10 }], runs: [{ id: "r1", r: "gemini-surgeon", m: "hydrogen", e: "M", b: "5h", ts: 1700000000, st: 10, sps: 2.5, dm: 1.5, fp: 94.0, sv: 92.0, ch: 80.0, n: 4, rl: 0, fs: 0, eo: 2 }], effort_medians: { subagents: [] } });
+const baseData = (lbl) => ({ bucket_label: lbl, total_runs: 12, by_role: [{ key: "gemini-surgeon", label: "Gemini Surgeon", model_key: "hydrogen", model_label: "Gemini 4 Hydrogen", runs: 12, runs_5h: 4, runs_7d: 8, clean_pct: 94.0, cache_pct: 80.0, sec_per_step: 2.5, median_dur_min: 1.5, avg_steps: 10, tokens_per_run: 24000 }], runs: [{ id: "r1", r: "gemini-surgeon", m: "hydrogen", e: "M", b: "5h", ts: 1700000000, st: 10, sps: 2.5, dm: 1.5, fp: 94.0, sv: 92.0, ch: 80.0, tk: 24000, n: 4, rl: 0, fs: 0, eo: 2 }], effort_medians: { subagents: [] } });
 const footerResults = {}, popResults = {};
 for (const lbl of ["1h", "6h", "12h", "1d", "2d", "1w", "7d", "2w", "1mo", "bogus", ""]) { V9.SpeedCard.render({ speed_first_pass: baseData(lbl) }); footerResults[lbl] = card.querySelector(".v9-speed-foot-legend")?.textContent || ""; }
-for (const rawLbl of ["  48h  ", "2w", "1mo", "custom-3d"]) { V9.SpeedPlot.renderPlot(popHost, { data: baseData(rawLbl), view: "subagents", overlay: "scatter", xKey: "sps", yKey: "clean", activePopoverId: "run:r1" }); popResults[rawLbl] = { sub: popHost.querySelector(".v9-speed-pop-sub")?.textContent || "", note: popHost.querySelector(".v9-speed-pop-note")?.textContent || "" }; }
-console.log(JSON.stringify({ bridgeMeta, presetOpts, defPreset, cPressedDefault, footToggleCache, indFootCache, cacheHiCol, cPressedAfter, cStored, togglePace, indFootPace, paceHiCol, paceAxisCap, cPersisted, retiredMig, noCacheSel, noCacheOpts, noCacheToggle, combSpanBadges, combSpanLbls, splitBadges, splitLbls, scales, paceScales, dotsGListeners, dotListeners, clickPop, activePop, footerResults, popResults }));
+for (const rawLbl of ["  48h  ", "2w", "1mo", "custom-3d"]) { V9.SpeedPlot.renderPlot(popHost, { data: baseData(rawLbl), view: "subagents", overlay: "scatter", xKey: "tokens", yKey: "cache", activePopoverId: "run:r1" }); popResults[rawLbl] = { sub: popHost.querySelector(".v9-speed-pop-sub")?.textContent || "", note: popHost.querySelector(".v9-speed-pop-note")?.textContent || "" }; }
+console.log(JSON.stringify({ bridgeMeta, hasPresetSelect, defState, cPressedDefault, footToggleCache, indFootCache, cacheHiCol, cacheAxisCap, cPressedAfter, cStored, cPersisted, legacyMig, noCacheState, noCacheHasSelect, noCacheEmpty, noCacheSvg, combSpanBadges, combSpanLbls, splitBadges, splitLbls, scales, dotsGListeners, dotListeners, clickPop, activePop, footerResults, popResults }));
 """)
-    assert out["bridgeMeta"] == {"role": "toolbar", "controls": "v9SpeedPlotHost"} and out["presetOpts"] == ["cache", "pace"] and out["defPreset"] == "cache"
+    assert out["bridgeMeta"] == {"role": "toolbar", "controls": "v9SpeedPlotHost"} and not out["hasPresetSelect"]
+    assert out["defState"]["preset"] == "cache" and out["defState"]["effectivePreset"] == "cache"
     assert "1 dot = 1 run" in out["indFootCache"] and "slices" not in out["indFootCache"] and "Uncached equivalent contours: equal full-price token burn (cached = 10%, uncached = 100%; down-left = leaner)" in out["indFootCache"]
-    assert "1 dot = 1 run" in out["indFootPace"] and "slices" not in out["indFootPace"] and "Uncached equivalent contours" not in out["indFootPace"]
-    assert not out["footToggleCache"] and not out["togglePace"] and out["cacheHiCol"] == ["cache_pct"] and out["paceHiCol"] == ["sps"] and out["paceAxisCap"] == "Seconds per Step (log scale)"
+    assert not out["footToggleCache"] and out["cacheHiCol"] == ["cache_pct"] and out["cacheAxisCap"] == "Cache Hit Rate %"
     assert out["cPressedDefault"] == "true" and out["cPressedAfter"] == "false" and out["cStored"] == "0" and out["cPersisted"] is False
-    assert out["retiredMig"] == ["cache", "cache", "cache"] and out["noCacheSel"] == "pace" and out["noCacheOpts"] == ["pace"] and not out["noCacheToggle"]
+    assert out["legacyMig"] == [{"st": "cache", "eff": "cache", "ls": "cache"}] * 7
+    assert out["noCacheState"]["preset"] == "cache" and out["noCacheState"]["effectivePreset"] == "cache" and not out["noCacheHasSelect"]
+    assert out["noCacheEmpty"] == "No cache hit data in this window." and not out["noCacheSvg"]
     assert out["combSpanBadges"] == ["Q", "Q"] and out["combSpanLbls"] == ["Q", "Q"] and all(b is None for b in out["splitBadges"]) and {"L", "M", "H"} <= set(out["splitLbls"])
     assert out["scales"]["solo"]["dots"] == 1 and out["scales"]["solo"]["dimDots"] == 0 and out["scales"]["solo"]["unselRings"] == 0
     ref_scale = {k: out["scales"]["models"][k] for k in ("xTicks", "yTicks", "contours", "contourLbls")}
     assert len(ref_scale["contours"]) >= 1 and len(ref_scale["xTicks"]) >= 2 and out["scales"]["models"]["topGridY"] == 46
     for mode_k in ("subagents", "projects", "solo", "off"):
         assert {k: out["scales"][mode_k][k] for k in ("xTicks", "yTicks", "contours", "contourLbls")} == ref_scale
-    pace_ref = {k: out["paceScales"]["models"][k] for k in ("xTicks", "yTicks")}
-    assert out["paceScales"]["models"]["topGridY"] == 30 and out["paceScales"]["models"]["contours"] == [] and out["paceScales"]["models"]["yCap"] == "Seconds per Step (log scale)"
-    assert len(pace_ref["yTicks"]) >= 2 and all(t[1].endswith("s") for t in pace_ref["yTicks"]) and out["paceScales"]["solo"]["dots"] == 1
-    for mode_k in ("subagents", "projects", "solo", "off"):
-        assert {k: out["paceScales"][mode_k][k] for k in ("xTicks", "yTicks")} == pace_ref and out["paceScales"][mode_k]["contours"] == [] and out["paceScales"][mode_k]["topGridY"] == 30
     assert out["dotsGListeners"]["click"] >= 1 and out["dotsGListeners"]["keydown"] >= 1 and out["dotListeners"] == {"click": 0, "keydown": 0}
     req_pop_keys = {"Tokens per Run", "Cache Hit Rate", "Uncached Equivalent", "Steps", "Sec / Step", "Duration", "Timestamp"}
     for pop in (out["clickPop"], out["activePop"]):
@@ -439,7 +432,6 @@ console.log(JSON.stringify({ bridgeMeta, presetOpts, defPreset, cPressedDefault,
     assert "slices" not in out["footerResults"]["bogus"] and "slices" not in out["footerResults"][""]
     for raw_lbl, trimmed in (("  48h  ", "48h"), ("2w", "2w"), ("1mo", "1mo"), ("custom-3d", "custom-3d")):
         assert f"4 runs \u00b7 {trimmed} slice" in out["popResults"][raw_lbl]["sub"] and f"4 runs, {trimmed} slice" in out["popResults"][raw_lbl]["note"]
-
 
 
 def test_demo_parity_resolutions_and_snapshot_immutability() -> None:

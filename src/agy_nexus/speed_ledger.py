@@ -249,7 +249,7 @@ def _build_case_a_runs(
                 mk = guard_partner_model_key(meta["role_key"], dom_mk or raw_mk, mk)
         in_tok, cache_tok, out_tok, tok = _resolve_turn_tokens(t, t_date, mk, by_dm, win_by_m, win_tot)
         active_s = max(0.0, _fin(t.get("active_s"), 0.0))
-        sps = round(active_s / max(1, st), 2) if (active_s > 0.0 and st > 0) else None
+        sps = round(active_s / max(1, st), 3) if (active_s > 0.0 and st > 0) else None
         dm = round(active_s / 60.0, 2) if active_s > 0.0 else None
         has_rw = any(
             t.get(k) is not None and math.isfinite(_fin(t.get(k), math.nan))

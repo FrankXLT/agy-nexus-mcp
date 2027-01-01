@@ -274,7 +274,7 @@
     const params = st.statsParams || buildStatsParams(), baseKey = st.baseKey || currentBaseKey();
     const res = await V9.SmartLoader.ensureScatterCohort(baseKey, params, cohort, V9.apiFetch, st.bundle);
     if (!res || res.stale || (st.baseKey && st.baseKey !== res.baseKey)) return null;
-    if (res.cohort === "billing") V9.BillingScatter?.onScatterHydrated?.(res.cohort); else V9.SpeedCard?.onScatterHydrated?.(res.cohort);
+    if (res.cohort === "billing") V9.BillingScatter?.onScatterHydrated?.(res.cohort); else { V9.SpeedCard?.onScatterHydrated?.(res.cohort); V9.TaskSizeCard?.onScatterHydrated?.(res.cohort); }
     return res;
   }
   async function hydrateWireSlice() {
