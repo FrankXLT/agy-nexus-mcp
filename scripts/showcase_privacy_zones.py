@@ -16,15 +16,24 @@ _UUID_EXACT_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[
 _UUID_SCAN_RE = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I)
 
 ALLOWED_CAP_SOURCES = frozenset({"frontmatter", "prose", "custom_none", "bundled_demo", "unknown", ""})
-ALLOWED_SEVERITIES = frozenset({"high", "medium", "info"})
-ALLOWED_RULES = frozenset({"cap_overrun", "stall_knee", "tier_overlap", "dispatch_wait"})
-ALLOWED_Y_BANDS = frozenset({"full", "upper", "lower"})
+ALLOWED_SEVERITIES = frozenset({"high", "medium", "info", "target"})
+ALLOWED_RULES = frozenset({"cap_overrun", "stall_knee", "tier_overlap", "dispatch_wait", "target_zone"})
+ALLOWED_Y_BANDS = frozenset({"full", "upper", "lower", "centerline"})
 ALLOWED_TSS_VIEW_KEYS = frozenset({"rows", "buckets", "top_handler_keys", "zones"})
 ALLOWED_TSS_ROW_KEYS = frozenset({
     "key", "label", "active_peers", "peer_keys", "project_id", "p", "project_name", "pl",
     "conversation_id", "cid", "short_id", "title", "sl", "workspace",
     "target_limit", "cap_source", "is_dispatcher", "spawned_children",
 })
+_ZONE_FLOAT_BOUNDS = (
+    ("y_min_s", -1_000_000.0, 1_000_000.0), ("y_max_s", -1_000_000.0, 1_000_000.0),
+    ("y_min_ratio", 0.0, 1_000_000.0), ("y_max_ratio", 0.0, 1_000_000.0), ("base_sps", 0.0, 1_000_000.0),
+)
+_ZONE_BOOL_FIELDS = ("is_untimed",)
+_ZONE_NONNEG_INT_FIELDS = (
+    "in_bounds_s", "in_bounds_ratio", "timed_runs", "below_min_runs", "over_max_runs",
+    "slow_pace_s_runs", "fast_pace_s_runs", "slow_pace_ratio_runs", "fast_pace_ratio_runs",
+)
 
 def _hmac6(raw: str) -> str:
     return hmac.new(_SHOWCASE_SALT, (raw or "").strip().lower().encode("utf-8"), hashlib.sha256).hexdigest()[:6]
@@ -34,10 +43,17 @@ def _safe_int(val: Any) -> int:
     if isinstance(val, int): return val
     return int(val) if isinstance(val, float) and math.isfinite(val) else 0
 
+def _safe_nonneg_int(val: Any) -> int:
+    return max(0, _safe_int(val))
+
 def _safe_num(val: Any, *, allow_none: bool = False) -> int | float | None:
     if val is None: return None if allow_none else 0
     if not isinstance(val, bool) and isinstance(val, (int, float)) and math.isfinite(val): return val
     return None if allow_none else 0
+
+def _safe_zone_float(val: Any, *, lo: float = 0.0, hi: float = 1_000_000.0) -> float | None:
+    if val is None or isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val): return None
+    return round(min(hi, max(lo, float(val))), 6)
 
 def scrub_zone_row_meta(entry: Any) -> None:
     """Sanitize Wave 5C target_limit, cap_source, is_dispatcher, and spawned_children in-place."""
@@ -116,6 +132,7 @@ def scrub_task_size_zones(
     """Depersonalize task_size_summary optimization zones fail-closed."""
     if not isinstance(zones, list): return []
     out: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
     lmap = maps.get(kind, {}) if isinstance(maps, dict) else {}
     for z in zones:
         if not isinstance(z, dict): continue
@@ -135,13 +152,31 @@ def scrub_task_size_zones(
                 if not isinstance(c, dict): continue
                 sc, c_toks = _scrub_zone_contributor(c, kind, dp, scrub_dyn_ws, pid_slugs, maps, canon, all_canon, remap_fn)
                 contribs.append(sc); raw_tokens.extend(c_toks)
-        out.append({
-            "id": f"{kind}:{aliased_ek}:{severity}:{rule}", "entity_key": aliased_ek, "severity": severity, "rule": rule,
+        x_min, x_max = _safe_num(z.get("x_min"), allow_none=True), _safe_num(z.get("x_max"), allow_none=True)
+        span_sfx = f":{int(x_min)}-{int(x_max)}" if rule == "tier_overlap" and x_min is not None and x_max is not None else ""
+        zid = f"{kind}:{aliased_ek}:{severity}:{rule}{span_sfx}"
+        if zid in seen_ids:
+            n = 2
+            while f"{zid}:{n}" in seen_ids: n += 1
+            zid = f"{zid}:{n}"
+        seen_ids.add(zid)
+        zone_out: dict[str, Any] = {
+            "id": zid, "entity_key": aliased_ek, "severity": severity, "rule": rule,
             "label": _scrub_zone_text(z.get("label"), dp, scrub_dyn_ws, raw_tokens),
-            "x_min": _safe_num(z.get("x_min"), allow_none=True), "x_max": _safe_num(z.get("x_max"), allow_none=True),
+            "x_min": x_min, "x_max": x_max,
             "y_band": y_band, "affected_runs": _safe_int(z.get("affected_runs")), "total_runs": _safe_int(z.get("total_runs")),
             "share_pct": _safe_num(z.get("share_pct"), allow_none=False), "contributors": contribs,
             "lever": _scrub_zone_text(z.get("lever"), dp, scrub_dyn_ws, raw_tokens),
             "evidence": _scrub_zone_text(z.get("evidence"), dp, scrub_dyn_ws, raw_tokens),
-        })
+        }
+        for fk, lo_b, hi_b in _ZONE_FLOAT_BOUNDS:
+            if fk in z: zone_out[fk] = _safe_zone_float(z[fk], lo=lo_b, hi=hi_b)
+        for lo_k, hi_k in (("y_min_s", "y_max_s"), ("y_min_ratio", "y_max_ratio")):
+            if zone_out.get(lo_k) is not None and zone_out.get(hi_k) is not None and zone_out[lo_k] > zone_out[hi_k]:
+                zone_out[hi_k] = zone_out[lo_k]
+        for bk in _ZONE_BOOL_FIELDS:
+            if bk in z: zone_out[bk] = z[bk] if isinstance(z[bk], bool) else False
+        for ik in _ZONE_NONNEG_INT_FIELDS:
+            if ik in z: zone_out[ik] = _safe_nonneg_int(z[ik])
+        out.append(zone_out)
     return out

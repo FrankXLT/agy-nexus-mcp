@@ -53,7 +53,7 @@
       const mKey = String(r.model_key || m.model_key || bk).trim(), rFlag = Boolean(r.is_deprecated || r.is_sunset || r.is_retired), mFlag = Boolean(m.deprecated || m.is_deprecated || m.is_sunset || m.is_retired);
       const ctxDep = dim === "models" && (dCtx?.isDepKey ? dCtx.isDepKey(mKey) : depSet.has(normKey(mKey)));
       const dep = typeof r.deprecated === "boolean" ? (r.deprecated || rFlag) : Boolean(rFlag || mFlag || ctxDep);
-      const splitGuard = isSplitRow ? { sps: r.sps ?? null, sec_per_step: r.sec_per_step ?? null, dur_min: r.dur_min ?? null, rework_count: r.rework_count ?? null, last_5h: r.last_5h ?? null, last_7d: r.last_7d ?? null, clean_5h_pct: r.clean_5h_pct ?? null, clean_7d_pct: r.clean_7d_pct ?? null } : null;
+      const splitGuard = isSplitRow ? { sps: r.sps ?? null, sec_per_step: r.sec_per_step ?? null, dur_min: r.dur_min ?? null, rework_count: r.rework_count ?? null, rework_runs: r.rework_runs ?? null, retry_runs: r.retry_runs ?? null, editable_runs: r.editable_runs ?? null, clean_runs: r.clean_runs ?? null, clean_pct: r.clean_pct ?? null, last_5h: r.last_5h ?? null, last_7d: r.last_7d ?? null, clean_5h_pct: r.clean_5h_pct ?? null, clean_7d_pct: r.clean_7d_pct ?? null } : null;
       const out = Object.assign({}, m, r, splitGuard, { baseKey: bk, deprecated: dep });
       if (dim === "subagents" && !out.role && bk) out.role = bk;
       if (dim === "subagents" && !out.target_model_label && !out.dominant_model_label && !out.model_label && out.active_peers) {
@@ -99,7 +99,45 @@
     return V9.TableSort.getSort(tableId);
   }
 
-  function sortRows(rows, tableId, dim) {
+  function buildZoneMap(zones) {
+    const map = new Map();
+    (Array.isArray(zones) ? zones : []).forEach((z) => {
+      if (z && z.rule === "target_zone") {
+        const k = String(z.entity_key || "");
+        if (k && !map.has(k)) map.set(k, z);
+      }
+    });
+    return map;
+  }
+
+  function resolveInBoundsMetric(row, zoneByKey, devMode) {
+    const empty = { pct: null, text: "\u2014", title: "" };
+    if (!row || typeof row !== "object") return empty;
+    const isSec = devMode === "seconds";
+    let inBounds = null, total = null, below = 0, over = 0, slow = null, isUntimed = false;
+    if (row._inBoundsAgg) {
+      const a = row._inBoundsAgg;
+      inBounds = fin(a.inBounds); total = fin(a.total);
+      below = fin(a.below) ?? 0; over = fin(a.over) ?? 0;
+      slow = fin(a.slow); isUntimed = Boolean(a.isUntimed);
+    } else if (!row.isOther) {
+      const z = zoneByKey instanceof Map ? zoneByKey.get(String(row.key || "")) : null;
+      if (!z) return empty;
+      inBounds = (isSec ? fin(z.in_bounds_s) : fin(z.in_bounds_ratio)) ?? fin(z.affected_runs);
+      total = fin(z.total_runs) ?? fin(row.runs);
+      slow = isSec ? fin(z.slow_pace_s_runs) : fin(z.slow_pace_ratio_runs);
+      below = fin(z.below_min_runs) ?? 0;
+      over = fin(z.over_max_runs) ?? 0;
+      isUntimed = Boolean(z.is_untimed);
+    }
+    if (inBounds === null || total === null || total <= 0) return empty;
+    const pct = Math.max(0, Math.min(100, (inBounds / total) * 100));
+    const modeDesc = isUntimed ? "step bounds only, no timer" : (isSec ? "Seconds <= +1.5s, fast runs included" : "Ratio <= 1.35\u00d7, fast runs included");
+    const title = `${fmtInt(inBounds)} of ${fmtInt(total)} runs in target zone (${pct.toFixed(1)}%, ${modeDesc}) \u00b7 Under floor: ${fmtInt(below)} \u00b7 Over cap: ${fmtInt(over)} \u00b7 Slow: ${fmtInt(slow)}`;
+    return { pct, text: `${pct.toFixed(1)}%`, title };
+  }
+
+  function sortRows(rows, tableId, dim, zoneByKey, devMode) {
     const cur = getSortCur(tableId), asc = cur.dir === "asc";
     const extractors = {
       label: { type: "text", get: (r) => String(r.label || r.key || "") },
@@ -108,6 +146,7 @@
       avg_steps: (r) => fin(r.runs > 0 ? r.avg_steps : null),
       sps: (r) => fin(r.effortKey ? (r.median_sps ?? r.sps_q?.[2]) : (r.median_sps ?? r.sps_q?.[2] ?? r.sps ?? r.sec_per_step)),
       pace_spread: (r) => (Array.isArray(r.sps_q) && fin(r.sps_q[1]) != null && fin(r.sps_q[3]) != null ? Math.max(0, fin(r.sps_q[3]) - fin(r.sps_q[1])) : null),
+      in_bounds_pct: (r) => resolveInBoundsMetric(r, zoneByKey, devMode).pct,
       rework_runs: (r) => fin(r.retry_runs ?? r.rework_runs ?? r.rework_count),
       context: { type: "text", get: (r) => getPeerText(r, dim) },
       dur_min: (r) => fin(Array.isArray(r.dur_s_q) ? r.dur_s_q[2] : (fin(r.dur_min) != null ? fin(r.dur_min) * 60 : null)),
@@ -126,27 +165,56 @@
     return cur.key === "runs" ? sortSlice(rows.filter((r) => !r.deprecated)).concat(sortSlice(rows.filter((r) => r.deprecated))) : sortSlice(rows);
   }
 
-  function aggregateOtherRows(otherRows) {
+  function aggregateOtherRows(otherRows, zoneByKey, devMode) {
     const wAvg = (fn) => { let num = 0, den = 0; otherRows.forEach((r) => { const v = fin(fn(r)), w = fin(r.runs); if (v != null && w != null && w > 0) { num += v * w; den += w; } }); return den > 0 ? num / den : null; };
     const s25 = wAvg((r) => r.steps_q?.[1]), s50 = wAvg((r) => r.steps_q?.[2]), s75 = wAvg((r) => r.steps_q?.[3]);
     const p25 = wAvg((r) => r.sps_q?.[1]), p50 = wAvg((r) => r.sps_q?.[2]), p75 = wAvg((r) => r.sps_q?.[3]);
-    const d50 = wAvg((r) => r.dur_s_q?.[2]), hasRw = otherRows.some((r) => (r.retry_runs ?? r.rework_runs) != null);
+    const d50 = wAvg((r) => r.dur_s_q?.[2]);
+    const hasRw = otherRows.some((r) => fin(r.retry_runs ?? r.rework_runs ?? r.rework_count) != null);
+    const allRwMeasured = !otherRows.some((r) => fin(r.retry_runs ?? r.rework_runs ?? r.rework_count) != null && fin(r.editable_runs) == null);
+    const rwSum = otherRows.reduce((s, r) => s + (fin(r.retry_runs ?? r.rework_runs ?? r.rework_count) ?? 0), 0);
+    const hasEd = otherRows.some((r) => fin(r.editable_runs) != null);
+    const edSum = otherRows.reduce((s, r) => s + (fin(r.editable_runs) ?? 0), 0);
+    const hasCl = otherRows.some((r) => fin(r.clean_runs) != null);
+    const allClMeasured = !otherRows.some((r) => fin(r.clean_runs) != null && fin(r.editable_runs) == null);
+    const allEdHaveCl = !otherRows.some((r) => fin(r.editable_runs) != null && fin(r.clean_runs) == null);
+    const clSum = otherRows.reduce((s, r) => s + (fin(r.clean_runs) ?? 0), 0);
+    const rawCleanPct = (edSum > 0 && hasCl && allClMeasured && allEdHaveCl) ? (clSum / edSum) * 100 : (edSum > 0 && hasRw && allRwMeasured ? ((edSum - rwSum) / edSum) * 100 : null);
+    const cleanPct = rawCleanPct !== null ? Math.round(Math.max(0, Math.min(100, rawCleanPct)) * 10) / 10 : null;
     const mdl = V9.SubagentShared?.summarizeOtherModels ? V9.SubagentShared.summarizeOtherModels(otherRows) : { label: "\u2014", extraCount: 0, tip: "\u2014" };
+    let ibIn = 0, ibTot = 0, ibBelow = 0, ibOver = 0, ibSlow = 0, hasZone = false, hasSlow = false, allUntimed = true;
+    if (zoneByKey instanceof Map && zoneByKey.size > 0) {
+      const isSec = devMode === "seconds";
+      otherRows.forEach((r) => {
+        const z = zoneByKey.get(String(r?.key || ""));
+        if (!z) return;
+        const ib = (isSec ? fin(z.in_bounds_s) : fin(z.in_bounds_ratio)) ?? fin(z.affected_runs);
+        const tot = fin(z.total_runs) ?? fin(r.runs);
+        if (ib === null || tot === null || tot <= 0) return;
+        hasZone = true; ibIn += ib; ibTot += tot;
+        ibBelow += fin(z.below_min_runs) ?? 0; ibOver += fin(z.over_max_runs) ?? 0;
+        const sl = isSec ? fin(z.slow_pace_s_runs) : fin(z.slow_pace_ratio_runs);
+        if (sl !== null) { ibSlow += sl; hasSlow = true; }
+        if (!z.is_untimed) allUntimed = false;
+      });
+    }
     return {
-      isOther: true, runs: otherRows.reduce((s, r) => s + (Number(r.runs) || 0), 0), retry_runs: hasRw ? otherRows.reduce((s, r) => s + (Number(r.retry_runs ?? r.rework_runs) || 0), 0) : null,
+      isOther: true, runs: otherRows.reduce((s, r) => s + (Number(r.runs) || 0), 0), retry_runs: hasRw ? rwSum : null,
+      editable_runs: hasEd && allRwMeasured ? edSum : null, clean_runs: hasCl ? clSum : null, clean_pct: cleanPct,
       steps_q: s25 != null && s75 != null ? [s25, s25, s50 ?? s25, s75, s75] : null, avg_steps: wAvg((r) => r.avg_steps),
       median_sps: wAvg((r) => r.median_sps ?? r.sps_q?.[2] ?? r.sps), sps_q: p25 != null && p75 != null ? [p25, p25, p50 ?? p25, p75, p75] : null,
       dur_s_q: d50 != null ? [d50, d50, d50, d50, d50] : null, target_model_label: mdl.label, extra_model_count: mdl.extraCount, active_peers: mdl.tip,
+      _inBoundsAgg: hasZone && ibTot > 0 ? { inBounds: ibIn, total: ibTot, below: ibBelow, over: ibOver, slow: hasSlow ? ibSlow : null, isUntimed: allUntimed } : null,
     };
   }
 
   function buildThNode(tableId, colKey, label, colAttr, opts, cur) {
     if (V9.TableSort?.thHtml && typeof DOMParser === "function" && typeof V9.escHtml === "function") {
       const th = parseTableNode(V9.TableSort.thHtml(tableId, colKey, label, opts), "th");
-      if (th) { th.setAttribute("data-col", colAttr); return th; }
+      if (th) { th.setAttribute("data-col", colAttr); if (opts?.title) th.title = opts.title; return th; }
     }
     const th = el("th", opts?.cls || ""), btn = el("button", "v9-th-sort");
-    th.scope = "col"; th.setAttribute("data-col", colAttr); if (cur.key === colKey) th.setAttribute("aria-sort", cur.dir === "asc" ? "ascending" : "descending");
+    th.scope = "col"; th.setAttribute("data-col", colAttr); if (opts?.title) th.title = opts.title; if (cur.key === colKey) th.setAttribute("aria-sort", cur.dir === "asc" ? "ascending" : "descending");
     btn.type = "button"; btn.setAttribute("data-sort-table", tableId); btn.setAttribute("data-sort-key", colKey); btn.setAttribute("data-default-dir", opts?.defaultDir || (opts?.type === "text" ? "asc" : "desc"));
     btn.appendChild(el("span", "v9-th-lbl", label));
     const svg = svgEl("svg", { class: "v9-sort-ind", width: "10", height: "10", viewBox: "0 0 12 12", fill: "none", "aria-hidden": "true" });
@@ -171,9 +239,23 @@
     const txt = getPeerText(row, dim); td.textContent = txt || "\u2014"; if (txt) td.title = txt; return td;
   }
 
-  function appendMetricCells(tr, row, dim, fmt, SA) {
+  function formatReworkCell(row) {
+    const rw = fin(row?.retry_runs ?? row?.rework_runs ?? row?.rework_count);
+    if (rw === null) return { text: "\u2014", title: "" };
+    const ed = fin(row?.editable_runs);
+    let pct = null;
+    if (ed !== null && ed > 0) pct = Math.max(0, Math.min(100, (rw / ed) * 100));
+    else if (fin(row?.clean_pct) !== null) pct = Math.max(0, Math.min(100, 100 - fin(row.clean_pct)));
+    if (pct === null) return { text: fmtInt(rw), title: "" };
+    const rounded = Math.round(pct * 10) / 10;
+    const pStr = rounded === 0 ? "0" : rounded.toFixed(1);
+    const title = ed !== null && ed > 0 ? `${fmtInt(rw)} of ${fmtInt(ed)} scored outcome runs (${pct.toFixed(1)}%, complement of Clean %)` : `${fmtInt(rw)} reworked (${pct.toFixed(1)}% of scored outcome runs, complement of Clean %)`;
+    return { text: `${fmtInt(rw)} (${pStr}%)`, title };
+  }
+
+  function appendMetricCells(tr, row, dim, fmt, SA, zoneByKey, devMode) {
     const cell = (col, txt, extraCls, tip) => { const td = el("td", `num v9-mono-num v9-cell-nowrap${extraCls ? " " + extraCls : ""}`, txt); td.setAttribute("data-col", col); if (tip) td.title = tip; return td; };
-    const rw = row.retry_runs ?? row.rework_runs ?? row.rework_count, avg = row.runs > 0 ? fin(row.avg_steps) : null;
+    const avg = row.runs > 0 ? fin(row.avg_steps) : null, rwCell = formatReworkCell(row);
     const spsTxt = fmt.fmtSps(row.effortKey ? (row.median_sps ?? row.sps_q?.[2]) : (row.median_sps ?? row.sps_q?.[2] ?? row.sps ?? row.sec_per_step)), spreadTxt = fmt.fmtPaceRange(row.sps_q);
     const durTxt = fmt.fmtTime(Array.isArray(row.dur_s_q) ? fin(row.dur_s_q[2]) : (fin(row.dur_min) != null ? fin(row.dur_min) * 60 : null));
     tr.appendChild(cell("runs", fmtInt(row.runs)));
@@ -181,7 +263,11 @@
     tr.appendChild(cell("avg_steps", avg != null ? avg.toFixed(1) : "\u2014", "v9-ts-col-sec"));
     tr.appendChild(cell("sps", spsTxt, "is-preset-col", spsTxt === "\u2014" ? NO_TS_TITLE : ""));
     tr.appendChild(cell("pace_spread", spreadTxt, "is-preset-col v9-ts-col-sec", spreadTxt === "\u2014" ? NO_TS_TITLE : ""));
-    tr.appendChild(cell("rework_runs", rw == null ? "\u2014" : fmtInt(rw), "v9-ts-col-sec"));
+    if (dim === "models" || dim === "subagents") {
+      const ib = resolveInBoundsMetric(row, zoneByKey, devMode);
+      tr.appendChild(cell("in_bounds_pct", ib.text, "", ib.title));
+    }
+    tr.appendChild(cell("rework_runs", rwCell.text, "v9-ts-col-sec", rwCell.title));
     tr.appendChild(buildContextTd(row, dim));
     tr.appendChild(cell("dur_min", durTxt, "", durTxt === "\u2014" ? NO_TS_TITLE : ""));
     if (SA) tr.appendChild((!row.isOther && SA.cellHtml ? parseTableNode(SA.cellHtml(row, esc), "td") : null) || el("td", "v9-col-actions-sticky"));
@@ -199,7 +285,7 @@
     wrap.appendChild(sw); wrap.appendChild(lbl);
     if (row.deprecated) { const dep = el("span", "v9-speed-dep-badge", "dep"); dep.title = "Deprecated model"; dep.style.flex = "0 0 auto"; wrap.appendChild(dep); }
     if (row.effort) { const eff = el("span", "v9-speed-effort-badge", row.effort); eff.dataset.effort = row.effort; eff.title = `Effort tier: ${row.effort}`; Object.assign(eff.style, { flex: "0 0 auto", marginInlineStart: "0.28rem" }); wrap.appendChild(eff); }
-    tdEnt.appendChild(wrap); tr.appendChild(tdEnt); appendMetricCells(tr, row, dim, fmt, SA); return tr;
+    tdEnt.appendChild(wrap); tr.appendChild(tdEnt); appendMetricCells(tr, row, dim, fmt, SA, st?.zoneByKey, st?.devMode); return tr;
   }
 
   function buildBaseRowMap(baseRows, fallbackRows) {
@@ -213,7 +299,7 @@
     return map;
   }
 
-  function buildOtherRollupRow(dim, otherCount, expandedOther, agg, fmt, SA) {
+  function buildOtherRollupRow(dim, otherCount, expandedOther, agg, fmt, SA, zoneByKey, devMode) {
     const isProj = dim === "projects";
     const rTr = el("tr", isProj ? "va-row-compact v9-expand-rollup-row v9-ts-proj-rollup-row" : "va-row-compact v9-expand-rollup-row v9-sub-rollup-row");
     const rTd = document.createElement("td"), btn = el("button", isProj ? "v9-ts-proj-other-btn" : "v9-sub-rollup-btn");
@@ -222,23 +308,29 @@
     btn.setAttribute("aria-expanded", expandedOther ? "true" : "false");
     btn.appendChild(document.createTextNode(expandedOther ? "\u25be" : "\u25b8"));
     btn.appendChild(el("span", "", isProj ? `Other Projects (${otherCount})` : `Other Roles (${otherCount})`));
-    rTd.appendChild(btn); rTr.appendChild(rTd); appendMetricCells(rTr, agg, dim, fmt, SA);
+    rTd.appendChild(btn); rTr.appendChild(rTd); appendMetricCells(rTr, agg, dim, fmt, SA, zoneByKey, devMode);
     return rTr;
   }
 
   function renderBody(st) {
-    const { tbody, rows, dim, effortMode, baseRowByKey, bundle, focusedKey, fmt, SA, tableId, expandedOther } = st;
+    const { tbody, rows, dim, effortMode, baseRowByKey, bundle, focusedKey, fmt, SA, tableId, expandedOther, zoneByKey, devMode } = st;
     const cur = getSortCur(tableId), D = V9.TaskSizeData, frag = document.createDocumentFragment();
-    const sorted = typeof D?.orderRowsForView === "function" ? D.orderRowsForView(rows, cur, effortMode, baseRowByKey) : sortRows(rows, tableId, dim);
-    if (!sorted.length) { const tr = el("tr", "v9-empty-row"), td = el("td", "v9-cell-sub", "No runs in this window."); td.colSpan = SA ? 10 : 9; tr.appendChild(td); frag.appendChild(tr); setChild(tbody, frag); return; }
+    const sorted = cur.key !== "in_bounds_pct" && typeof D?.orderRowsForView === "function"
+      ? D.orderRowsForView(rows, cur, effortMode, baseRowByKey)
+      : sortRows(rows, tableId, dim, zoneByKey, devMode);
+    if (!sorted.length) {
+      const tr = el("tr", "v9-empty-row"), td = el("td", "v9-cell-sub", "No runs in this window.");
+      td.colSpan = (dim === "models" || dim === "subagents" ? 10 : 9) + (SA ? 1 : 0);
+      tr.appendChild(td); frag.appendChild(tr); setChild(tbody, frag); return;
+    }
     const rawSplit = typeof D?.splitTailRows === "function"
       ? D.splitTailRows(sorted, dim, effortMode)
       : (dim === "subagents" && V9.SubagentShared?.splitOtherRoles ? V9.SubagentShared.splitOtherRoles(sorted) : null);
     const split = { primaryRows: Array.isArray(rawSplit?.primaryRows) ? rawSplit.primaryRows : sorted, otherRows: Array.isArray(rawSplit?.otherRows) ? rawSplit.otherRows : [] };
     split.primaryRows.forEach((r, i) => frag.appendChild(buildDataRow(r, dim, i, sorted, bundle, focusedKey, fmt, SA, "", st)));
     if (split.otherRows.length > 0) {
-      const agg = aggregateOtherRows(split.otherRows);
-      frag.appendChild(buildOtherRollupRow(dim, split.otherRows.length, expandedOther, agg, fmt, SA));
+      const agg = aggregateOtherRows(split.otherRows, zoneByKey, devMode);
+      frag.appendChild(buildOtherRollupRow(dim, split.otherRows.length, expandedOther, agg, fmt, SA, zoneByKey, devMode));
       const childCls = dim === "projects" ? "v9-expand-subrow v9-ts-proj-child" : "v9-expand-subrow v9-sub-unreg-child";
       if (expandedOther) split.otherRows.forEach((r, i) => frag.appendChild(buildDataRow(r, dim, i, sorted, bundle, focusedKey, fmt, SA, childCls, st)));
     }
@@ -259,10 +351,13 @@
   function renderTable(container, rows, opts) {
     if (!container || typeof document === "undefined") return;
     const o = opts && typeof opts === "object" ? opts : {}, dim = o.dim || "subagents", effortMode = o.effortMode || "combined", tableId = `ts_${dim}`;
+    const devMode = o.devMode === "seconds" ? "seconds" : "ratio", zoneByKey = buildZoneMap(o.zones);
     const bundle = o.bundle || V9.state?.bundle || null, fmt = getFormatters(), prev = TABLE_STATE.get(container);
     const SA = dim === "projects" && V9.SpeedActions?.headerHtml && V9.SpeedActions?.cellHtml ? V9.SpeedActions : null;
-    const cur = getSortCur(tableId), meta = DIM_META[dim] || DIM_META.subagents;
-    const cols = [["label", meta[0], meta[1], { type: "text", defaultDir: "asc" }], ["runs", "Runs", "runs", { cls: "num", defaultDir: "desc" }], ["usual_steps", "Usual Steps", "usual_steps", { cls: "num is-preset-col", defaultDir: "asc" }], ["avg_steps", "Avg Steps", "avg_steps", { cls: "num v9-ts-col-sec", defaultDir: "asc" }], ["sps", "Base Pace", "sps", { cls: "num is-preset-col", defaultDir: "asc" }], ["pace_spread", "Pace Spread", "pace_spread", { cls: "num is-preset-col v9-ts-col-sec", defaultDir: "asc" }], ["rework_runs", "Rework", "rework_runs", { cls: "num v9-ts-col-sec", defaultDir: "desc" }], ["context", meta[2], "context", { type: "text", cls: "v9-ts-col-sec", defaultDir: "asc" }], ["dur_min", "Median Run", "dur_min", { cls: "num", defaultDir: "asc" }]];
+    const cur = getSortCur(tableId), meta = DIM_META[dim] || DIM_META.subagents, showInBounds = dim === "models" || dim === "subagents";
+    const cols = [["label", meta[0], meta[1], { type: "text", defaultDir: "asc" }], ["runs", "Runs", "runs", { cls: "num", defaultDir: "desc" }], ["usual_steps", "Usual Steps", "usual_steps", { cls: "num is-preset-col", defaultDir: "asc" }], ["avg_steps", "Avg Steps", "avg_steps", { cls: "num v9-ts-col-sec", defaultDir: "asc" }], ["sps", "Base Pace", "sps", { cls: "num is-preset-col", defaultDir: "asc" }], ["pace_spread", "Pace Spread", "pace_spread", { cls: "num is-preset-col v9-ts-col-sec", defaultDir: "asc" }]];
+    if (showInBounds) cols.push(["in_bounds_pct", "In Bounds", "in_bounds_pct", { cls: "num", defaultDir: "desc", title: "Share of runs inside Approved Target Zone (updates live with Ratio / Seconds)" }]);
+    cols.push(["rework_runs", "Rework", "rework_runs", { cls: "num v9-ts-col-sec", defaultDir: "desc", title: "Rework count (% of scored outcome runs, complement of Clean %)" }], ["context", meta[2], "context", { type: "text", cls: "v9-ts-col-sec", defaultDir: "asc" }], ["dur_min", "Median Run", "dur_min", { cls: "num", defaultDir: "asc" }]);
     const wrap = el("div", "va-table-wrap v9-table-scroll v9-speed-table-wrap"), table = el("table", "v9-table booktabs v9-speed-table");
     wrap.tabIndex = 0; wrap.setAttribute("role", "region"); wrap.setAttribute("aria-label", "Step scale and pace breakdown"); table.setAttribute("data-v9-table", tableId);
     const thead = document.createElement("thead"), headTr = document.createElement("tr"), tbody = document.createElement("tbody");
@@ -271,7 +366,7 @@
     thead.appendChild(headTr); table.appendChild(thead); table.appendChild(tbody); wrap.appendChild(table);
     const enriched = enrichRows(rows, dim, bundle, o.depCtx);
     const st = {
-      dim, effortMode, tableId, tbody, thead, bundle, fmt, SA, rows: enriched,
+      dim, effortMode, tableId, tbody, thead, bundle, fmt, SA, rows: enriched, zoneByKey, devMode,
       baseRowByKey: o.baseRowByKey || buildBaseRowMap(o.baseRows, enriched),
       colorByKey: o.colorByKey || null, depCtx: o.depCtx || null, focusedKey: o.focusedKey != null ? String(o.focusedKey) : "",
       expandedOther: typeof o.expandedOther === "boolean" ? o.expandedOther : Boolean(prev && prev.dim === dim && prev.expandedOther),
@@ -297,6 +392,6 @@
     setChild(container, wrap); TABLE_STATE.set(container, st);
   }
 
-  const api = { renderTable, updateFocus };
+  const api = { renderTable, updateFocus, resolveInBoundsMetric };
   V9.TaskSizeTable = api; root.AgyV9.TaskSizeTable = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""scripts/export_depersonalized_showcase.py — Export Live Telemetry to Public v5.6.6 Showcases.
+"""scripts/export_depersonalized_showcase.py — Export Live Telemetry to Public v5.6.7 Showcases.
 Applies deterministic SHA-256 aliasing, writes `web/demo_snapshot.js`, and updates README.md ASCII blocks."""
 from __future__ import annotations
 import argparse, copy, hashlib, hmac, json, math, os, re, sys

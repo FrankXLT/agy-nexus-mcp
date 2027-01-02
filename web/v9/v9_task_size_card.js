@@ -14,22 +14,17 @@
     projects: ["project", "projects", "No project dispatch runs in this window."], sessions: ["session", "sessions", "No session dispatch runs in this window."],
   });
 
-  const ZONE_LEGEND = Object.freeze([
-    ["Cap / Stall", "is-high"],
-    ["Tier Overlap", "is-medium"],
-    ["Dispatch Wait", "is-info"],
-  ]);
-
-  const defaults = () => ({ v: 2, dim: "subagents", effortMode: "combined", devMode: "ratio", showZones: true, showEnvelope: false, showTrajectories: true, showRework: false, showLimits: true, showDeprecated: false });
+  const STATE_VERSION = 3;
+  const defaults = () => ({ v: STATE_VERSION, dim: "subagents", effortMode: "combined", devMode: "ratio", showZones: true, showEnvelope: false, showTrajectories: true, showRework: false, showDeprecated: false });
   function sanitize(raw) {
     const d = defaults();
     if (!raw || typeof raw !== "object") return d;
-    const isV2 = raw.v === 2;
+    const isV3 = raw.v === STATE_VERSION, isV2Plus = raw.v === 2 || isV3;
     return {
-      v: 2, dim: VALID_DIMS.has(raw.dim) ? raw.dim : d.dim, effortMode: VALID_EFFORTS.has(raw.effortMode) ? raw.effortMode : d.effortMode,
-      devMode: VALID_DEV_MODES.has(raw.devMode) ? raw.devMode : d.devMode, showZones: isV2 ? raw.showZones !== false : true,
-      showEnvelope: isV2 ? raw.showEnvelope === true : false, showTrajectories: isV2 ? raw.showTrajectories !== false : true,
-      showRework: raw.showRework === true, showLimits: raw.showLimits !== false, showDeprecated: raw.showDeprecated === true,
+      v: STATE_VERSION, dim: VALID_DIMS.has(raw.dim) ? raw.dim : d.dim, effortMode: VALID_EFFORTS.has(raw.effortMode) ? raw.effortMode : d.effortMode,
+      devMode: VALID_DEV_MODES.has(raw.devMode) ? raw.devMode : d.devMode, showZones: isV3 ? raw.showZones !== false : true,
+      showEnvelope: isV2Plus ? raw.showEnvelope === true : false, showTrajectories: isV2Plus ? raw.showTrajectories !== false : true,
+      showRework: raw.showRework === true, showDeprecated: raw.showDeprecated === true,
     };
   }
   function loadState() {
@@ -37,7 +32,7 @@
       const r = typeof localStorage !== "undefined" ? localStorage.getItem(STORAGE_KEY) : null;
       if (!r) return defaults();
       const parsed = JSON.parse(r), next = sanitize(parsed);
-      if (!parsed || parsed.v !== 2) localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      if (!parsed || parsed.v !== STATE_VERSION) localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       return next;
     } catch (_e) { return defaults(); }
   }
@@ -161,11 +156,10 @@
     bar.setAttribute("role", "toolbar"); bar.setAttribute("aria-label", "Plot controls"); bar.setAttribute("aria-controls", "v9TsPlotShell");
     bar.appendChild(makeSegGroup("Difficulty breakout", "data-ts-effort", [["combined", "Combined"], ["split", "L-M-H"]], state.effortMode, (v, s) => { focusedKey = v === "combined" ? focusedKey.split("::")[0] : ""; updateState({ effortMode: v }, s); }));
     bar.appendChild(makeSegGroup("Pace deviation mode", "data-ts-dev", [["ratio", "Ratio"], ["seconds", "Seconds"]], state.devMode, (v, s) => updateState({ devMode: v }, s)));
-    bar.appendChild(makeToggleBtn("zones", "Zones", state.showZones, (s) => updateState({ showZones: !state.showZones }, s), "Show optimization zones (Cap / Stall, Tier Overlap, Dispatch Wait)"));
+    bar.appendChild(makeToggleBtn("zones", "Target Zones", state.showZones, (s) => updateState({ showZones: !state.showZones }, s), "Show target step and pace zones"));
     bar.appendChild(makeToggleBtn("envelope", "Envelope", state.showEnvelope, (s) => updateState({ showEnvelope: !state.showEnvelope }, s), "Show P25\u2013P75 envelope and median anchor"));
     bar.appendChild(makeToggleBtn("trajectories", "Trajectories", state.showTrajectories, (s) => updateState({ showTrajectories: !state.showTrajectories }, s), `Toggle ${sl} \u2192 7d \u2192 5h trajectory pucks on swimlanes`));
     bar.appendChild(makeToggleBtn("rework", "Rework Rings", state.showRework, (s) => updateState({ showRework: !state.showRework }, s), "Highlight runs with mechanical rework loops"));
-    if (effDim === "subagents") bar.appendChild(makeToggleBtn("limits", "Limits", state.showLimits, (s) => updateState({ showLimits: !state.showLimits }, s), "Show target step limits per role"));
     if (effDim === "models" && depCount > 0) bar.appendChild(makeToggleBtn("deprecated", `Deprecated (${depCount})`, state.showDeprecated, (s) => updateState({ showDeprecated: !state.showDeprecated }, s), `${state.showDeprecated ? "Hide" : "Show"} ${depCount} deprecated ${depCount === 1 ? "model" : "models"}`));
     return bar;
   }
@@ -187,12 +181,13 @@
     const addSep = () => foot.appendChild(el("span", "v9-speed-leg-sep")).setAttribute("aria-hidden", "true");
     const makePuck = (cls, txt) => { const p = el("span", `v9-ts-leg-puck ${cls}`, txt); p.setAttribute("aria-hidden", "true"); return p; };
     if (state.showZones) {
-      const zg = el("span", "v9-ts-zone-legend"), zl = el("span", "v9-speed-leg-item", "Optimization Zones:");
-      zl.style.fontWeight = "600"; zg.appendChild(zl);
-      ZONE_LEGEND.forEach(([lbl, cls]) => {
-        const it = el("span", "v9-speed-leg-item"), sw = el("span", `v9-ts-legend-hatch ${cls}`);
-        sw.setAttribute("aria-hidden", "true"); it.appendChild(sw); it.appendChild(document.createTextNode(lbl)); zg.appendChild(it);
-      });
+      const legHtml = typeof V9.TaskSizeZones?.getLegendHtml === "function" ? V9.TaskSizeZones.getLegendHtml() : "";
+      let zg = legHtml && !legHtml.includes("v9-ts-legend-hatch") ? parseDom(legHtml) : null;
+      if (!zg) {
+        zg = el("span", "v9-ts-zone-legend");
+        const it = el("span", "v9-speed-leg-item"), sw = el("span", "v9-ts-legend-target-swatch");
+        sw.setAttribute("aria-hidden", "true"); it.appendChild(sw); it.appendChild(document.createTextNode("Target zone")); zg.appendChild(it);
+      }
       foot.appendChild(zg); addSep();
     }
     if (state.showEnvelope) {
@@ -219,7 +214,6 @@
     }
     if (untimedPresent) { addSep(); addSw({ display: "inline-block", inlineSize: "7px", blockSize: "7px", borderRadius: "999px", background: "var(--bg-surface)", border: "1.4px solid var(--text-muted)" }, "Untimed (bottom rail)"); }
     if (state.showRework) { addSep(); addSw({ display: "inline-block", inlineSize: "8px", blockSize: "8px", borderRadius: "999px", background: "transparent", border: "1.8px solid var(--ts-retry, #C2410C)" }, "Rework"); }
-    if (effDim === "subagents" && state.showLimits) { addSep(); addSw({ display: "inline-block", inlineSize: "8px", blockSize: "8px", clipPath: "polygon(50% 0%, 0% 100%, 100% 100%)", background: "var(--ts-limit, #334155)" }, "Target limit"); }
     if (effDim === "models" && state.showDeprecated && depCount > 0) { addSep(); const b = el("span", "v9-speed-dep-badge", "dep"); b.setAttribute("aria-hidden", "true"); addItem(b, "deprecated"); }
     foot.appendChild(el("span", "v9-lg-hint", "Tap row or lane to solo"));
     return foot;
@@ -238,7 +232,7 @@
     const drawPlot = V9.TaskSizeTypical?.renderSwimlaneScatter || V9.TaskSizeTypical?.render;
     drawPlot?.(shell, swimlaneRows, {
       dim: effDim, effortMode: state.effortMode, bundle, depCtx, colorByKey, runsMap, devMode: state.devMode,
-      showZones: state.showZones, showEnvelope: state.showEnvelope, showTrajectories: state.showTrajectories, showRework: state.showRework, showLimits: state.showLimits,
+      showZones: state.showZones, showEnvelope: state.showEnvelope, showTrajectories: state.showTrajectories, showRework: state.showRework,
       zones, focusedKey, onFocus: handleFocus, containerWidth: w || undefined, scatterPending,
     });
   }
@@ -292,7 +286,7 @@
     V9.TaskSizeTable?.renderTable?.(tableHost, tableRows, {
       dim: effDim, effortMode: state.effortMode, showDeprecated: state.showDeprecated, expandedOther, baseRows, baseRowByKey,
       onToggleOther: (next) => { cbRan = true; onOtherChanged(next); }, onSortChange: () => renderPlot(false),
-      focusedKey, onFocus: handleFocus, colorByKey, actions: lastActions, bundle, depCtx,
+      focusedKey, onFocus: handleFocus, colorByKey, actions: lastActions, bundle, depCtx, zones, devMode: state.devMode,
     });
     tableHost.addEventListener("click", (ev) => {
       if (!ev.target?.closest?.("[data-sub-other-toggle], [data-proj-other-toggle]")) return;
