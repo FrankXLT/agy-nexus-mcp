@@ -1,13 +1,13 @@
-const CACHE_NAME = "agy-nexus-v5.6.6";
+const CACHE_NAME = "agy-nexus-v5.6.7";
 const SHELL_ASSETS = [
   /* AGY_SW_ASSETS_START */
-  "/web/v9/dist/v9_studio_css.9057119a.min.css?v=5.6.6",
-  "/web/v9/dist/v9_auth_boot.f4eb1650.min.js?v=5.6.6",
-  "/web/v9/dist/v9_vendor.514f18d2.min.js?v=5.6.6",
-  "/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.6.6",
-  "/web/v9/dist/v9_studio_js.133a29b5.min.js?v=5.6.6",
-  "/web/gallery_page.css?v=5.6.6",
-  "/web/gallery_page.js?v=5.6.6",
+  "/web/v9/dist/v9_studio_css.95757980.min.css?v=5.6.7",
+  "/web/v9/dist/v9_auth_boot.c00f4119.min.js?v=5.6.7",
+  "/web/v9/dist/v9_vendor.514f18d2.min.js?v=5.6.7",
+  "/web/v9/dist/v9_gallery_tools.cc494492.min.js?v=5.6.7",
+  "/web/v9/dist/v9_studio_js.47c05c94.min.js?v=5.6.7",
+  "/web/gallery_page.css?v=5.6.7",
+  "/web/gallery_page.js?v=5.6.7",
   "/web/manifest.webmanifest",
   "/web/icon.svg",
   "/web/icon-192.png",
@@ -21,11 +21,11 @@ const SHELL_ASSETS = [
 ];
 const SHELL_NAMES = new Set([
   /* AGY_SW_NAMES_START */
-  "v9/dist/v9_studio_css.9057119a.min.css",
-  "v9/dist/v9_auth_boot.f4eb1650.min.js",
+  "v9/dist/v9_studio_css.95757980.min.css",
+  "v9/dist/v9_auth_boot.c00f4119.min.js",
   "v9/dist/v9_vendor.514f18d2.min.js",
   "v9/dist/v9_gallery_tools.cc494492.min.js",
-  "v9/dist/v9_studio_js.133a29b5.min.js",
+  "v9/dist/v9_studio_js.47c05c94.min.js",
   "gallery_page.css",
   "gallery_page.js",
   "manifest.webmanifest",

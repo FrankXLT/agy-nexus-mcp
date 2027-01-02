@@ -111,11 +111,10 @@
     const q = sanitizeQ(row?.sps_q), raw = q ? Math.max(Math.abs(q[4] - baseSps), Math.abs(baseSps - q[0])) : 0;
     return clamp(Math.max(1.5, Math.ceil(raw * 2) / 2), 1.5, 8);
   }
+  const projectY = (val, lim, cy, halfSpan) => (!Number.isFinite(val) || !(lim > 0) ? cy : cy - (clamp(val, -lim, lim) / lim) * halfSpan);
   function devY(sps, baseSps, cy, halfSpan, devMode, maxDelta) {
     if (!(sps > 0) || !(baseSps > 0) || !Number.isFinite(sps) || !Number.isFinite(baseSps)) return cy;
-    const md = Number.isFinite(maxDelta) && maxDelta > 0 ? maxDelta : 1.5;
-    const d = devMode === "seconds" ? clamp(sps - baseSps, -md, md) / md : clamp(Math.log2(sps / baseSps), -RATIO_CLAMP, RATIO_CLAMP) / RATIO_CLAMP;
-    return cy - d * halfSpan;
+    return devMode === "seconds" ? projectY(sps - baseSps, Number.isFinite(maxDelta) && maxDelta > 0 ? maxDelta : 1.5, cy, halfSpan) : projectY(Math.log2(sps / baseSps), RATIO_CLAMP, cy, halfSpan);
   }
   function drawBackdrop(svg, svgEl, filterTicks, scale, isNarrow, plotLeft, plotRight, plotTop, plotBottom, devMode) {
     let lastEnd = -Infinity;
@@ -185,7 +184,8 @@
     tip.style.left = `${Math.round(clamp(left, 12, Math.max(12, vw - tw - 12)))}px`;
     tip.style.top = `${Math.round(clamp(top, 12, Math.max(12, vh - th - 12)))}px`;
   }
-  function showZoneTip(L, a, b) {
+  function showZoneTip(L, a, b, c) {
+    if (Array.isArray(b)) { L.showTooltip(a, b, c); return; }
     const ev = a && (typeof a.clientX === "number" || a.target || a.currentTarget) ? a : b;
     const z = ev === a ? b : a;
     if (!z) return;
@@ -195,8 +195,9 @@
       if (tipEl) { tipEl.textContent = ""; V9.TaskSizeZones.renderZoneTooltip(tipEl, z); positionTip(ev, tipEl); }
       return;
     }
-    L.showTooltip(ev, [[z.rule || "Zone", z.lever || ""]], z.label || "Optimization Zone");
+    L.showTooltip(ev, [[z.rule || "Zone", z.lever || ""]], z.label || "Target Zone");
   }
+  const selectLaneZones = (zones, rowKey) => (Array.isArray(zones) && rowKey != null && rowKey !== "" ? zones.filter((z) => z && typeof z === "object" && z.entity_key === rowKey) : []);
   function drawLaneSvg(g, L, lane, scale, width, plotLeft, plotRight, isNarrow, cfg, tipState, puckDrawn) {
     const svgEl = L.svgEl;
     const { row, rawName, eff, baseSps, laneTop, laneH, cy, halfSpan, maxDelta, stepsQ, spsQ, color, focused, dimMul } = lane;
@@ -221,18 +222,14 @@
     const dStr = fmtDelta(maxDelta), rail = !(baseSps > 0) ? [[cy, "\u2014"]] : (cfg.devMode === "seconds" ? [[yHi, `+${dStr}s`], [cy, "0"], [yLo, `-${dStr}s`]] : [[yHi, "2\u00d7"], [cy, "1\u00d7"], [yLo, "\u00bd\u00d7"]]);
     for (let k = 0; k < rail.length; k += 1) g.appendChild(svgEl("text", { class: "v9-ts-rail-lbl", x: (plotRight + 4).toFixed(1), y: rail[k][0].toFixed(1), "text-anchor": "start", "dominant-baseline": "central" }, rail[k][1]));
     if (cfg.showZones && typeof V9.TaskSizeZones?.renderZones === "function") {
-      const rowKey = row.key != null ? row.key : lane.key;
-      const laneZones = (cfg.zones || []).filter((z) => z && z.entity_key === rowKey);
+      const rowKey = row.key != null ? row.key : lane.key, laneZones = selectLaneZones(cfg.zones, rowKey);
       if (laneZones.length) {
-        const rowForZone = row.key != null ? row : Object.assign({}, row, { key: rowKey });
-        const bounds = { laneTop, laneBottom, cy, plotLeft, plotRight };
-        const zOpts = {
-          patternPrefix: cfg.patternPrefix, isNarrow,
-          onHover: (ev, z) => { tipState.zone = true; showZoneTip(L, ev, z); },
-          onLeave: () => { tipState.zone = false; L.hideTooltip(); },
-          onClick: (ev, z) => { ev?.stopPropagation?.(); tipState.zone = true; showZoneTip(L, ev, z); },
-        };
-        V9.TaskSizeZones.renderZones(g, svgEl, rowForZone, bounds, laneZones, (v) => scale.xPos(v), zOpts);
+        const md = Number.isFinite(maxDelta) && maxDelta > 0 ? maxDelta : 1.5;
+        V9.TaskSizeZones.renderZones(g, svgEl, row.key != null ? row : Object.assign({}, row, { key: rowKey }), { laneTop, laneBottom, cy, plotLeft, plotRight }, laneZones, (v) => scale.xPos(v), {
+          patternPrefix: cfg.patternPrefix, isNarrow, devMode: cfg.devMode, baseSps, hasTimed: baseSps > 0 && (lane.hasTimed || row.timed_runs !== 0), hasUntimed: lane.hasUntimed, untimedY: lane.untimedY, underlayLayer: lane.underlaySvg, cy, laneTop, laneBottom, halfSpan, maxDelta, rowRuns: lane.runs,
+          yForDelta: (d) => projectY(d, md, cy, halfSpan), yForRatio: (r) => (r > 0 && Number.isFinite(r) ? projectY(Math.log2(r), RATIO_CLAMP, cy, halfSpan) : cy),
+          onTip: (a, b, c) => { tipState.zone = true; showZoneTip(L, a, b, c); }, onHideTip: () => { tipState.zone = false; L.hideTooltip(); },
+        });
       }
     }
     if (cfg.showEnvelope && stepsQ && spsQ && spsQ[1] > 0 && spsQ[3] > 0 && baseSps > 0) {
@@ -243,12 +240,6 @@
       g.appendChild(svgEl("rect", { class: "v9-ts-envelope", x: bx.toFixed(1), y: by.toFixed(1), width: bw.toFixed(1), height: bh.toFixed(1), rx: "2", ry: "2", fill: color, stroke: color, "stroke-opacity": "0.45" }));
     }
     if (cfg.showEnvelope && stepsQ && !puckDrawn) g.appendChild(svgEl("circle", { class: "v9-ts-median-ring", cx: scale.xPos(stepsQ[2]).toFixed(1), cy: cy.toFixed(1), r: "4", fill: "var(--bg-surface)", stroke: color }));
-    if (cfg.showLimits && cfg.dim === "subagents" && finPos(row.target_limit)) {
-      const over = Boolean(stepsQ && (stepsQ[2] > row.target_limit || stepsQ[3] > row.target_limit));
-      const lx = clamp(scale.xPos(row.target_limit), plotLeft + 1, plotRight - 1), cls = over ? " is-over" : "";
-      g.appendChild(svgEl("line", { class: `v9-ts-limit-line${cls}`, x1: lx.toFixed(1), y1: (laneTop + 5).toFixed(1), x2: lx.toFixed(1), y2: (laneBottom - 5).toFixed(1) }));
-      g.appendChild(svgEl("polygon", { class: `v9-ts-limit-pin${cls}`, points: `${lx.toFixed(1)},${(laneBottom - 10).toFixed(1)} ${(lx - 3.5).toFixed(1)},${(laneBottom - 4).toFixed(1)} ${(lx + 3.5).toFixed(1)},${(laneBottom - 4).toFixed(1)}` }));
-    }
   }
   const spanLetterOf = (bundle) => (typeof V9.SpeedTrends?.resolveSpanLetter === "function" ? V9.SpeedTrends.resolveSpanLetter(bundle) : "S");
   const puckRadius = (pt) => (typeof V9.SpeedTrends?.getTrendPuckRadius === "function" ? V9.SpeedTrends.getTrendPuckRadius(pt) : (String(pt?.label || "").length > 2 ? 12 : (pt?.key === "5h" ? 9.5 : 9)));
@@ -438,7 +429,7 @@
     const rawCfg = opts && typeof opts === "object" ? opts : {}, list = Array.isArray(rows) ? rows.filter((r) => r && typeof r === "object") : [];
     if (!list.length) { const n = L.htmlEl("div", "v9-ts-empty-note", rawCfg.emptyMessage || "No tasks match these filters. Turn off Hide <10 Runs or pick a wider timeframe."); n.setAttribute("role", "status"); host.appendChild(n); return; }
     const patternPrefix = `v9-ts-z${(svgSeq += 1)}`;
-    const cfg = { dim: rawCfg.dim || "", effortMode: rawCfg.effortMode === "split" ? "split" : "combined", bundle: rawCfg.bundle, depCtx: rawCfg.depCtx, colorByKey: rawCfg.colorByKey, devMode: rawCfg.devMode === "seconds" ? "seconds" : "ratio", showEnvelope: rawCfg.showEnvelope !== false, showTrajectories: rawCfg.showTrajectories !== false, showRework: Boolean(rawCfg.showRework), showLimits: Boolean(rawCfg.showLimits), showZones: Boolean(rawCfg.showZones), zones: Array.isArray(rawCfg.zones) ? rawCfg.zones : [], patternPrefix };
+    const cfg = { dim: rawCfg.dim || "", effortMode: rawCfg.effortMode === "split" ? "split" : "combined", bundle: rawCfg.bundle, depCtx: rawCfg.depCtx, colorByKey: rawCfg.colorByKey, devMode: rawCfg.devMode === "seconds" ? "seconds" : "ratio", showEnvelope: rawCfg.showEnvelope !== false, showTrajectories: rawCfg.showTrajectories !== false, showRework: Boolean(rawCfg.showRework), showZones: Boolean(rawCfg.showZones), zones: Array.isArray(rawCfg.zones) ? rawCfg.zones : [], patternPrefix };
     const width = Math.max(280, Math.round(Number(rawCfg.containerWidth) || container.clientWidth || container.getBoundingClientRect?.().width || 680));
     const isNarrow = width < 600, laneH = isNarrow ? 46 : 52, plotLeft = isNarrow ? 112 : 168;
     const rightPad = rawCfg.devMode === "seconds" ? 46 : 40, plotRight = Math.max(plotLeft + 120, width - rightPad);
@@ -449,9 +440,9 @@
     canvas.className = "v9-ts-scatter-canvas"; canvas.setAttribute("aria-hidden", "true");
     const dpr = Math.max(1, Math.min(3, Number(root.devicePixelRatio) || 1, Math.sqrt(16000000 / Math.max(1, width * totalH))));
     canvas.width = Math.round(width * dpr); canvas.height = Math.round(totalH * dpr);
+    const underlaySvg = L.svgEl("svg", { class: "v9-ts-zone-underlay", viewBox: `0 0 ${width} ${totalH}`, "aria-hidden": "true" });
     const svg = L.svgEl("svg", { class: "v9-ts-scatter-svg", viewBox: `0 0 ${width} ${totalH}`, role: "group", "aria-label": `Pace deviation scatter across ${list.length} groups` });
-    V9.TaskSizeZones?.ensureHatchDefs?.(svg, L.svgEl, patternPrefix);
-    stage.appendChild(canvas); stage.appendChild(svg);
+    stage.appendChild(underlaySvg); stage.appendChild(canvas); stage.appendChild(svg);
     if (rawCfg.scatterPending) { const hint = L.htmlEl("div", "v9-ts-pending-hint", "Loading run timing..."); hint.setAttribute("role", "status"); Object.assign(hint.style, { position: "absolute", top: "2px", right: `${rightPad + 4}px` }); stage.appendChild(hint); }
     host.appendChild(stage);
     const cs = typeof root.getComputedStyle === "function" ? root.getComputedStyle(host) : null;
@@ -459,17 +450,24 @@
     const ctx = typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
     if (ctx) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, width, totalH); }
     drawBackdrop(svg, L.svgEl, L.filterTicks, scale, isNarrow, plotLeft, plotRight, plotTop, plotBottom, cfg.devMode);
-    const lanes = [], laneHits = [], trendLayer = L.svgEl("g", { class: "v9-ts-trend-layer" });
-    for (let i = 0; i < list.length; i += 1) {
-      const row = list[i], laneTop = plotTop + i * laneH, cy = laneTop + laneH / 2, focused = isRowFocused(row, rawCfg.focusedKey);
-      const runs = sampleLaneRuns(normalizeRuns(getRowRuns(rawCfg.runsMap, row)));
+    const laneBases = list.map((row, i) => {
+      const laneTop = plotTop + i * laneH, cy = laneTop + laneH / 2, runs = sampleLaneRuns(normalizeRuns(getRowRuns(rawCfg.runsMap, row)));
       const stepsQ = sanitizeQ(row.steps_q), spsQ = sanitizeQ(row.sps_q), baseSps = finPos(row.median_sps) ?? finPos(spsQ?.[2]) ?? finPos(row.sps) ?? medianSpsFromRuns(runs);
       const hasTimed = baseSps > 0 && runs.some((r) => r.sps != null), hasUntimed = runs.some((r) => r.sps == null), untimedY = hasTimed && hasUntimed ? laneTop + laneH - 5.5 : cy;
-      const color = laneColor(row, cfg, i), lane = { row, key: row.key || row.baseKey || "", rawName: String(row.label || row.key || ""), eff: normEff(row.effortKey || row.effort), runs, stepsQ, spsQ, baseSps, hasTimed, hasUntimed, untimedY, maxDelta: computeMaxDelta(row, baseSps), laneTop, laneH, cy, halfSpan, color, canvasCol: resolveCssColor(color, cs, "#1D4ED8"), focused, dimMul: hasFocus && !focused ? 0.18 : 1 };
+      return { row, key: row.key || row.baseKey || "", rawName: String(row.label || row.key || ""), eff: normEff(row.effortKey || row.effort), runs, stepsQ, spsQ, baseSps, hasTimed, hasUntimed, untimedY, focused: isRowFocused(row, rawCfg.focusedKey), ownDelta: computeMaxDelta(row, baseSps) };
+    });
+    const sharedMaxDelta = laneBases.reduce((m, b) => (b.baseSps > 0 ? Math.max(m, b.ownDelta) : m), 0) || 2;
+    const focusedCount = laneBases.filter((b) => b.focused).length;
+    const focusedTimedMax = focusedCount > 1 ? (laneBases.reduce((m, b) => (b.focused && b.baseSps > 0 ? Math.max(m, b.ownDelta) : m), 0) || sharedMaxDelta) : sharedMaxDelta;
+    const lanes = [], laneHits = [], trendLayer = L.svgEl("g", { class: "v9-ts-trend-layer" });
+    for (let i = 0; i < laneBases.length; i += 1) {
+      const b = laneBases[i], { row, focused } = b, laneTop = plotTop + i * laneH, cy = laneTop + laneH / 2;
+      const maxDelta = hasFocus && focused ? (focusedCount === 1 ? b.ownDelta : focusedTimedMax) : sharedMaxDelta;
+      const color = laneColor(row, cfg, i), lane = Object.assign(b, { maxDelta, laneTop, laneH, cy, halfSpan, color, canvasCol: resolveCssColor(color, cs, "#1D4ED8"), dimMul: hasFocus && !focused ? 0.18 : 1, underlaySvg });
       const hits = []; lanes.push(lane); laneHits.push(hits);
       if (i > 0) svg.appendChild(L.svgEl("line", { class: "v9-ts-divider", x1: 0, y1: laneTop, x2: width, y2: laneTop }));
       if (ctx) drawLaneCanvas(ctx, lane, scale, cfg.devMode, cfg.showRework, surfaceCol, reworkCol, isNarrow ? 1.7 : 2.0, isNarrow, hits);
-      const g = L.svgEl("g", { class: `v9-ts-lane-row${focused ? " is-solo" : (hasFocus ? " is-dim" : "")}`, tabindex: "0", role: "button", "data-ts-key": lane.key, "aria-pressed": hasFocus ? (focused ? "true" : "false") : null, "aria-label": `${lane.rawName}: ${fmtNum(row.runs)} runs, baseline ${baseSps != null ? `${fmtSps(baseSps)}/st` : "no timer"}` });
+      const g = L.svgEl("g", { class: `v9-ts-lane-row${focused ? " is-solo" : (hasFocus ? " is-dim" : "")}`, tabindex: "0", role: "button", "data-ts-key": lane.key, "data-max-delta": String(maxDelta), "aria-pressed": hasFocus ? (focused ? "true" : "false") : null, "aria-label": `${lane.rawName}: ${fmtNum(row.runs)} runs, baseline ${b.baseSps != null ? `${fmtSps(b.baseSps)}/st` : "no timer"}` });
       const puckDrawn = drawLaneTrend(trendLayer, L.svgEl, L, lane, scale, plotLeft, plotRight, cfg, tipState);
       drawLaneSvg(g, L, lane, scale, width, plotLeft, plotRight, isNarrow, cfg, tipState, puckDrawn);
       g.addEventListener("keydown", (ev) => { if ((ev.key === "Enter" || ev.key === " ") && typeof rawCfg.onFocus === "function") { ev.preventDefault(); L.hideTooltip(); rawCfg.onFocus(lane.key, lane.rawName); } });

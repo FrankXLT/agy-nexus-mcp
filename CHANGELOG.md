@@ -4,6 +4,14 @@ All notable changes to **AGY-Nexus MCP** (`agy-nexus-mcp`) are documented in thi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.6.7] — 2027-01-01
+
+### Added & Changed
+- **Step Scale Uniform Multi-Lane Seconds Jitter Scale (`web/v9/v9_task_size_{typical,card}.js`)**: Shared multi-lane `Seconds` deviation ceiling (`sharedMaxDelta`) across visible timed swimlanes so speeds are directly comparable without lane-by-lane axis distortion, auto-zooming to `ownDelta` when soloed while leaving `Ratio` (`½×–1×–2×`) untouched.
+- **Deterministic 2D Approved Target Zone Runway (`src/agy_nexus/task_size_zones.py`, `scripts/showcase_privacy_zones.py`, `web/v9/v9_task_size_{zones,card}.js`)**: Replaced all four statistical warning hatches, the `15`-run cutoff, and the separate `Limits` button with one consolidated **`Target Zones`** toggle (default ON, `localStorage` `v: 3`), declared role and tier step corridors (`swarm-orchestrator` `[2, 25]` per-turn fallback; `models` `L-M-H` and `Combined` envelopes), centerline brackets on untimed rows (`y_band="centerline"`), dot-less timed-lane 2D rendering, fast-floor bottom bounds (`y_min_s = None`, `y_min_ratio = None`, fast runs always in bounds), and fail-closed sanitized unique span IDs in the public demo snapshot.
+- **Three-Layer Split Z-Order Target Zone Rendering (`web/v9/v9_task_size_{zones,typical}.js`, `web/v9/v9_task_size.css`)**: Stacked a recessed `~10%` emerald fill underlay (`svg.v9-ts-zone-underlay`, `z-index: 0`) behind the scatter dot canvas (`z-index: 1`) and a crisp hollow `1.25px` (`52–54%` rest stroke opacity) border frame above dots and below Trajectory pucks (`z-index: 2`), with stroke-only hover hit-testing (`pointer-events: stroke` + transparent `7px` hit ring), flicker-free peer transitions, and synchronized cross-layer hover illumination across all 4 Quiet UI themes and `forced-colors`.
+- **Sortable `In Bounds` Column, 1-Decimal `Rework` & Balanced `860px` Gutters (`web/v9/v9_task_size_table.js`, `web/v9/v9_task_size.css`, `web/v9/v9_plot_{help,guide_data}.js`)**: Added a sortable one-decimal `In Bounds` percentage column immediately left of single-line `Rework` count and one-decimal non-zero percentage (scored outcome runs, complement of `Clean %`) on `Models` and `Subagents` (switching dynamically between `Ratio` and `Seconds`, with weighted `Other` rollups and full hover breakdown), plus balanced `14px` gutters at `860px` (`14.1px` `In Bounds`→`Rework`, `14.4px` `Rework`→`Model`/`Active Roles`; `15.4px` on `1440px`) with `0px` horizontal table overflow (`v6.0.0` strictly reserved for the Provenance Stats Engine).
+
 ## [5.6.6] — 2027-01-01
 
 ### Added & Changed
@@ -418,31 +426,4 @@ Rolls up pull requests 4 through 6 and Steps 1 through 5B on `develop`.
 - **Discoverability, Social Card & `4.2.0` Release Parity (`docs/assets/social-preview.png`, `pyproject.toml`, `server.json`, `.github/workflows/publish-mcp.yml`, `src/agy_nexus/__init__.py`, `web/sw.js`)**:
   - Added a `1280x640` Quiet UI social preview card alongside 14 curated discoverability topics and synced `4.2.0` package, MCP Registry (`server.json`), OCI/GHCR (`:4.2.0`), and PWA/SW (`agy-nexus-v4.2.0`) metadata parity.
 
-## [4.1.0] — 2026-11-25
-
-### Added & Improved
-- **13-Role Dual-Pool Agent Sync & `carbon-sentinel` (`agents/*.md`, `agents/README.md`, `AGENTS.md`, `README.md`, `.github/workflows/{ci,publish-mcp}.yml`, `tests/test_v408_ghcr_stdio_and_registry.py`)**:
-  - Synced all 13 global agent definitions (`13/13` `scripts/sync_agents.py --check` parity), adding [`agents/carbon-sentinel.md`](agents/carbon-sentinel.md) for Tab 1 Mode A Intra-Google Dual-Review (`model: inherit` on Gemini 4 Carbon at `0%` Partner usage), `inheritMcp: true` across role definitions, and strictly shell-free read-only sentinels (`argon-sentinel`, `carbon-sentinel`, `claude-sentinel`).
-- **Thin-Coordinator Multi-Surgeon Handoffs (`src/agy_nexus/handoff_templates.py`, `src/agy_nexus/target_resolver.py`)**:
-  - Enforced the `< 250`-step Main-Chat coordinator ceiling and 12-role Canonical Subagent Allowlist (`flash-scout`, `argon-architect`, `flash-surgeon`, `hydrogen-surgeon`, `neon-surgeon`, `argon-surgeon`, `flash-auditor`, `argon-sentinel`, `carbon-sentinel`, `claude-specialist`, `claude-sentinel`, `pool-failover`), delegating multi-file edits to `1–2` owned files per surgeon and prohibiting ad-hoc task-prefixed roles or `"research"`/`"self"` fallbacks.
-- **Card 4 `Quota & Resets` (% Remaining) & Terminology Scrub (`web/v9/{v9_quota_cards.js,v9_quota_cards.css,v9_analytics.js}`, `src/agy_nexus/{ascii_rich,ascii_default,telemetry_scanner,tools_ops}.py`, `scripts/build_github_showcase.py`, `skills/agy-nexus-stats/SKILL.md`)**:
-  - Replaced Card 4 with Option 1 **`Quota & Resets`**, rendering one `5px` semantic `<progress>` bar per active quota window filled to **`% remaining`** (`100%` down to `0%`) with `OK` (`>= 25%` left), `LOW LEFT` (`10%–24.9%`), `NEAR LIMIT` (`< 10%` or cooldown), `STALE`, and `IDE OFFLINE` pills, `!isCooldown` standby guard, 1-line Partner standby footer auto-expanding below `99.95%`, `<= 479px` compact labels, `@media (forced-colors: active)` support, `NaN`/string bounds guards, and full removal of legacy pacing and burn-temperature wording across UI, ASCII rigs, telemetry, docs, and showcase data.
-- **Collapsible `Unregistered / Ad-hoc` Subagent Rollup (`src/agy_nexus/{stats_metrics,stats_aggregator}.py`, `web/v9/{v9_analytics.js,v9_tables_and_rail.css}`)**:
-  - Tagged every row in `subagent_list` with `is_registered: bool` against canonical definitions (`agents/*.md`) and grouped historical or ad-hoc roles in `#v9SubagentTableBody` under a single collapsible `Unregistered / Ad-hoc (N roles)` `<button aria-expanded>` summary row with keyboard focus restoration.
-- **Release Packaging, Ignore Hygiene & Showcase (`pyproject.toml`, `server.json`, `.gitignore`, `.dockerignore`, `web/`, `docs/WORKFLOWS.md`, `tests/test_v410_wave1_quota_resets_and_rollup.py`)**:
-  - Ignored `.serena/` workspace metadata, bumped package/MCP Registry/GHCR (`:4.1.0`) and PWA/SW (`agy-nexus-v4.1.0`) metadata, and refreshed depersonalized `web/demo_snapshot.js` + `README.md` (`0` leaks).
-
-### Fixed
-- **Post-Unlock & Layout-Change Blank ECharts Daily Charts (`web/v9/{v9_charts.js,v9_app.js}`)**:
-  - Deferred `echarts.init()` on `0x0` hidden hosts, reconciled stale chart widths via `ResizeObserver`, and added `syncChartsOnLayout()` across unlock, `Analytics`/`Workspace` switches, and viewport/rail resizes.
-- **Tablet `900px–1024px` `PER-RUN` Whisker Overlap (`web/v9/{v9_spark_bars.js,v9_tables_and_rail.css}`)**:
-  - Stacked the `PER-RUN` range track and `avg · max` readout cleanly below `1099px` with `5px` horizontal clearance and clamped near-`100%` whisker bar percentages.
-
-## [4.0.9] — 2026-11-25
-
-### Added & Improved
-- **Pool Split, Usage Bars, SVG Heatmap & Live Antigravity Quota Bridge (`v9_quota_cards.{js,css}`, `v9_heatmap.js`, `ls_quota_probe.py`, `scripts/sync_host_quota.py`, `ascii_rich.py`)**: Replaced duplicate pool cards with Card 3 (`Pool Split`, dynamic `target_pct`, opposing dual-fill bar) and Card 4 (`Dual-Pool Usage & Reset Bars`, paired clock vs. `<progress>` bars + Compact Partner Standby), tightened Heatmap to `3px` gutters (`16px` desktop cells, `1px` `.5`-centered `<svg class="v9-heat-divider-svg">` dividers, `--v9-heat-out-1..4` grayscale, `.is-selected` ring), and added loopback `ls_quota_probe.py` + `0600` `live_quota_snapshot.json` with `burn_5h`/`burn_7d` telemetry.
-- **Two-File Price Book, Schema Validator, `16 MiB` Feed Cap & Node 24 Workflows (`model_catalog.json`, `cost_ledger.json`, `catalog_validator.py`, `catalog_sync.py`, `v9_catalog_banner.*`, `.github/workflows/{ci,catalog-sync,publish-mcp}.yml`)**: Partitioned `public_api` vs. locked `antigravity_ide` + dated `rate_epochs`, added Draft 2020-12 JSON schemas + anti-XSS/SSRF `catalog_validator.py` (`<= 256 KB`), `0600` `catalog_override.json` `/web` banner/modal, `16 MiB` feed cap + `{"main","develop"}` branch sync, Node 24 GitHub Actions, and protected-`main` `ci.yml` (`verify`).
-- **Intended-vs.-Actual Subagent Adjudication & `M*` Barcode Alerts (`telemetry_scanner.py`, `tools_ops.py`, `web/v9/v9_analytics.js`)**: Inherited parent main-chat models for `model: inherit` subagents (`CACHE_VERSION = 9`), surfaced `Intended vs. Ran` pills, and added 1-click GitHub Issue links for `unmapped_models`.
-
-> Older releases (`v1.0.0` – `v4.0.8`) are archived in [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md).
+> Older releases (`v1.0.0` – `v4.1.0`) are archived in [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md).

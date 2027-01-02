@@ -251,10 +251,10 @@ def test_sw_cache_bust_and_workflows_docs() -> None:
     wf_text = (PROJECT_ROOT / "docs" / "WORKFLOWS.md").read_text(encoding="utf-8")
     manifest = json.loads((WEB_DIR / "v9" / "dist" / "bundle_manifest.json").read_text(encoding="utf-8"))
 
-    assert 'CACHE_NAME = "agy-nexus-v5.6.6"' in sw_text
+    assert 'CACHE_NAME = "agy-nexus-v5.6.7"' in sw_text
     bundles = manifest.get("bundles") or {}
     for bname in ("v9_gallery_tools", "v9_studio_js", "v9_studio_css"):
-        rel = f"{bundles[bname]['rel_path']}?v=5.6.6"
+        rel = f"{bundles[bname]['rel_path']}?v=5.6.7"
         assert rel in sw_text
         assert rel in html_text
     assert "demo_snapshot.js" not in sw_text

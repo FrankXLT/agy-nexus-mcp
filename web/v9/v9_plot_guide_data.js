@@ -249,17 +249,18 @@
       defaultTab: "Swimlane Scatter",
       whatItAnswers: [
         { lead: "Swimlane Pace-Deviation Scatter", text: "Plots each run on a shared logarithmic Steps per Run X-axis (1\u2013500+ with a faint 35-step guide) across one horizontal lane per Model, Subagent, Project, or Session on Y." },
-        { lead: "Synced Booktabs Table", text: "Pairs the swimlanes with a synced Booktabs summary table (Runs desc, Base Pace, Pace Spread, Rework, Median Run, and collapsible Other Roles)." },
+        { lead: "Synced Booktabs Table", text: "Pairs the swimlanes with a synced Booktabs summary table (Runs desc, Base Pace, Pace Spread, sortable In Bounds % immediately left of Rework on Models and Subagents views\u20141-decimal, switching dynamically between Ratio and Seconds with weighted rollup on Other rows\u2014Rework count and 1-decimal percentage for non-zero rework of scored outcome runs matching the complement of Clean %, Median Run, and collapsible Other Roles)." },
       ],
       healthyZone: [
+        { lead: "Approved Target Zone Runway", text: "Target Zones (default ON, single consolidated toggle) renders a fast-floor pace corridor per Subagent role and Model effort tier using a split underlay tint (behind scatter dots) and a hollow crisp 1.25px border frame (above dots, below Trajectory pucks, with border-only hover so inner dots remain individually hoverable): horizontal from the approved step floor to the configured max step cap, and vertical down to the lane fast floor above any untimed rail up to +1.5s vs median in Seconds mode or 1.35\u00d7 base pace in Ratio mode (fast runs always count as in bounds; untimed rows show a centerline horizontal step-range bracket). Out-of-bounds reading: left of the box indicates heavyweight tier overkill on tiny tasks, right indicates step-cap overruns, and above indicates child dispatch wait or context stall drag." },
         { lead: "Ratio vs. Seconds Centerline", text: "Each timed run plots vertically around its lane's dashed median pace centerline: Ratio mode (\u00bd\u00d7 fast below, 1\u00d7 centerline, 2\u00d7 slow drag above) or Seconds mode (\u00b1\u0394s/st). Archived runs without step timers appear as hollow centerline dots." },
         { lead: "Envelope, Trajectories & Rework Rings", text: "Envelope draws each lane's P25\u2013P75 box; Trajectories overlay labeled circular pucks (Y/Q/M/W/D/S dashed baseline ring, 7d solid medium ring, 5h bold high-contrast ring) connected by rim-to-rim dashed arrows with contrast halos, matching Efficiency Map. Single-stop lanes show a lone labeled span-center puck, and turning off Trajectories shows the single labeled span center puck (Y/Q/M/W/D/S in Combined mode or L/M/H tier badge in L-M-H mode). Rework Rings add coral outlines to mechanical rework loops." },
       ],
       formula: null,
       quickControls: [
         "Switch Models | Subagents | Projects/Sessions, Combined | L-M-H, and Ratio | Seconds.",
-        "Toggle Envelope (P25\u2013P75 box), Trajectories (Y/Q/M/W/D/S \u2192 7d \u2192 5h circular pucks, or single labeled span center puck / L/M/H tier badge when off), Rework Rings (coral outlines on mechanical rework loops), Limits (Subagents), and Deprecated (N) (Models).",
-        "Use the Booktabs table (Runs desc, Base Pace, Pace Spread, Rework, Median Run, collapsible Other Roles) synced to swimlanes; the footer legend mirrors span center, L-M-H, and the dynamic span-letter \u2192 7d \u2192 5h trajectory key.",
+        "Toggle Target Zones (default ON; split underlay tint + hollow crisp 1.25px border frame with border-only hover so inner dots stay hoverable), Envelope (P25\u2013P75 box), Trajectories (Y/Q/M/W/D/S \u2192 7d \u2192 5h circular pucks, or single labeled span center puck / L/M/H tier badge when off), Rework Rings (coral outlines on mechanical rework loops), and Deprecated (N) (Models).",
+        "Use the Booktabs table (Runs desc, Base Pace, Pace Spread, sortable In Bounds % left of Rework on Models and Subagents switching dynamically between Ratio and Seconds with weighted rollup on Other rows, Rework count and 1-decimal %, Median Run, collapsible Other Roles) synced to swimlanes; the footer legend mirrors span center, L-M-H, and the dynamic span-letter \u2192 7d \u2192 5h trajectory key.",
       ],
       docAnchor: DOC_ANCHOR,
     },
