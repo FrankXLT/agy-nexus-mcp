@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 220" width="640" height="220" preserveAspectRatio="xMidYMid meet" role="img" aria-labelledby="t-wc d-wc">
+  <title id="t-wc">Wire Ceiling Tool Payload Guide</title>
+  <desc id="d-wc">Tool call payload sizes across active date span with dashed 20 KB ceiling line, healthy cluster at or under 18.5 KB, and outlier flagged Trim output.</desc>
+  <style>
+    text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .bg { fill: #ffffff; stroke: #e2e8f0; }
+    .fg { fill: #0f172a; }
+    .fg2 { fill: #475569; }
+    .muted { fill: #64748b; }
+    .axis { stroke: #94a3b8; }
+    .ok { fill: #0d9488; }
+    .ok-s { stroke: #0d9488; }
+    .ok-band { fill: #0d9488; fill-opacity: 0.06; }
+    .ok-card { fill: #0d9488; fill-opacity: 0.06; stroke: #e2e8f0; }
+    .err { fill: #dc2626; }
+    .err-s { stroke: #dc2626; }
+    .err-band { fill: #dc2626; fill-opacity: 0.08; }
+    .err-card { fill: #dc2626; fill-opacity: 0.06; stroke: #e2e8f0; }
+    .dot-cut { stroke: #ffffff; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0f1624; stroke: #253147; }
+      .fg { fill: #f1f5f9; }
+      .fg2 { fill: #cbd5e1; }
+      .muted { fill: #94a3b8; }
+      .axis { stroke: #64748b; }
+      .ok { fill: #2dd4bf; }
+      .ok-s { stroke: #2dd4bf; }
+      .ok-band { fill: #2dd4bf; fill-opacity: 0.09; }
+      .ok-card { fill: #2dd4bf; fill-opacity: 0.09; stroke: #253147; }
+      .err { fill: #f87171; }
+      .err-s { stroke: #f87171; }
+      .err-band { fill: #f87171; fill-opacity: 0.11; }
+      .err-card { fill: #f87171; fill-opacity: 0.09; stroke: #253147; }
+      .dot-cut { stroke: #0f1624; }
+    }
+  </style>
+  <defs>
+    <marker id="wc-err" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" class="err"/>
+    </marker>
+  </defs>
+  <rect x="1" y="1" width="638" height="218" rx="12" class="bg" stroke-width="1.25"/>
+  <text x="52" y="23" font-size="12" font-weight="700" class="fg">1 dot = 1 tool call</text>
+  <rect x="52" y="34" width="370" height="24" class="err-band"/>
+  <rect x="52" y="68" width="370" height="112" class="ok-band"/>
+  <path d="M 52 34 L 52 180 L 422 180" fill="none" class="axis" stroke-width="1.3"/>
+  <line x1="52" y1="58" x2="422" y2="58" class="err-s" stroke-width="1.8" stroke-dasharray="6 4"/>
+  <line x1="52" y1="68" x2="422" y2="68" class="ok-s" stroke-width="1" stroke-dasharray="2 4" stroke-opacity="0.45"/>
+  <text x="60" y="51" font-size="11" font-weight="700" class="err">20 KB ceiling</text>
+  <text x="45" y="38" text-anchor="end" font-size="11" class="mono muted">24 KB</text>
+  <text x="45" y="62" text-anchor="end" font-size="11" font-weight="700" class="mono err">20 KB</text>
+  <text x="45" y="123" text-anchor="end" font-size="11" class="mono muted">10 KB</text>
+  <text x="45" y="183" text-anchor="end" font-size="11" class="mono muted">0 KB</text>
+  <text x="52" y="200" font-size="11.5" class="fg2">Day 1</text>
+  <text x="237" y="200" text-anchor="middle" font-size="11.5" class="muted">Active date span</text>
+  <text x="422" y="200" text-anchor="end" font-size="11.5" class="fg2">Today</text>
+  <g class="ok dot-cut" fill-opacity="0.78" stroke-width="0.8">
+    <circle cx="70" cy="152" r="3.9"/><circle cx="86" cy="134" r="3.9"/><circle cx="98" cy="166" r="3.9"/>
+    <circle cx="112" cy="120" r="3.9"/><circle cx="124" cy="146" r="3.9"/><circle cx="138" cy="108" r="3.9"/>
+    <circle cx="148" cy="78" r="3.9"/><circle cx="160" cy="156" r="3.9"/><circle cx="174" cy="128" r="3.9"/>
+    <circle cx="186" cy="98" r="3.9"/><circle cx="198" cy="142" r="3.9"/><circle cx="212" cy="162" r="3.9"/>
+    <circle cx="228" cy="118" r="3.9"/><circle cx="242" cy="136" r="3.9"/><circle cx="256" cy="102" r="3.9"/>
+    <circle cx="268" cy="150" r="3.9"/><circle cx="282" cy="124" r="3.9"/><circle cx="294" cy="84" r="3.9"/>
+    <circle cx="308" cy="140" r="3.9"/><circle cx="322" cy="114" r="3.9"/><circle cx="344" cy="158" r="3.9"/>
+    <circle cx="358" cy="132" r="3.9"/><circle cx="376" cy="104" r="3.9"/><circle cx="392" cy="148" r="3.9"/><circle cx="406" cy="122" r="3.9"/>
+  </g>
+  <circle cx="216" cy="61" r="4.5" class="err dot-cut" fill-opacity="0.72" stroke-width="1"/>
+  <circle cx="334" cy="46" r="10.5" class="err" fill-opacity="0.17"/>
+  <circle cx="334" cy="46" r="5.5" class="err dot-cut" stroke-width="1.6"/>
+  <line x1="346" y1="46" x2="438" y2="46" class="err-s" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#wc-err)"/>
+  <g>
+    <rect x="442" y="30" width="182" height="68" rx="8" class="err-card" stroke-width="1"/>
+    <rect x="442" y="38" width="3.5" height="52" rx="1.75" class="err"/>
+    <text x="455" y="51" font-size="12.5" font-weight="700" class="err">Trim output</text>
+    <text x="455" y="69" font-size="11.5" class="fg">Near or above 20 KB</text>
+    <text x="455" y="85" font-size="11" class="muted">Paginate or filter payload</text>
+  </g>
+  <g>
+    <rect x="442" y="110" width="182" height="68" rx="8" class="ok-card" stroke-width="1"/>
+    <rect x="442" y="118" width="3.5" height="52" rx="1.75" class="ok"/>
+    <text x="455" y="131" font-size="12" font-weight="700" class="ok">Healthy cluster</text>
+    <text x="455" y="149" font-size="11.5" class="fg">Compact &lt;= 18.5 KB</text>
+    <text x="455" y="165" font-size="11" class="muted">Stays under ceiling line</text>
+  </g>
+</svg>

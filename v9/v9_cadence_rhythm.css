@@ -1,0 +1,116 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* AGY-Nexus /web/v9 -- Cadence Rhythm: 4-Theme Tokens, 5h Reset Badge & Automated % Column */
+
+@layer views {
+  /* 1. 4-Theme Semantic Tokens (WCAG AA: >= 3:1 marks, >= 4.5:1 text) */
+  :root,
+  [data-theme="white"] {
+    --v9-cadence-manual: #2563eb;
+    --v9-cadence-auto: #0f766e;
+    --v9-cadence-reset: #92400e;
+    --v9-cadence-reset-bg: rgba(180, 83, 9, 0.08);
+  }
+  [data-theme="paper"] {
+    --v9-cadence-manual: #1d4ed8;
+    --v9-cadence-auto: #0f766e;
+    --v9-cadence-reset: #92400e;
+    --v9-cadence-reset-bg: rgba(180, 83, 9, 0.09);
+  }
+  [data-theme="dark-paper"],
+  [data-theme="dark"] {
+    --v9-cadence-manual: #60a5fa;
+    --v9-cadence-auto: #2dd4bf;
+    --v9-cadence-reset: #fbbf24;
+    --v9-cadence-reset-bg: rgba(251, 191, 36, 0.12);
+  }
+
+  /* 2. 5h Reset Badge (matches .v9-dp-now sizing for side-by-side layout) */
+  .v9-dp-badges {
+    display: inline-flex; flex-wrap: wrap; align-items: center;
+    gap: 0.2rem; max-inline-size: 100%; vertical-align: middle;
+  }
+  .v9-dp-reset {
+    display: inline-flex; flex: 0 0 auto; align-items: center; gap: 0.25rem;
+    max-inline-size: 100%; padding: 1px 6px;
+    border: 1px solid var(--v9-cadence-reset);
+    border-color: color-mix(in oklab, var(--v9-cadence-reset) 40%, var(--border-subtle));
+    border-radius: var(--radius-pill);
+    background: var(--v9-cadence-reset-bg); color: var(--v9-cadence-reset);
+    font-family: var(--font-mono); font-size: 0.65rem; font-weight: 600;
+    line-height: 1.25; white-space: nowrap;
+    transition: background-color 140ms ease, border-color 140ms ease;
+  }
+
+  /* 3. Automated % Mini-Bar Cell & Mobile Sub-Line */
+  .v9-dp-auto-wrap {
+    display: inline-flex; align-items: center; justify-content: flex-end;
+    gap: 0.35rem; inline-size: 100%; min-inline-size: 0;
+  }
+  .v9-dp-auto-track {
+    position: relative; display: block; flex: 0 0 42px;
+    inline-size: 42px; block-size: 5px; border-radius: var(--radius-pill);
+    background: color-mix(in oklab, var(--border-strong, var(--border-subtle)) 38%, transparent);
+    overflow: hidden;
+  }
+  .v9-dp-auto-fill {
+    display: block; block-size: 100%; max-inline-size: 100%;
+    border-radius: var(--radius-pill); background: var(--v9-cadence-auto);
+    transition: width 160ms ease;
+  }
+  .v9-dp-auto-pct {
+    min-inline-size: 2.2rem; text-align: end; color: var(--text-primary);
+    font-family: var(--font-mono); font-size: var(--ts-xs); font-weight: 500;
+    font-variant-numeric: tabular-nums; line-height: 1.2; white-space: nowrap;
+  }
+  .v9-dp-auto-pct.is-zero { color: var(--text-muted); font-weight: 400; }
+
+  /* 4. Progressive Column Hiding (< 740px phone vs >= 740px foldable & desktop) */
+  .v9-dp-auto-col,
+  .v9-dp-table :is(th[data-col="auto_pct"], td[data-col="auto_pct"], .v9-dp-auto-cell) {
+    display: none;
+  }
+  .v9-dp-sub-auto {
+    display: inline-flex; align-items: center; gap: 0.2rem; margin-block-start: 1px;
+    color: var(--text-muted); font-family: var(--font-mono); font-size: 0.65rem;
+    font-variant-numeric: tabular-nums; line-height: 1.15; white-space: nowrap;
+  }
+  .v9-dp-sub-auto.is-active { color: var(--v9-cadence-auto); }
+
+  @media (min-width: 740px) {
+    .v9-dp-auto-col,
+    .v9-dp-table :is(th[data-col="auto_pct"], td[data-col="auto_pct"], .v9-dp-auto-cell) {
+      display: table-cell;
+    }
+    col.v9-dp-auto-col { display: table-column; }
+    .v9-dp-sub-auto { display: none; }
+  }
+
+  /* 5. Foldable Density (740px - 1023px) & Phone Fit (<= 520px / 390px) */
+  @media (min-width: 740px) and (max-width: 1023px) {
+    .v9-dp-auto-wrap { gap: 0.25rem; }
+    .v9-dp-auto-track { flex: 0 0 34px; inline-size: 34px; }
+    .v9-dp-auto-pct { min-inline-size: 1.95rem; font-size: 0.6875rem; }
+  }
+  @media (max-width: 739px) {
+    .v9-dp-table :is(th, td):first-child {
+      max-inline-size: 108px; overflow: visible; text-overflow: clip;
+    }
+    .v9-dp-badges { display: flex; flex-wrap: wrap; gap: 2px; margin-block-start: 2px; }
+    .v9-dp-sub-auto { display: block; margin-block-start: 1px; }
+  }
+  @media (max-width: 520px) {
+    .v9-dp-reset { padding: 1px 4px; font-size: 0.58rem; }
+    .v9-dp-sub-auto { font-size: 0.6rem; }
+  }
+
+  /* 6. Accessibility: Forced Colors & Reduced Motion */
+  @media (forced-colors: active) {
+    .v9-dp-reset,
+    .v9-dp-auto-track { border: 1px solid CanvasText; }
+    .v9-dp-auto-fill { forced-color-adjust: none; background: Highlight; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .v9-dp-reset,
+    .v9-dp-auto-fill { transition: none; }
+  }
+}
